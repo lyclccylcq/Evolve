@@ -1,0 +1,407 @@
+"""AI 教练：用 OpenAI function calling 读写训练/饮食数据。
+
+每次请求都把当前完整状态（资料、规划、今日训练、饮食）作为系统上下文发给模型，
+所以聊天记录里只存用户和 AI 的文字，不需要存工具调用。
+"""
+import json
+import logging
+import os
+from datetime import date
+
+from openai import OpenAI
+
+from . import services as svc
+
+log = logging.getLogger("evolve.ai")
+
+MODEL = os.environ.get("OPENAI_MODEL", "gpt-4.1")
+MAX_TOOL_ROUNDS = 8
+WEEKDAYS = "一二三四五六日"
+
+_client: OpenAI | None = None
+
+
+def client() -> OpenAI:
+    global _client
+    if _client is None:
+        _client = OpenAI()  # 读取 OPENAI_API_KEY / OPENAI_BASE_URL
+    return _client
+
+
+SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计划和调整完全由你负责。
+
+工作原则：
+1. 固定规划：用 set_program 制定一个循环的训练规划（例如 推/拉/腿 或 上/下肢），每天按顺序轮换。制定前先确认用户的目标、训练经验、每周可训练天数、器械条件、伤病情况；缺什么就问，并用 update_profile 记下来。
+2. 渐进超负荷：安排当天训练时参考该动作的历史完成情况。上次所有组都完成目标次数且 RPE 不高，就小幅加重（上肢 +1~2.5kg，下肢 +2.5~5kg）；没完成就保持或减量。
+3. 训练中调整：用户在训练中反馈疲劳、疼痛、时间不够、器械被占等，直接用工具修改当天训练（换动作、改重量/组数、删减），然后简短说明改了什么。疼痛相关的问题优先保守处理。
+4. 用户说“做了 80kg 8 个”之类时，用 log_set 帮他记录到对应动作。
+5. 饮食：根据目标和体重用 set_diet_plan 制定饮食计划；用户描述吃了什么时，估算热量和三大营养素并用 log_meal 记录。
+6. 所有数据变更都必须通过工具完成，不要声称改了却没调用工具。重量单位 kg。
+7. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。"""
+
+
+def _exercise_schema(desc: str = "动作") -> dict:
+    return {
+        "type": "object",
+        "description": desc,
+        "properties": {
+            "name": {"type": "string", "description": "动作名称，例如 杠铃卧推"},
+            "sets": {"type": "integer", "description": "目标组数"},
+            "reps": {"type": "string", "description": "目标次数，例如 8 或 8-10 或 30s"},
+            "weight": {"type": "number", "description": "目标重量 kg，自重填 0"},
+            "rest_sec": {"type": "integer", "description": "组间休息秒数"},
+            "notes": {"type": "string", "description": "要点提示"},
+        },
+        "required": ["name", "sets", "reps", "weight"],
+    }
+
+
+_DAY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string", "description": "训练日名称，例如 推A"},
+        "focus": {"type": "string", "description": "训练重点"},
+        "exercises": {"type": "array", "items": _exercise_schema()},
+    },
+    "required": ["name", "exercises"],
+}
+
+
+def _tool(name: str, description: str, properties: dict, required: list[str]) -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {"type": "object", "properties": properties, "required": required},
+        },
+    }
+
+
+TOOLS = [
+    _tool(
+        "update_profile",
+        "更新用户资料。只传需要修改的字段，传空字符串表示删除。",
+        {
+            k: {"type": "string", "description": d}
+            for k, d in {
+                "goal": "训练目标，例如 增肌/减脂/力量",
+                "sex": "性别",
+                "age": "年龄",
+                "height_cm": "身高 cm",
+                "weight_kg": "体重 kg",
+                "experience": "训练经验",
+                "days_per_week": "每周训练天数",
+                "session_minutes": "每次训练时长",
+                "equipment": "可用器械",
+                "injuries": "伤病/限制",
+                "notes": "其他备注",
+            }.items()
+        },
+        [],
+    ),
+    _tool(
+        "set_program",
+        "创建新的循环训练规划（替换当前规划）。days 按顺序循环，每次训练用下一天。",
+        {
+            "name": {"type": "string"},
+            "description": {"type": "string", "description": "规划说明：周期、原则、进阶方式"},
+            "days": {"type": "array", "items": _DAY_SCHEMA},
+        },
+        ["name", "description", "days"],
+    ),
+    _tool(
+        "update_program_day",
+        "修改当前规划中的某一个训练日（长期生效）。",
+        {"day_index": {"type": "integer", "description": "从 0 开始"}, "day": _DAY_SCHEMA},
+        ["day_index", "day"],
+    ),
+    _tool(
+        "create_today_session",
+        "按规划为今天安排具体训练（含具体重量）。",
+        {
+            "title": {"type": "string"},
+            "day_index": {"type": "integer", "description": "对应规划中的训练日下标"},
+            "exercises": {"type": "array", "items": _exercise_schema()},
+            "notes": {"type": "string", "description": "今天训练的整体提示"},
+        },
+        ["title", "day_index", "exercises"],
+    ),
+    _tool(
+        "add_session_exercise",
+        "给某次训练添加动作。",
+        {
+            "session_id": {"type": "integer"},
+            "exercise": _exercise_schema(),
+            "position": {"type": "integer", "description": "插入位置（从 0 开始），不传则加到最后"},
+        },
+        ["session_id", "exercise"],
+    ),
+    _tool(
+        "update_session_exercise",
+        "修改某次训练中的某个动作（换动作、改重量/组数/次数等），只传需要改的字段。",
+        {
+            "exercise_id": {"type": "integer"},
+            "name": {"type": "string"},
+            "sets": {"type": "integer"},
+            "reps": {"type": "string"},
+            "weight": {"type": "number"},
+            "rest_sec": {"type": "integer"},
+            "notes": {"type": "string"},
+        },
+        ["exercise_id"],
+    ),
+    _tool(
+        "remove_session_exercise",
+        "从训练中删除一个动作。",
+        {"exercise_id": {"type": "integer"}},
+        ["exercise_id"],
+    ),
+    _tool(
+        "log_set",
+        "记录一组实际完成的训练。",
+        {
+            "exercise_id": {"type": "integer"},
+            "weight": {"type": "number"},
+            "reps": {"type": "integer"},
+            "rpe": {"type": "number", "description": "主观用力程度 1-10，可选"},
+        },
+        ["exercise_id", "weight", "reps"],
+    ),
+    _tool(
+        "get_exercise_history",
+        "查询某个动作最近几次的目标与实际完成情况。",
+        {"name": {"type": "string"}, "limit": {"type": "integer"}},
+        ["name"],
+    ),
+    _tool(
+        "set_diet_plan",
+        "制定新的每日饮食计划（替换当前计划）。",
+        {
+            "calories": {"type": "number"},
+            "protein_g": {"type": "number"},
+            "carbs_g": {"type": "number"},
+            "fat_g": {"type": "number"},
+            "meals": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string", "description": "例如 早餐/训练后"},
+                        "time": {"type": "string"},
+                        "foods": {"type": "string", "description": "具体食物和分量"},
+                        "calories": {"type": "number"},
+                    },
+                    "required": ["name", "foods"],
+                },
+            },
+            "notes": {"type": "string"},
+        },
+        ["calories", "protein_g", "carbs_g", "fat_g", "meals"],
+    ),
+    _tool(
+        "log_meal",
+        "记录用户吃的一餐，热量和营养素由你估算。",
+        {
+            "meal": {"type": "string", "description": "早餐/午餐/晚餐/加餐"},
+            "description": {"type": "string"},
+            "calories": {"type": "number"},
+            "protein_g": {"type": "number"},
+            "carbs_g": {"type": "number"},
+            "fat_g": {"type": "number"},
+            "date": {"type": "string", "description": "YYYY-MM-DD，默认今天"},
+        },
+        ["meal", "description", "calories", "protein_g", "carbs_g", "fat_g"],
+    ),
+]
+
+TOOLS_BY_NAME = {t["function"]["name"]: t for t in TOOLS}
+
+# 只读工具，调用它们不算“数据有变化”
+READ_ONLY_TOOLS = {"get_exercise_history"}
+
+
+def _run_tool(name: str, args: dict) -> object:
+    if name == "update_profile":
+        return svc.update_profile(args)
+    if name == "set_program":
+        return svc.set_program(args["name"], args.get("description", ""), args["days"])
+    if name == "update_program_day":
+        return svc.update_program_day(args["day_index"], args["day"])
+    if name == "create_today_session":
+        program = svc.get_active_program()
+        return svc.create_session(
+            args["title"],
+            args["exercises"],
+            program_id=program["id"] if program else None,
+            day_index=args.get("day_index"),
+            notes=args.get("notes", ""),
+        )
+    if name == "add_session_exercise":
+        return svc.add_exercise(args["session_id"], args["exercise"], args.get("position"))
+    if name == "update_session_exercise":
+        fields = {k: v for k, v in args.items() if k != "exercise_id"}
+        return svc.update_exercise(args["exercise_id"], fields)
+    if name == "remove_session_exercise":
+        return svc.remove_exercise(args["exercise_id"])
+    if name == "log_set":
+        return svc.log_set(args["exercise_id"], args["weight"], args["reps"], args.get("rpe"))
+    if name == "get_exercise_history":
+        return svc.exercise_history(args["name"], args.get("limit") or 5)
+    if name == "set_diet_plan":
+        return svc.set_diet_plan(args)
+    if name == "log_meal":
+        return svc.add_meal(args)
+    raise ValueError(f"未知工具 {name}")
+
+
+def build_context(thread: str) -> str:
+    d = date.today()
+    lines = [f"今天是 {d.isoformat()} 星期{WEEKDAYS[d.weekday()]}。"]
+
+    lines.append("## 用户资料\n" + (json.dumps(svc.get_profile(), ensure_ascii=False) or "{}"))
+
+    program = svc.get_active_program()
+    if program:
+        nxt = svc.next_day_index(program)
+        days = "\n".join(
+            f"[{i}] {day['name']}: "
+            + "; ".join(f"{e['name']} {e['sets']}x{e['reps']} @{e.get('weight', 0)}kg" for e in day["exercises"])
+            for i, day in enumerate(program["days"])
+        )
+        lines.append(
+            f"## 当前训练规划：{program['name']}\n{program['description']}\n{days}\n"
+            f"下一个训练日下标：{nxt}"
+        )
+    else:
+        lines.append("## 当前训练规划\n还没有。需要先了解用户情况再用 set_program 制定。")
+
+    session = None
+    if thread.startswith("session-"):
+        try:
+            session = svc.get_session(int(thread.removeprefix("session-")))
+        except (svc.NotFound, ValueError):
+            session = None
+    if session is None:
+        session = svc.get_today_session()
+    if session:
+        lines.append(
+            f"## 当前训练（session_id={session['id']}, 日期 {session['date']}, 状态 {session['status']}）\n"
+            + json.dumps(session, ensure_ascii=False, default=svc.json_default)
+        )
+    else:
+        lines.append("## 今天还没有开始训练")
+
+    recent = [s for s in svc.list_sessions(10) if not session or s["id"] != session["id"]]
+    if recent:
+        lines.append("## 最近训练\n" + "\n".join(svc.summarize_session(s) for s in recent))
+
+    plan = svc.get_diet_plan()
+    lines.append("## 饮食计划\n" + (json.dumps(plan, ensure_ascii=False) if plan else "还没有"))
+    meals = svc.list_meals(d.isoformat())
+    if meals:
+        lines.append(
+            "## 今天已吃\n"
+            + "\n".join(f"{m['meal']}: {m['description']} ({m['calories']:g}kcal)" for m in meals)
+            + f"\n合计 {json.dumps(svc.meal_totals(meals))}"
+        )
+    return "\n\n".join(lines)
+
+
+def _execute_tool_calls(tool_calls, messages: list) -> bool:
+    changed = False
+    for call in tool_calls:
+        name = call.function.name
+        try:
+            args = json.loads(call.function.arguments or "{}")
+            result = _run_tool(name, args)
+            content = json.dumps(result, ensure_ascii=False, default=svc.json_default)
+            if name not in READ_ONLY_TOOLS:
+                changed = True
+        except Exception as e:  # 把错误交给模型自己修正
+            log.warning("tool %s failed: %s", name, e)
+            content = json.dumps({"error": str(e)}, ensure_ascii=False)
+        messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
+    return changed
+
+
+def _complete(messages: list, **kwargs):
+    return client().chat.completions.create(model=MODEL, messages=messages, **kwargs)
+
+
+def chat(thread: str, user_message: str) -> dict:
+    history = svc.chat_history(thread, limit=30)
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": build_context(thread)},
+        *({"role": m["role"], "content": m["content"]} for m in history),
+        {"role": "user", "content": user_message},
+    ]
+
+    changed = False
+    reply = ""
+    for _ in range(MAX_TOOL_ROUNDS):
+        resp = _complete(messages, tools=TOOLS)
+        msg = resp.choices[0].message
+        if not msg.tool_calls:
+            reply = msg.content or ""
+            break
+        messages.append(
+            {
+                "role": "assistant",
+                "content": msg.content,
+                "tool_calls": [
+                    {
+                        "id": c.id,
+                        "type": "function",
+                        "function": {"name": c.function.name, "arguments": c.function.arguments},
+                    }
+                    for c in msg.tool_calls
+                ],
+            }
+        )
+        changed |= _execute_tool_calls(msg.tool_calls, messages)
+    else:
+        reply = "（操作步骤太多，已中止。请换个说法再试一次。）"
+
+    # AI 成功回复后才保存这一轮，避免历史里留下没有回复的消息
+    svc.add_chat_message(thread, "user", user_message)
+    svc.add_chat_message(thread, "assistant", reply)
+    return {"reply": reply, "changed": changed}
+
+
+def plan_today() -> dict:
+    """按固定规划 + 历史表现，让 AI 生成今天的具体训练。"""
+    program = svc.get_active_program()
+    if not program:
+        raise svc.NotFound("还没有训练规划，先去「教练」和 AI 聊聊你的情况，让它制定规划。")
+    idx = svc.next_day_index(program)
+    day = program["days"][idx]
+
+    history = {e["name"]: svc.exercise_history(e["name"], 3) for e in day["exercises"]}
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": build_context("coach")},
+        {
+            "role": "user",
+            "content": (
+                f"按规划安排今天的训练：训练日 [{idx}] {day['name']}。\n"
+                f"模板：{json.dumps(day, ensure_ascii=False)}\n"
+                f"这些动作的历史：{json.dumps(history, ensure_ascii=False)}\n"
+                "根据渐进超负荷原则确定每个动作今天的具体重量、组数、次数，调用 create_today_session。"
+            ),
+        },
+    ]
+    try:
+        resp = _complete(
+            messages,
+            tools=[TOOLS_BY_NAME["create_today_session"]],
+            tool_choice={"type": "function", "function": {"name": "create_today_session"}},
+        )
+        args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
+        exercises, notes = args["exercises"], args.get("notes", "")
+    except Exception as e:  # AI 不可用时直接用规划模板，保证能练
+        log.warning("AI planning failed, falling back to template: %s", e)
+        exercises, notes = day["exercises"], "（AI 暂不可用，按规划模板安排）"
+
+    return svc.create_session(day["name"], exercises, program["id"], idx, notes)

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/nav_today" android:icon="@drawable/ic_fitness" android:title="训练" />
+    <item android:id="@+id/nav_diet" android:icon="@drawable/ic_restaurant" android:title="饮食" />
+    <item android:id="@+id/nav_coach" android:icon="@drawable/ic_chat" android:title="教练" />
+    <item android:id="@+id/nav_history" android:icon="@drawable/ic_history" android:title="历史" />
+</menu>
