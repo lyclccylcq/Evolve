@@ -45,7 +45,9 @@ SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计�
 6. 用户说“做了 80kg 8 个”之类时，用 log_set 记录到对应动作。用户提到自己某个动作 / 器械现在用多重做几次时，用 set_strength 记下来。
 7. 安排训练时参考本周各肌群组数，优先补练得少的肌群。
 8. 饮食：根据目标和体重用 set_diet_plan 制定饮食计划；用户描述吃了什么时，估算热量和三大营养素并用 log_meal 记录。
-9. 所有数据变更都必须通过工具完成，不要声称改了却没调用工具。重量单位 kg。
+9. 所有数据变更都必须通过工具完成。回复里说「已记录」「已加上」「已完成」「已修改」之前，这一轮必须已经调用了对应的工具并且成功；没调用就不能这么说。重量单位 kg。
+   - 用户说某个项目已经做完（例如「椭圆机做完了 30 分钟」），先确认它在当前训练里（没有就用 add_session_exercise 加上），再用 log_set 记录完成情况。
+   - 已经点了「完成训练」的训练也可以继续加动作、补记，训练报告会根据新记录自动重新生成。你不能直接编辑报告，也不要说「报告已更新」，可以说「报告会按新记录重新生成」。
 10. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。
 11. 回复显示在手机聊天界面里：不要用 Markdown 标题、表格和分隔线；需要列举时用简短的「- 」列表，重点可以用 **加粗**。"""
 
@@ -177,11 +179,12 @@ TOOLS = [
     ),
     _tool(
         "log_set",
-        "记录一组实际完成的训练。",
+        "记录实际完成的训练。力量和核心每组调用一次；热身和有氧做完调用一次，weight 填 0，reps 填完成的分钟数。"
+        "已经结束的训练也可以补记。",
         {
             "exercise_id": {"type": "integer"},
             "weight": {"type": "number"},
-            "reps": {"type": "integer"},
+            "reps": {"type": "integer", "description": "次数；按秒计的动作填秒数；热身和有氧填分钟数"},
             "rpe": {"type": "number", "description": "主观用力程度 1-10，可选"},
         },
         ["exercise_id", "weight", "reps"],
@@ -404,6 +407,13 @@ def _complete(messages: list, **kwargs):
     return client().chat.completions.create(model=MODEL, messages=messages, **kwargs)
 
 
+# 回复里声称已经改了数据的说法
+_CLAIMS_CHANGE = re.compile(r"(已经?|帮你|给你)(记|加|改|更新|完成|写|替换|删|调整|换)|记上了|加进|写进|记下")
+
+NUDGE = ("你上一条回复说已经修改或记录了数据，但这一轮没有调用任何修改数据的工具，数据实际没有变。"
+         "如果用户确实需要修改，现在调用对应的工具完成，然后重新回复；如果不需要修改，请重新回复并去掉「已记录 / 已加上」这类说法。")
+
+
 def chat(thread: str, user_message: str) -> dict:
     history = svc.chat_history(thread, limit=30)
     messages = [
@@ -415,11 +425,18 @@ def chat(thread: str, user_message: str) -> dict:
 
     changed = False
     reply = ""
+    nudged = False
     for _ in range(MAX_TOOL_ROUNDS):
         resp = _complete(messages, tools=TOOLS)
         msg = resp.choices[0].message
         if not msg.tool_calls:
             reply = msg.content or ""
+            if not changed and not nudged and _CLAIMS_CHANGE.search(reply):
+                # 模型说改了数据，但这一轮一个修改工具都没调用：让它补上工具调用或更正说法
+                nudged = True
+                messages.append({"role": "assistant", "content": reply})
+                messages.append({"role": "system", "content": NUDGE})
+                continue
             break
         messages.append(
             {

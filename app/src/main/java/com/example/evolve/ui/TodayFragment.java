@@ -10,6 +10,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -171,7 +172,8 @@ public class TodayFragment extends Fragment {
         b.chatButton.setText(active ? "问教练" : "查看训练报告");
         b.sectionLabel.setVisibility(View.VISIBLE);
         renderProgress(s);
-        adapter.submit(s.exercises, active);
+        // 点了「完成训练」之后也能补记（例如力量练完才做的有氧），报告会按新记录重新生成
+        adapter.submit(s.exercises, true);
     }
 
     private void renderProgress(Models.Session s) {
@@ -186,7 +188,7 @@ public class TodayFragment extends Fragment {
     private void showSession(Models.Session updated) {
         today.session = updated;
         renderProgress(updated);
-        adapter.submit(updated.exercises, updated.isActive());
+        adapter.submit(updated.exercises, true);
     }
 
     private void start() {
@@ -218,7 +220,9 @@ public class TodayFragment extends Fragment {
             @Override
             public void onSuccess(Models.Session updated) {
                 showSession(updated);
-                if (allDone(updated)) {
+                if (!updated.isActive()) {
+                    Toast.makeText(requireContext(), "已补记，训练报告会按新记录重新生成", Toast.LENGTH_SHORT).show();
+                } else if (allDone(updated)) {
                     stopRestTimer();
                     promptFinish(updated);
                 } else {

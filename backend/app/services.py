@@ -146,14 +146,16 @@ def get_session(session_id: int) -> dict:
 
 
 def session_minutes(session: dict) -> int:
-    """按每组的记录时间估算训练时长；时间戳不可靠（例如一次性补录）时按每组 2.5 分钟估算。"""
-    times = sorted(s["created_at"] for ex in session["exercises"] for s in ex["sets"])
-    if not times:
-        return 0
-    span = (datetime.fromisoformat(times[-1]) - datetime.fromisoformat(times[0])).total_seconds() / 60
-    timed = sum(s["reps"] for ex in session["exercises"] if ex.get("kind") in TIMED_KINDS for s in ex["sets"])
-    sets = sum(len(ex["sets"]) for ex in session["exercises"] if ex.get("kind") not in TIMED_KINDS)
-    return round(max(span + 3, sets * 2.5 + timed))
+    """训练时长：力量和核心按组的记录时间跨度估算（时间戳不可靠时按每组 2.5 分钟），热身和有氧直接加上记录的分钟数。
+    点了「完成训练」之后补记的组不拉长时间跨度。"""
+    finished = session.get("finished_at")
+    timed = sum(st["reps"] for ex in session["exercises"] if ex.get("kind") in TIMED_KINDS for st in ex["sets"])
+    sets = [st for ex in session["exercises"] if ex.get("kind") not in TIMED_KINDS for st in ex["sets"]]
+    times = sorted(st["created_at"] for st in sets if not finished or st["created_at"] <= finished)
+    span = 0.0
+    if len(times) > 1:
+        span = (datetime.fromisoformat(times[-1]) - datetime.fromisoformat(times[0])).total_seconds() / 60 + 3
+    return round(max(span, len(sets) * 2.5) + timed) if (sets or timed) else 0
 
 
 def get_today_session() -> dict | None:
@@ -230,6 +232,17 @@ def _insert_exercise(conn, session_id: int, position: int, ex: dict) -> int:
     return cur.lastrowid
 
 
+def _touch(conn, session_id: int) -> None:
+    """已完成的训练又被修改（补记有氧、补一组等）：清掉热量估算，报告标记为过期，之后会重新生成"""
+    row = conn.execute("SELECT status FROM session WHERE id = ?", (session_id,)).fetchone()
+    if row and row["status"] == "done":
+        conn.execute("UPDATE session SET calories = NULL WHERE id = ?", (session_id,))
+        conn.execute(
+            "UPDATE session_report SET status = 'outdated' WHERE session_id = ? AND status = 'ready'",
+            (session_id,),
+        )
+
+
 def add_exercise(session_id: int, ex: dict, position: int | None = None) -> dict:
     get_session(session_id)  # 校验存在
     with connect() as conn:
@@ -246,6 +259,7 @@ def add_exercise(session_id: int, ex: dict, position: int | None = None) -> dict
                 (session_id, position),
             )
         _insert_exercise(conn, session_id, position, ex)
+        _touch(conn, session_id)
     return get_session(session_id)
 
 
@@ -276,6 +290,7 @@ def update_exercise(exercise_id: int, fields: dict) -> dict:
                 f"UPDATE session_exercise SET {assignments} WHERE id = ?",
                 (*updates.values(), exercise_id),
             )
+            _touch(conn, row["session_id"])
     return get_session(row["session_id"])
 
 
@@ -287,6 +302,7 @@ def remove_exercise(exercise_id: int) -> dict:
         if not row:
             raise NotFound(f"动作 {exercise_id} 不存在")
         conn.execute("DELETE FROM session_exercise WHERE id = ?", (exercise_id,))
+        _touch(conn, row["session_id"])
     return get_session(row["session_id"])
 
 
@@ -301,6 +317,7 @@ def log_set(exercise_id: int, weight: float, reps: int, rpe: float | None = None
             "INSERT INTO set_log (exercise_id, weight, reps, rpe) VALUES (?, ?, ?, ?)",
             (exercise_id, weight, reps, rpe),
         )
+        _touch(conn, row["session_id"])
     return get_session(row["session_id"])
 
 
@@ -314,6 +331,7 @@ def delete_set(set_id: int) -> dict:
         if not row:
             raise NotFound(f"组 {set_id} 不存在")
         conn.execute("DELETE FROM set_log WHERE id = ?", (set_id,))
+        _touch(conn, row["session_id"])
     return get_session(row["session_id"])
 
 
@@ -434,9 +452,10 @@ def _upsert_strength(conn, exercise: str, weight: float, reps: int, source: str,
     row = conn.execute("SELECT * FROM strength WHERE exercise = ?", (exercise,)).fetchone()
     if row and row["date"] > day:
         return  # 已经有更新的数据，不用旧训练覆盖
-    if row and (row["weight"], row["reps"]) != (weight, reps):
+    if row and row["date"] < day and (row["weight"], row["reps"]) != (weight, reps):
         prev = (row["weight"], row["reps"])
     elif row:
+        # 同一天重复更新（例如训练完成后又补了一组）不改变「上次」
         prev = (row["prev_weight"], row["prev_reps"])
     else:
         prev = (None, None)

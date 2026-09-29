@@ -118,6 +118,11 @@ def _after_finish(session_id: int) -> None:
 
 def _generate_report(session_id: int) -> None:
     try:
+        session = svc.get_session(session_id)
+        if session["status"] == "done":
+            # 训练完成后补记过内容时，力量数据和热量也跟着更新
+            svc.sync_strength_from_session(session)
+            ai.ensure_calories([session])
         ai.generate_report(session_id)
     except Exception:
         logging.exception("report generation failed")
@@ -207,7 +212,7 @@ def get_report(session_id: int) -> dict:
 
 @api.post("/sessions/{session_id}/report")
 def create_report(session_id: int, background: BackgroundTasks, force: bool = False) -> dict:
-    """没有报告（或要求重新生成）时在后台生成，App 轮询 GET 等结果"""
+    """没有报告、报告过期（训练完成后又补记了内容）或要求重新生成时，在后台生成；App 轮询 GET 等结果"""
     svc.get_session(session_id)
     current = _report_view(session_id)
     if current["status"] == "pending" or (current["status"] == "ready" and not force):

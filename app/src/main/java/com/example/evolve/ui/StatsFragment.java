@@ -159,7 +159,9 @@ public class StatsFragment extends Fragment {
             ItemMenuRowBinding row = ItemMenuRowBinding.inflate(getLayoutInflater(), b.reportContainer, true);
             row.title.setText(Format.friendlyDate(r.date) + " · " + r.title);
             row.subtitle.setText("ready".equals(r.status) ? summaryOf(r.content)
-                    : "pending".equals(r.status) ? "正在生成…" : "生成失败，点开重试");
+                    : "pending".equals(r.status) ? "正在生成…"
+                    : "outdated".equals(r.status) ? "训练记录有更新，点开重新生成"
+                    : "生成失败，点开重试");
             row.subtitle.setMaxLines(2);
             row.getRoot().setOnClickListener(v -> startActivity(ReportActivity.intent(requireContext(), r.sessionId)));
         }

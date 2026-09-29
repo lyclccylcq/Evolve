@@ -71,8 +71,8 @@ public class ReportActivity extends AppCompatActivity {
         api().report(sessionId).enqueue(new ApiCallback<Models.Report>(this) {
             @Override
             public void onSuccess(Models.Report r) {
-                if ("none".equals(r.status)) {
-                    // 还没有报告（例如以前的训练），点进来就开始生成
+                if ("none".equals(r.status) || "outdated".equals(r.status)) {
+                    // 还没有报告（例如以前的训练），或者训练完成后又补记了内容：点进来就重新生成
                     generate(false);
                 } else {
                     render(r);

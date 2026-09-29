@@ -149,7 +149,7 @@ public final class Models {
 
     public static class Report {
         public long sessionId;
-        /** none / pending / ready / failed */
+        /** none / pending / ready / failed / outdated（训练完成后又补记了内容） */
         public String status;
         public String content;
         public String createdAt;
