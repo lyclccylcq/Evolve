@@ -37,18 +37,37 @@ cp .env.example .env   # 填入 OPENAI_API_KEY 和 EVOLVE_TOKEN
 ```bash
 gcloud auth login                         # 首次：登录并选择项目
 gcloud config set project <项目ID>
-./deploy/create-vm.sh                     # 首次：创建虚拟机、防火墙、静态 IP
-./deploy/deploy.sh                        # 首次会询问 OpenAI API Key；之后每次用它发布更新
+./deploy/create-vm.sh                     # 首次：创建虚拟机、防火墙、静态 IP，询问 OpenAI API Key 存进 Secret Manager
+./deploy/deploy.sh                        # 发布；之后每次更新也用它
 ```
 
-部署完成后会打印出 App 里要填的服务器地址（`https://<IP>.sslip.io`）和访问口令。可以用环境变量 `EVOLVE_VM`、`EVOLVE_ZONE` 修改虚拟机名称和可用区，用 `EVOLVE_DOMAIN` 绑定自己的域名。
+部署完成后会打印出服务器地址（`https://<IP>.sslip.io`）。把地址和口令写进项目根目录的 `server.properties`（不提交到 git），打包时会内置到 App 里：
 
-常用运维命令：
+```
+evolve.serverUrl=https://<IP>.sslip.io
+evolve.token=<访问口令>
+```
+
+可以用环境变量 `EVOLVE_VM`、`EVOLVE_ZONE` 修改虚拟机名称和可用区，用 `EVOLVE_DOMAIN` 绑定自己的域名。
+
+### 密钥
+
+OpenAI API Key 和访问口令存放在 Google Secret Manager（`evolve-openai-api-key`、`evolve-token`），服务器上的 `.env` 只有模型名等不敏感的配置。
+后端启动时由 `deploy/server/fetch_secrets.py` 读取密钥，只放进进程的环境变量，不写到磁盘上。
+虚拟机使用专用服务账号 `evolve-vm`，它只有读取这两个密钥的权限。
+
+```bash
+gcloud secrets versions access latest --secret evolve-token          # 查看访问口令
+printf '%s' '新的key' | gcloud secrets versions add evolve-openai-api-key --data-file=-   # 更换 OpenAI key
+gcloud compute ssh evolve --zone us-west1-b --command "sudo systemctl restart evolve"    # 重启后生效
+```
+
+### 常用运维命令
 
 ```bash
 gcloud compute ssh evolve --zone us-west1-b                  # 登录服务器
 sudo journalctl -u evolve -f                                 # 查看后端日志
-sudo nano /opt/evolve/.env && sudo systemctl restart evolve  # 修改 key / 模型
+sudo nano /opt/evolve/.env && sudo systemctl restart evolve  # 修改模型等配置
 ```
 
 ## 运行 App

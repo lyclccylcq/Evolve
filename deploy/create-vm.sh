@@ -7,7 +7,30 @@ VM="${EVOLVE_VM:-evolve}"
 ZONE="${EVOLVE_ZONE:-us-west1-b}"
 REGION="${ZONE%-*}"
 
-gcloud services enable compute.googleapis.com
+PROJECT="$(gcloud config get-value project 2>/dev/null)"
+SA="evolve-vm@$PROJECT.iam.gserviceaccount.com"
+
+gcloud services enable compute.googleapis.com secretmanager.googleapis.com
+
+# 虚拟机专用的服务账号：只能读取下面两个密钥，没有其他权限
+if ! gcloud iam service-accounts describe "$SA" >/dev/null 2>&1; then
+    gcloud iam service-accounts create evolve-vm --display-name "Evolve 后端虚拟机"
+fi
+
+# 密钥放在 Secret Manager，服务器启动时读取，不写到磁盘上
+if ! gcloud secrets describe evolve-openai-api-key >/dev/null 2>&1; then
+    read -rsp "请输入 OpenAI API Key（输入时不显示）: " OPENAI_KEY
+    echo
+    printf '%s' "$OPENAI_KEY" | gcloud secrets create evolve-openai-api-key --replication-policy automatic --data-file=-
+fi
+if ! gcloud secrets describe evolve-token >/dev/null 2>&1; then
+    python3 -c 'import secrets; print(secrets.token_urlsafe(24), end="")' \
+        | gcloud secrets create evolve-token --replication-policy automatic --data-file=-
+fi
+for NAME in evolve-openai-api-key evolve-token; do
+    gcloud secrets add-iam-policy-binding "$NAME" --member "serviceAccount:$SA" \
+        --role roles/secretmanager.secretAccessor --condition=None >/dev/null
+done
 
 if gcloud compute instances describe "$VM" --zone "$ZONE" >/dev/null 2>&1; then
     echo "虚拟机 $VM 已存在，跳过创建"
@@ -17,6 +40,7 @@ else
         --machine-type e2-micro \
         --image-family debian-12 --image-project debian-cloud \
         --boot-disk-size 30GB --boot-disk-type pd-standard \
+        --service-account "$SA" --scopes cloud-platform \
         --tags evolve
 fi
 

@@ -6,9 +6,10 @@ Wants=network-online.target
 [Service]
 User=evolve
 WorkingDirectory=/opt/evolve
+# 这里只放不敏感的配置；OpenAI key 和访问口令在启动时从 Secret Manager 读取
 EnvironmentFile=/opt/evolve/.env
 # 只监听本机，公网流量经过 Caddy (HTTPS)
-ExecStart=/opt/evolve/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+ExecStart=/bin/sh /opt/evolve/start.sh
 Restart=always
 RestartSec=3
 

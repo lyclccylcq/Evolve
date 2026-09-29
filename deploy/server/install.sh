@@ -21,18 +21,20 @@ cp "$SRC/backend/requirements.txt" "$APP/requirements.txt"
 "$APP/.venv/bin/pip" install -q --upgrade pip
 "$APP/.venv/bin/pip" install -q -r "$APP/requirements.txt"
 
+cp "$SRC/deploy/server/start.sh" "$SRC/deploy/server/fetch_secrets.py" "$APP/"
+
 if [ ! -f "$APP/.env" ]; then
     echo "==> 首次配置"
-    read -rsp "请输入 OpenAI API Key（输入时不显示）: " OPENAI_KEY
-    echo
-    TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
+    # 只放不敏感的配置；OpenAI key 和访问口令在 Secret Manager 里（create-vm.sh 创建）
     umask 077
     cat > "$APP/.env" <<ENV
-OPENAI_API_KEY=$OPENAI_KEY
 OPENAI_MODEL=gpt-5.4-mini
-EVOLVE_TOKEN=$TOKEN
 EVOLVE_DB=$APP/data/evolve.db
+EVOLVE_SECRETS=gcp
 ENV
+fi
+if grep -qE '^(OPENAI_API_KEY|EVOLVE_TOKEN)=' "$APP/.env"; then
+    echo "提示：.env 里还有明文密钥。确认 Secret Manager 可用后，请删除这两行并加上 EVOLVE_SECRETS=gcp"
 fi
 chown -R evolve:evolve "$APP"
 chmod 600 "$APP/.env"
@@ -71,5 +73,5 @@ fi
 echo
 echo "部署完成 ✓"
 echo "  App 里的服务器地址： https://$DOMAIN"
-echo "  访问口令：           $(grep '^EVOLVE_TOKEN=' "$APP/.env" | cut -d= -f2-)"
+echo "  访问口令：           在本机运行 gcloud secrets versions access latest --secret evolve-token"
 echo "（第一次访问时 Caddy 需要几十秒申请 HTTPS 证书）"
