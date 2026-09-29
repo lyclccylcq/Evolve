@@ -1,16 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FF131312</color>
-    <color name="card">#FF1D1C1B</color>
-    <color name="fill">#FF2A2927</color>
-    <color name="ink">#FFF1EFEA</color>
-    <color name="ink2">#FFA6A197</color>
-    <color name="ink3">#FF6E6A63</color>
-    <color name="line">#FF2E2D2A</color>
-    <color name="accent">#FFE97C57</color>
-    <color name="accent_soft">#FF3A241C</color>
-    <color name="carbs">#FFE0B25A</color>
-    <color name="fat">#FF8FB293</color>
-    <color name="on_ink">#FF131312</color>
-    <color name="on_ink2">#FF6E6A63</color>
+    <!-- 夜间：黑紫 -->
+    <color name="bg">#FF0C0A12</color>
+    <color name="card">#FF16131E</color>
+    <color name="fill">#FF221E2C</color>
+    <color name="ink">#FFF0ECF8</color>
+    <color name="ink2">#FFA9A3B9</color>
+    <color name="ink3">#FF6C6679</color>
+    <color name="line">#FF2A2535</color>
+    <color name="primary">#FF8B5CF6</color>
+    <color name="on_primary">#FFFFFFFF</color>
+    <color name="on_primary2">#FFD8CCFF</color>
+    <color name="accent">#FFD583F7</color>
+    <color name="accent_soft">#FF2C1F40</color>
+    <color name="carbs">#FFF2B84B</color>
+    <color name="fat">#FF4FD1B0</color>
+    <color name="nav_active">#FFC4B5FD</color>
+    <color name="nav_indicator">#FF2C1F40</color>
+    <color name="bubble">#FF2C2240</color>
 </resources>

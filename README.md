@@ -67,6 +67,15 @@ sudo nano /opt/evolve/.env && sudo systemctl restart evolve  # 修改 key / 模�
 
 签名用项目根目录下的 `release.jks` 和 `keystore.properties`。这两个文件不会提交到 git，**请自行备份**：如果丢失，新版本就无法覆盖安装旧版本，只能卸载重装（数据都在服务器上，不会丢）。发新版本前记得在 `app/build.gradle.kts` 里增加 `versionCode` 并修改 `versionName`。
 
+## 器材图标
+
+器材目录在 `backend/app/equipment.py`，每种器材对应一个线条图标 `app/src/main/res/drawable/eq_<id>.xml`。
+图标由脚本生成，修改或新增器材后运行：
+
+```bash
+python3 tools/gen_equipment_icons.py preview.html   # 同时生成一个网页预览
+```
+
 ## API 一览
 
 所有接口都在 `/api` 下，需要带上 `Authorization: Bearer <EVOLVE_TOKEN>`。
@@ -80,3 +89,8 @@ sudo nano /opt/evolve/.env && sudo systemctl restart evolve  # 修改 key / 模�
 | `POST /exercises/{id}/sets` · `DELETE /sets/{id}` | 记录 / 删除一组 |
 | `GET /diet?date=` · `POST /meals` · `DELETE /meals/{id}` | 饮食 |
 | `GET/POST/DELETE /chat/{thread}` | AI 对话；`coach` 是日常对话，`session-{id}` 是某次训练中的对话 |
+| `GET/PUT /profile` | 身体和健康数据 |
+| `GET/PUT/DELETE /strength` | 各动作 / 器械的当前工作重量，完成训练后自动更新 |
+| `GET/PUT /equipment` | 器材目录和已选器材 |
+| `GET /stats?period=week\|month\|year&offset=` | 统计和 AI 估算的消耗热量 |
+| `DELETE /data/{scope}` | 删除数据（sessions / meals / chat / plans / strength / profile / all） |

@@ -115,14 +115,14 @@
                         android:layout_height="wrap_content"
                         android:text="组间休息"
                         android:textAppearance="@style/TextAppearance.Evolve.Caption"
-                        android:textColor="@color/on_ink2" />
+                        android:textColor="@color/on_primary2" />
 
                     <TextView
                         android:id="@+id/rest_time"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:textAppearance="@style/TextAppearance.Evolve.Number"
-                        android:textColor="@color/on_ink"
+                        android:textColor="@color/on_primary"
                         android:textSize="30sp" />
                 </LinearLayout>
 
@@ -132,7 +132,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="跳过"
-                    android:textColor="@color/on_ink2" />
+                    android:textColor="@color/on_primary2" />
             </LinearLayout>
 
             <com.google.android.material.progressindicator.LinearProgressIndicator

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 tools/gen_equipment_icons.py 生成，不要手改 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48"
+    android:tint="?attr/colorControlNormal">
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M10,9 L10,43" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M38,9 L38,43" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5,13 L43,13" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M6,43 L14,43" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M34,43 L42,43" />
+    <path android:fillColor="@android:color/white" android:pathData="M17,11 H18 A2,2 0 0 1 20,13 V13 A2,2 0 0 1 18,15 H17 A2,2 0 0 1 15,13 V13 A2,2 0 0 1 17,11 Z" />
+    <path android:fillColor="@android:color/white" android:pathData="M30,11 H31 A2,2 0 0 1 33,13 V13 A2,2 0 0 1 31,15 H30 A2,2 0 0 1 28,13 V13 A2,2 0 0 1 30,11 Z" />
+</vector>

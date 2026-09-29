@@ -155,6 +155,6 @@
             app:backgroundTint="@color/btn_primary_bg"
             app:icon="@drawable/ic_arrow_up"
             app:iconSize="20dp"
-            app:iconTint="@color/on_ink" />
+            app:iconTint="@color/on_primary" />
     </LinearLayout>
 </LinearLayout>

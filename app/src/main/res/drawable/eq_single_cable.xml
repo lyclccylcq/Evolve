@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 tools/gen_equipment_icons.py 生成，不要手改 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48"
+    android:tint="?attr/colorControlNormal">
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M20.5,4 H27.5 A1.5,1.5 0 0 1 29,5.5 V41.5 A1.5,1.5 0 0 1 27.5,43 H20.5 A1.5,1.5 0 0 1 19,41.5 V5.5 A1.5,1.5 0 0 1 20.5,4 Z" />
+    <path android:fillColor="@android:color/white" android:pathData="M21.8,10 A2.2,2.2 0 1 0 26.2,10 A2.2,2.2 0 1 0 21.8,10 Z" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M24,10 L12,30" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M8.4,32 A2.6,2.6 0 1 0 13.6,32 A2.6,2.6 0 1 0 8.4,32 Z" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M21.5,28 L26.5,28" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M21.5,32 L26.5,32" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M21.5,36 L26.5,36" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M10,43 L38,43" />
+</vector>

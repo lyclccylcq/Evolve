@@ -6,6 +6,7 @@
 
     <!-- 自建后端通常是局域网 http 地址，所以允许明文流量 -->
     <application
+        android:name=".EvolveApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"

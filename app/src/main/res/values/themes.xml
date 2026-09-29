@@ -2,12 +2,12 @@
 
     <style name="Theme.Evolve" parent="Theme.Material3.DayNight.NoActionBar">
         <!-- 主色用近黑色，彩色只留给 accent -->
-        <item name="colorPrimary">@color/ink</item>
-        <item name="colorOnPrimary">@color/on_ink</item>
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorOnPrimary">@color/on_primary</item>
         <item name="colorPrimaryContainer">@color/fill</item>
         <item name="colorOnPrimaryContainer">@color/ink</item>
         <item name="colorSecondary">@color/ink2</item>
-        <item name="colorOnSecondary">@color/on_ink</item>
+        <item name="colorOnSecondary">@color/on_primary</item>
         <item name="colorSecondaryContainer">@color/fill</item>
         <item name="colorOnSecondaryContainer">@color/ink</item>
         <item name="colorTertiary">@color/accent</item>

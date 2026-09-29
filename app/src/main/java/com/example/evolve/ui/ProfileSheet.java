@@ -13,7 +13,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** 编辑身体数据和训练背景。字段名和 AI 的 update_profile 工具一致，双方改的是同一份资料。 */
+/** 编辑身体和健康数据、训练背景。字段名和 AI 的 update_profile 工具一致，双方改的是同一份资料。 */
 final class ProfileSheet {
     interface Callback {
         void onSave(Map<String, String> patch);
@@ -32,11 +32,12 @@ final class ProfileSheet {
         fields.put("age", b.ageInput);
         fields.put("height_cm", b.heightInput);
         fields.put("weight_kg", b.weightInput);
+        fields.put("body_fat_pct", b.bodyFatInput);
+        fields.put("resting_hr", b.restingHrInput);
         fields.put("goal", b.goalInput);
         fields.put("experience", b.experienceInput);
         fields.put("days_per_week", b.daysInput);
         fields.put("session_minutes", b.minutesInput);
-        fields.put("equipment", b.equipmentInput);
         fields.put("injuries", b.injuriesInput);
         fields.put("notes", b.notesInput);
 
@@ -45,6 +46,7 @@ final class ProfileSheet {
             String value = profile.get(e.getKey());
             if (value == null) continue;
             numeric = e.getKey().equals("age") || e.getKey().endsWith("_cm") || e.getKey().endsWith("_kg")
+                    || e.getKey().endsWith("_pct") || e.getKey().equals("resting_hr")
                     || e.getKey().equals("days_per_week") || e.getKey().equals("session_minutes");
             e.getValue().setText(numeric ? ProfileFragment.numberPart(value) : value);
         }

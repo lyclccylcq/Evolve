@@ -27,19 +27,19 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="设置"
+                android:text="Evolve"
                 android:textAppearance="@style/TextAppearance.Evolve.Caption" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="服务器"
+                android:text="设置"
                 android:textAppearance="@style/TextAppearance.Evolve.Display" />
         </LinearLayout>
     </LinearLayout>
 
-    <ScrollView
+    <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
@@ -47,60 +47,149 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingHorizontal="20dp"
-            android:paddingTop="20dp">
+            android:paddingBottom="28dp">
 
-            <com.google.android.material.textfield.TextInputLayout
+            <TextView
+                style="@style/Evolve.SectionLabel"
+                android:layout_marginTop="16dp"
+                android:text="服务器" />
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="服务器地址"
-                app:placeholderText="https://你的服务器地址">
+                android:orientation="vertical"
+                android:paddingHorizontal="20dp">
 
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/url_input"
+                <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:inputType="textUri" />
-            </com.google.android.material.textfield.TextInputLayout>
+                    android:hint="服务器地址"
+                    app:placeholderText="https://你的服务器地址">
 
-            <com.google.android.material.textfield.TextInputLayout
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/url_input"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="textUri" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:hint="访问口令"
+                    app:endIconMode="password_toggle"
+                    app:endIconTint="@color/ink3">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/token_input"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="textPassword" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:lineSpacingExtra="4dp"
+                    android:text="服务器地址和口令在部署完成时会显示出来。本地调试时，模拟器访问电脑上的后端用 http://10.0.2.2:8000。"
+                    android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/test_button"
+                        style="@style/Widget.Evolve.Button.Soft"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="测试连接" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/save_button"
+                        style="@style/Widget.Evolve.Button"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:text="保存" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                style="@style/Evolve.SectionLabel"
+                android:text="外观" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/theme_group"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:hint="访问口令"
-                app:endIconMode="password_toggle"
-                app:endIconTint="@color/ink3">
+                android:layout_marginHorizontal="20dp"
+                app:chipSpacingHorizontal="8dp"
+                app:selectionRequired="true"
+                app:singleSelection="true">
 
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/token_input"
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/theme_system"
+                    style="@style/Widget.Evolve.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="跟随系统" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/theme_light"
+                    style="@style/Widget.Evolve.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="64dp"
+                    android:text="日间" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/theme_dark"
+                    style="@style/Widget.Evolve.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="64dp"
+                    android:text="夜间" />
+            </com.google.android.material.chip.ChipGroup>
+
+            <TextView
+                style="@style/Evolve.SectionLabel"
+                android:text="数据管理" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp">
+
+                <LinearLayout
+                    android:id="@+id/data_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:inputType="textPassword" />
-            </com.google.android.material.textfield.TextInputLayout>
+                    android:orientation="vertical" />
+            </com.google.android.material.card.MaterialCardView>
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:lineSpacingExtra="4dp"
-                android:text="服务器地址和口令在部署完成时会显示出来。本地调试时，模拟器访问电脑上的后端用 http://10.0.2.2:8000。"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="8dp"
+                android:lineSpacingExtra="3dp"
+                android:text="删除单条记录：训练在「统计」里长按，饮食在「饮食」里长按，今天的某个动作在「训练」里长按。"
                 android:textAppearance="@style/TextAppearance.Evolve.Caption" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/save_button"
-                style="@style/Widget.Evolve.Button"
+            <TextView
+                android:id="@+id/version_text"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="28dp"
-                android:text="保存" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/test_button"
-                style="@style/Widget.Evolve.Button.Soft"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="测试连接" />
+                android:gravity="center"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
         </LinearLayout>
-    </ScrollView>
+    </androidx.core.widget.NestedScrollView>
 </LinearLayout>

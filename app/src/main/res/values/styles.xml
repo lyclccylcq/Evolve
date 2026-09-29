@@ -91,8 +91,8 @@
 
     <style name="Widget.Evolve.Button" parent="Widget.Material3.Button">
         <item name="backgroundTint">@color/btn_primary_bg</item>
-        <item name="android:textColor">@color/on_ink</item>
-        <item name="iconTint">@color/on_ink</item>
+        <item name="android:textColor">@color/on_primary</item>
+        <item name="iconTint">@color/on_primary</item>
         <item name="android:textSize">16sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:letterSpacing">0</item>
@@ -173,7 +173,7 @@
     </style>
 
     <style name="Widget.Evolve.LinearProgress" parent="Widget.Material3.LinearProgressIndicator">
-        <item name="indicatorColor">@color/ink</item>
+        <item name="indicatorColor">@color/primary</item>
         <item name="trackColor">@color/fill</item>
         <item name="trackThickness">6dp</item>
         <item name="trackCornerRadius">3dp</item>
@@ -194,7 +194,7 @@
     </style>
 
     <style name="Widget.Evolve.NavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
-        <item name="android:color">@color/fill</item>
+        <item name="android:color">@color/nav_indicator</item>
     </style>
 
     <style name="Widget.Evolve.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">

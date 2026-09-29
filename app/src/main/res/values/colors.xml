@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 日间：暖白 -->
     <!-- 背景 / 卡片 / 浅色填充 -->
     <color name="bg">#FFF6F5F2</color>
     <color name="card">#FFFFFFFF</color>
@@ -9,12 +10,17 @@
     <color name="ink2">#FF6B675F</color>
     <color name="ink3">#FFA39E95</color>
     <color name="line">#FFE5E2DC</color>
-    <!-- 唯一的强调色，只用在进度和提示上 -->
+    <!-- 主色：主按钮、选中状态、进度；日间就是近黑色 -->
+    <color name="primary">#FF1A1917</color>
+    <color name="on_primary">#FFFFFFFF</color>
+    <color name="on_primary2">#FFB5B0A7</color>
+    <!-- 强调色：热量、完成、提醒 -->
     <color name="accent">#FFCF5F3A</color>
     <color name="accent_soft">#FFFBE9E2</color>
     <color name="carbs">#FFD49A34</color>
     <color name="fat">#FF78987C</color>
-    <!-- 深色块（主按钮、休息计时）上的文字 -->
-    <color name="on_ink">#FFFFFFFF</color>
-    <color name="on_ink2">#FFB5B0A7</color>
+    <!-- 底部导航、聊天气泡 -->
+    <color name="nav_active">#FF1A1917</color>
+    <color name="nav_indicator">#FFEEECE7</color>
+    <color name="bubble">#FFEEECE7</color>
 </resources>

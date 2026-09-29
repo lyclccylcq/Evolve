@@ -25,37 +25,31 @@
         android:lineSpacingExtra="3dp"
         android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
 
-    <LinearLayout
-        android:id="@+id/name_row"
+    <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/name_layout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
-        android:orientation="vertical">
-        <com.google.android.material.textfield.TextInputLayout
+        android:hint="动作或器械（例如：坐姿推胸机）">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/name_input"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            
-            android:hint="动作名称（例如：杠铃卧推）">
-
-            <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/name_input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="text" />
-        </com.google.android.material.textfield.TextInputLayout>
-    </LinearLayout>
+            android:inputType="text" />
+    </com.google.android.material.textfield.TextInputLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:orientation="horizontal">
+
         <com.google.android.material.textfield.TextInputLayout
             android:layout_width="0dp"
-            android:layout_weight="1"
             android:layout_height="wrap_content"
-            
-            android:hint="重量 kg">
+            android:layout_weight="1"
+            android:hint="当前重量 kg（自重填 0）">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/weight_input"
@@ -63,12 +57,13 @@
                 android:layout_height="wrap_content"
                 android:inputType="numberDecimal" />
         </com.google.android.material.textfield.TextInputLayout>
+
         <com.google.android.material.textfield.TextInputLayout
             android:layout_width="0dp"
-            android:layout_weight="1"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
-            android:hint="次数">
+            android:layout_weight="1"
+            android:hint="能做几次">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/reps_input"
@@ -83,15 +78,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:textAppearance="@style/TextAppearance.Evolve.Body" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:lineSpacingExtra="3dp"
-        android:text="做 1 次的最大重量就是 1RM；做多次时会自动换算。显示的是训练记录估算和手动录入中较大的那个。"
-        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+        android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -105,7 +92,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
-            android:text="删除手动记录"
+            android:text="删除"
             android:visibility="gone" />
 
         <com.google.android.material.button.MaterialButton

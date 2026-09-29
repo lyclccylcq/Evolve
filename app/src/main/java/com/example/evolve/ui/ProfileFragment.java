@@ -1,23 +1,20 @@
 package com.example.evolve.ui;
 
 import android.content.Intent;
-import android.content.res.ColorStateList;
-import android.net.Uri;
 import android.os.Bundle;
-import android.text.Editable;
-import android.text.TextWatcher;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.example.evolve.R;
@@ -26,47 +23,38 @@ import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
-import com.example.evolve.data.Prefs;
 import com.example.evolve.databinding.FragmentProfileBinding;
 import com.example.evolve.databinding.ItemDetailRowBinding;
-import com.example.evolve.databinding.ItemMenuRowBinding;
 import com.example.evolve.databinding.ViewStatBinding;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.chip.Chip;
 import com.google.android.material.divider.MaterialDividerItemDecoration;
-import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 我的：身体数据、力量数据、服务器设置、数据管理。 */
+/** 我的：训练资料分三类 —— 身体（健康和身体数据）、力量（各动作当前重量）、器材。 */
 public class ProfileFragment extends Fragment {
-    /** 资料里显示的字段：key、名称、单位 */
+    /** 身体页里显示的文字资料：key、名称、单位 */
     private static final String[][] DETAILS = {
             {"goal", "目标", ""},
             {"experience", "训练经验", ""},
             {"days_per_week", "每周训练", "天"},
             {"session_minutes", "每次时长", "分钟"},
-            {"equipment", "可用器械", ""},
-            {"injuries", "伤病 / 限制", ""},
+            {"injuries", "伤病 / 健康", ""},
             {"notes", "备注", ""},
     };
-
-    /** 数据管理：标题、说明、删除范围 */
-    private static final String[][] RESETS = {
-            {"删除所有训练记录", "每一组的记录和训练中的对话", "sessions"},
-            {"删除所有饮食记录", "所有已记录的餐食", "meals"},
-            {"清空所有对话", "教练和训练中的聊天记录", "chat"},
-            {"删除训练规划和饮食计划", "之后可以让教练重新制定", "plans"},
-            {"删除手动录入的力量数据", "训练记录估算的部分会保留", "lifts"},
-            {"删除身体资料", "身高、体重、目标等资料和体重记录", "profile"},
-            {"全部重置", "删除以上所有数据，回到刚安装时的状态", "all"},
-    };
+    private static final String KEY_SECTION = "section";
 
     private FragmentProfileBinding b;
-    private LiftAdapter liftAdapter;
+    private StrengthAdapter strengthAdapter;
+    private EquipmentAdapter equipmentAdapter;
     private Map<String, String> profile = new HashMap<>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable saveEquipment = this::saveEquipment;
+    private boolean equipmentDirty;
 
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -76,26 +64,61 @@ public class ProfileFragment extends Fragment {
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
-        b.statHeight.label.setText("身高");
-        b.statWeight.label.setText("体重");
-        b.statAge.label.setText("年龄");
-        b.statSex.label.setText("性别");
-
-        liftAdapter = new LiftAdapter(lift -> LiftSheet.show(requireContext(), lift, liftCallback()));
-        b.liftList.setLayoutManager(new LinearLayoutManager(requireContext()));
-        b.liftList.setAdapter(liftAdapter);
-        b.liftList.addItemDecoration(divider());
-
-        b.editProfileButton.setOnClickListener(v -> ProfileSheet.show(requireContext(), profile, this::saveProfile));
-        b.addLiftButton.setOnClickListener(v -> LiftSheet.show(requireContext(), null, liftCallback()));
+        b.settingsButton.setOnClickListener(v -> startActivity(new Intent(requireContext(), SettingsActivity.class)));
         b.swipe.setOnRefreshListener(this::refresh);
-        buildDataRows();
+
+        // 三个分类切换
+        b.sectionGroup.setOnCheckedStateChangeListener((group, ids) -> {
+            if (!ids.isEmpty()) showSection(ids.get(0));
+        });
+        b.sectionGroup.check(savedInstanceState != null
+                ? savedInstanceState.getInt(KEY_SECTION, R.id.chip_body) : R.id.chip_body);
+
+        // 身体
+        label(b.statHeight, "身高");
+        label(b.statWeight, "体重");
+        label(b.statAge, "年龄");
+        label(b.statSex, "性别");
+        label(b.statBmi, "BMI");
+        label(b.statBodyFat, "体脂率");
+        label(b.statRestingHr, "静息心率");
+        b.editProfileButton.setOnClickListener(v -> ProfileSheet.show(requireContext(), profile, this::saveProfile));
+
+        // 力量
+        strengthAdapter = new StrengthAdapter(item -> StrengthSheet.show(requireContext(), item, strengthCallback()));
+        b.strengthList.setLayoutManager(new LinearLayoutManager(requireContext()));
+        b.strengthList.setAdapter(strengthAdapter);
+        b.strengthList.addItemDecoration(divider());
+        b.addStrengthButton.setOnClickListener(v -> StrengthSheet.show(requireContext(), null, strengthCallback()));
+
+        // 器材
+        equipmentAdapter = new EquipmentAdapter(selected -> {
+            renderGearSummary(selected.size());
+            // 连续点选时合并成一次保存
+            equipmentDirty = true;
+            handler.removeCallbacks(saveEquipment);
+            handler.postDelayed(saveEquipment, 600);
+        });
+        GridLayoutManager grid = new GridLayoutManager(requireContext(), EquipmentAdapter.COLUMNS);
+        grid.setSpanSizeLookup(equipmentAdapter.spanSizeLookup());
+        b.gearList.setLayoutManager(grid);
+        b.gearList.setAdapter(equipmentAdapter);
+        b.gearNoteSave.setOnClickListener(v -> {
+            Map<String, String> patch = new HashMap<>();
+            patch.put("equipment", b.gearNoteInput.getText() == null ? "" : b.gearNoteInput.getText().toString().trim());
+            saveProfile(patch);
+        });
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (b != null) outState.putInt(KEY_SECTION, b.sectionGroup.getCheckedChipId());
     }
 
     @Override
     public void onResume() {
         super.onResume();
-        buildSettingsRows();
         if (!isHidden()) refresh();
     }
 
@@ -106,12 +129,21 @@ public class ProfileFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        // 离开页面前把还没保存的器材选择存掉
+        handler.removeCallbacks(saveEquipment);
+        if (equipmentDirty) saveEquipment();
         b = null;
         super.onDestroyView();
     }
 
     private Api api() {
         return ApiClient.get(requireContext());
+    }
+
+    private void showSection(int chipId) {
+        b.bodySection.setVisibility(chipId == R.id.chip_body ? View.VISIBLE : View.GONE);
+        b.strengthSection.setVisibility(chipId == R.id.chip_strength ? View.VISIBLE : View.GONE);
+        b.gearSection.setVisibility(chipId == R.id.chip_gear ? View.VISIBLE : View.GONE);
     }
 
     private void refresh() {
@@ -129,20 +161,25 @@ public class ProfileFragment extends Fragment {
                 renderProfile();
             }
         });
-        api().lifts().enqueue(new ApiCallback<List<Models.Lift>>(this) {
+        api().strength().enqueue(strengthListCallback());
+        api().equipment().enqueue(new ApiCallback<Models.Equipment>(this) {
             @Override
-            public void onSuccess(List<Models.Lift> lifts) {
-                renderLifts(lifts);
+            public void onSuccess(Models.Equipment equipment) {
+                renderEquipment(equipment);
             }
         });
     }
 
-    // ---------- 身体数据 ----------
+    // ---------- 身体 ----------
 
     /** AI 记下的资料可能带单位（"72kg"），显示和编辑时只取数字 */
     static String numberPart(String value) {
         String digits = value.replaceAll("[^0-9.]", "");
         return digits.isEmpty() ? value : digits;
+    }
+
+    private static void label(ViewStatBinding stat, String text) {
+        stat.label.setText(text);
     }
 
     private void stat(ViewStatBinding stat, String key, String unit) {
@@ -156,6 +193,9 @@ public class ProfileFragment extends Fragment {
         stat(b.statAge, "age", "岁");
         String sex = profile.get("sex");
         b.statSex.value.setText(Format.isBlank(sex) ? "—" : sex);
+        stat(b.statBodyFat, "body_fat_pct", "%");
+        stat(b.statRestingHr, "resting_hr", "bpm");
+        b.statBmi.value.setText(bmi());
 
         b.detailContainer.removeAllViews();
         LayoutInflater inflater = getLayoutInflater();
@@ -171,9 +211,24 @@ public class ProfileFragment extends Fragment {
         if (!any) {
             ItemDetailRowBinding row = ItemDetailRowBinding.inflate(inflater, b.detailContainer, true);
             row.label.setVisibility(View.GONE);
-            row.value.setGravity(android.view.Gravity.START);
+            row.value.setGravity(Gravity.START);
             row.value.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink2));
             row.value.setText("还没有填写训练目标和背景。点「编辑资料」填写，或者直接告诉教练。");
+        }
+
+        String note = profile.get("equipment");
+        if (b.gearNoteInput.getText() == null || !b.gearNoteInput.hasFocus()) {
+            b.gearNoteInput.setText(note == null ? "" : note);
+        }
+    }
+
+    private String bmi() {
+        try {
+            double h = Double.parseDouble(numberPart(profile.get("height_cm"))) / 100;
+            double w = Double.parseDouble(numberPart(profile.get("weight_kg")));
+            return h > 0 ? Format.num(Math.round(w / (h * h) * 10) / 10.0) : "—";
+        } catch (Exception e) {
+            return "—";
         }
     }
 
@@ -188,32 +243,28 @@ public class ProfileFragment extends Fragment {
         });
     }
 
-    // ---------- 力量数据 ----------
+    // ---------- 力量 ----------
 
-    private void renderLifts(List<Models.Lift> lifts) {
-        liftAdapter.submit(lifts);
-        b.liftsEmpty.setVisibility(lifts.isEmpty() ? View.VISIBLE : View.GONE);
-    }
-
-    private LiftSheet.Callback liftCallback() {
-        return new LiftSheet.Callback() {
+    private ApiCallback<List<Models.Strength>> strengthListCallback() {
+        return new ApiCallback<List<Models.Strength>>(this) {
             @Override
-            public void onSave(String exercise, double oneRm) {
-                api().setLift(new Models.LiftRequest(exercise, oneRm, "")).enqueue(liftsCallback());
-            }
-
-            @Override
-            public void onDelete(String exercise) {
-                api().deleteLift(exercise).enqueue(liftsCallback());
+            public void onSuccess(List<Models.Strength> list) {
+                strengthAdapter.submit(list);
+                b.strengthEmpty.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
             }
         };
     }
 
-    private ApiCallback<List<Models.Lift>> liftsCallback() {
-        return new ApiCallback<List<Models.Lift>>(this) {
+    private StrengthSheet.Callback strengthCallback() {
+        return new StrengthSheet.Callback() {
             @Override
-            public void onSuccess(List<Models.Lift> lifts) {
-                renderLifts(lifts);
+            public void onSave(String exercise, double weight, int reps) {
+                api().setStrength(new Models.StrengthRequest(exercise, weight, reps)).enqueue(strengthListCallback());
+            }
+
+            @Override
+            public void onDelete(String exercise) {
+                api().deleteStrength(exercise).enqueue(strengthListCallback());
             }
         };
     }
@@ -228,112 +279,41 @@ public class ProfileFragment extends Fragment {
         return d;
     }
 
-    // ---------- 设置 ----------
+    // ---------- 器材 ----------
 
-    private void buildSettingsRows() {
-        b.settingsContainer.removeAllViews();
-        String url = Prefs.serverUrl(requireContext());
-        String host = Format.isBlank(url) ? "未设置" : Uri.parse(url).getHost();
-        ItemMenuRowBinding server = menuRow(b.settingsContainer, "服务器", host == null ? url : host);
-        server.getRoot().setOnClickListener(v -> startActivity(new Intent(requireContext(), SettingsActivity.class)));
-        addRowDivider(b.settingsContainer);
-        ItemMenuRowBinding version = menuRow(b.settingsContainer, "版本", appVersion());
-        version.chevron.setVisibility(View.GONE);
-        version.getRoot().setClickable(false);
-        version.getRoot().setBackground(null);
-    }
+    private void renderEquipment(Models.Equipment equipment) {
+        equipmentAdapter.submit(equipment);
+        renderGearSummary(equipment.selected.size());
 
-    private String appVersion() {
-        try {
-            return requireContext().getPackageManager()
-                    .getPackageInfo(requireContext().getPackageName(), 0).versionName;
-        } catch (Exception e) {
-            return "";
+        b.presetGroup.removeAllViews();
+        for (Models.EquipmentPreset preset : equipment.presets) {
+            b.presetGroup.addView(presetChip(preset.name, preset.ids));
         }
+        b.presetGroup.addView(presetChip("清空", Collections.emptyList()));
     }
 
-    // ---------- 数据管理 ----------
-
-    private void buildDataRows() {
-        for (int i = 0; i < RESETS.length; i++) {
-            String[] r = RESETS[i];
-            if (i > 0) addRowDivider(b.dataContainer);
-            ItemMenuRowBinding row = menuRow(b.dataContainer, r[0], r[1]);
-            if (r[2].equals("all")) row.title.setTextColor(ContextCompat.getColor(requireContext(), R.color.accent));
-            row.getRoot().setOnClickListener(v -> confirmReset(r[0], r[1], r[2]));
-        }
+    private Chip presetChip(String name, List<String> ids) {
+        Chip chip = new Chip(requireContext());
+        chip.setText(name);
+        chip.setOnClickListener(v -> equipmentAdapter.setSelected(new ArrayList<>(ids)));
+        return chip;
     }
 
-    private void confirmReset(String title, String detail, String scope) {
-        boolean all = scope.equals("all");
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(title + "？")
-                .setMessage(detail + "。删除后无法恢复。" + (all ? "\n\n请输入「删除」确认。" : ""))
-                .setNegativeButton("取消", null)
-                .setPositiveButton("删除", (d, which) -> reset(title, scope));
-
-        TextInputEditText confirm = null;
-        if (all) {
-            TextInputLayout layout = new TextInputLayout(requireContext());
-            confirm = new TextInputEditText(layout.getContext());
-            layout.addView(confirm);
-            int pad = (int) (24 * getResources().getDisplayMetrics().density);
-            FrameLayout wrap = new FrameLayout(requireContext());
-            wrap.setPadding(pad, 0, pad, 0);
-            wrap.addView(layout);
-            builder.setView(wrap);
-        }
-        AlertDialog dialog = builder.show();
-        Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        int accent = ContextCompat.getColor(requireContext(), R.color.accent);
-        positive.setTextColor(new ColorStateList(
-                new int[][]{{-android.R.attr.state_enabled}, {}},
-                new int[]{(accent & 0x00FFFFFF) | 0x59000000, accent}));
-        if (confirm != null) {
-            positive.setEnabled(false);
-            confirm.addTextChangedListener(new TextWatcher() {
-                @Override
-                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-                @Override
-                public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
-                @Override
-                public void afterTextChanged(Editable s) {
-                    positive.setEnabled("删除".contentEquals(s.toString().trim()));
-                }
-            });
-        }
+    private void renderGearSummary(int count) {
+        b.gearSummary.setText(count == 0
+                ? "选择你能用到的器材，教练只会安排这些器材能做的动作。也可以用下面的快速选择。"
+                : "已选 " + count + " 种器材。点卡片选择或取消，会自动保存。");
     }
 
-    private void reset(String title, String scope) {
-        api().resetData(scope).enqueue(new ApiCallback<Models.Ok>(this) {
-            @Override
-            public void onSuccess(Models.Ok body) {
-                Toast.makeText(requireContext(), "已" + title.replace("全部重置", "全部重置完成"), Toast.LENGTH_SHORT).show();
-                refresh();
-            }
-        });
-    }
-
-    // ---------- 通用 ----------
-
-    private ItemMenuRowBinding menuRow(ViewGroup parent, String title, String subtitle) {
-        ItemMenuRowBinding row = ItemMenuRowBinding.inflate(getLayoutInflater(), parent, true);
-        row.title.setText(title);
-        row.subtitle.setText(subtitle);
-        row.subtitle.setVisibility(Format.isBlank(subtitle) ? View.GONE : View.VISIBLE);
-        return row;
-    }
-
-    private void addRowDivider(ViewGroup parent) {
-        View line = new View(requireContext());
-        int inset = (int) (18 * getResources().getDisplayMetrics().density);
-        ViewGroup.MarginLayoutParams lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        lp.setMarginStart(inset);
-        lp.setMarginEnd(inset);
-        line.setLayoutParams(lp);
-        line.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.line));
-        parent.addView(line);
+    private void saveEquipment() {
+        if (!isAdded()) return;
+        equipmentDirty = false;
+        api().setEquipment(new Models.EquipmentRequest(new ArrayList<>(equipmentAdapter.selected())))
+                .enqueue(new ApiCallback<Models.Equipment>(this) {
+                    @Override
+                    public void onSuccess(Models.Equipment body) {
+                        // 已经在本地更新过，不需要重新渲染
+                    }
+                });
     }
 }

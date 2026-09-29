@@ -46,19 +46,25 @@ public interface Api {
     @PUT("profile")
     Call<Map<String, String>> updateProfile(@Body Map<String, String> patch);
 
-    @GET("lifts")
-    Call<List<Models.Lift>> lifts();
+    @GET("strength")
+    Call<List<Models.Strength>> strength();
 
-    @PUT("lifts")
-    Call<List<Models.Lift>> setLift(@Body Models.LiftRequest body);
+    @PUT("strength")
+    Call<List<Models.Strength>> setStrength(@Body Models.StrengthRequest body);
 
-    @DELETE("lifts")
-    Call<List<Models.Lift>> deleteLift(@Query("exercise") String exercise);
+    @DELETE("strength")
+    Call<List<Models.Strength>> deleteStrength(@Query("exercise") String exercise);
+
+    @GET("equipment")
+    Call<Models.Equipment> equipment();
+
+    @PUT("equipment")
+    Call<Models.Equipment> setEquipment(@Body Models.EquipmentRequest body);
 
     @GET("stats")
     Call<Models.Stats> stats(@Query("period") String period, @Query("offset") int offset);
 
-    /** scope: sessions / meals / chat / plans / lifts / profile / all */
+    /** scope: sessions / meals / chat / plans / strength / profile / all */
     @DELETE("data/{scope}")
     Call<Models.Ok> resetData(@Path("scope") String scope);
 

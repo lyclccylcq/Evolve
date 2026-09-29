@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 tools/gen_equipment_icons.py 生成，不要手改 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48"
+    android:tint="?attr/colorControlNormal">
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5.5,29 H28.5 A1.5,1.5 0 0 1 30,30.5 V33.5 A1.5,1.5 0 0 1 28.5,35 H5.5 A1.5,1.5 0 0 1 4,33.5 V30.5 A1.5,1.5 0 0 1 5.5,29 Z" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M25,26 A9,9 0 1 0 43,26 A9,9 0 1 0 25,26 Z" />
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M29.5,26 A4.5,4.5 0 1 0 38.5,26 A4.5,4.5 0 1 0 29.5,26 Z" />
+    <path android:fillColor="@android:color/white" android:pathData="M32.8,26 A1.2,1.2 0 1 0 35.2,26 A1.2,1.2 0 1 0 32.8,26 Z" />
+</vector>

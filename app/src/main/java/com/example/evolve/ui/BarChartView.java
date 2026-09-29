@@ -49,7 +49,7 @@ public class BarChartView extends View {
         float sp = getResources().getDisplayMetrics().scaledDensity;
         inkColor = ContextCompat.getColor(context, R.color.ink);
         mutedColor = ContextCompat.getColor(context, R.color.ink3);
-        barColor = inkColor;
+        barColor = ContextCompat.getColor(context, R.color.primary);
 
         labelPaint.setTextSize(11 * sp);
         labelPaint.setTextAlign(Paint.Align.CENTER);

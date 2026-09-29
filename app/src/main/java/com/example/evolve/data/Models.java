@@ -143,19 +143,43 @@ public final class Models {
         public boolean ok;
     }
 
-    public static class Lift {
+    /** 某个动作 / 器械的当前工作重量 */
+    public static class Strength {
         public String exercise;
-        public double oneRm;
+        public double weight;
+        public int reps;
+        public Double prevWeight;
+        public Integer prevReps;
+        /** session：训练后自动更新；manual：手动录入 */
+        public String source;
+        public String date;
+        public String note;
         @SerializedName("estimated_1rm")
         public double estimated1rm;
-        @SerializedName("manual_1rm")
-        public Double manual1rm;
-        public double bestWeight;
-        public int bestReps;
-        public String bestDate;
-        public String lastDate;
-        public int sessions;
-        public String note;
+        @SerializedName("best_1rm")
+        public double best1rm;
+    }
+
+    public static class EquipmentItem {
+        public String id;
+        public String name;
+        public boolean selected;
+    }
+
+    public static class EquipmentCategory {
+        public String name;
+        public List<EquipmentItem> items = new ArrayList<>();
+    }
+
+    public static class EquipmentPreset {
+        public String name;
+        public List<String> ids = new ArrayList<>();
+    }
+
+    public static class Equipment {
+        public List<EquipmentCategory> categories = new ArrayList<>();
+        public List<EquipmentPreset> presets = new ArrayList<>();
+        public List<String> selected = new ArrayList<>();
     }
 
     public static class Bucket {
@@ -188,15 +212,23 @@ public final class Models {
 
     // ---------- 请求体 ----------
 
-    public static class LiftRequest {
+    public static class StrengthRequest {
         public final String exercise;
-        public final double oneRm;
-        public final String note;
+        public final double weight;
+        public final int reps;
 
-        public LiftRequest(String exercise, double oneRm, String note) {
+        public StrengthRequest(String exercise, double weight, int reps) {
             this.exercise = exercise;
-            this.oneRm = oneRm;
-            this.note = note;
+            this.weight = weight;
+            this.reps = reps;
+        }
+    }
+
+    public static class EquipmentRequest {
+        public final List<String> ids;
+
+        public EquipmentRequest(List<String> ids) {
+            this.ids = ids;
         }
     }
 
