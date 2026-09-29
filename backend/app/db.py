@@ -117,6 +117,14 @@ CREATE TABLE IF NOT EXISTS exercise_muscle (
     source         TEXT NOT NULL DEFAULT 'rule'
 );
 
+-- 训练报告：完成训练后 AI 生成的分析
+CREATE TABLE IF NOT EXISTS session_report (
+    session_id INTEGER PRIMARY KEY REFERENCES session(id) ON DELETE CASCADE,
+    status     TEXT NOT NULL DEFAULT 'pending',  -- pending | ready | failed
+    content    TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
 -- 体重变化，每天一条
 CREATE TABLE IF NOT EXISTS body_weight (
     date   TEXT PRIMARY KEY,
@@ -130,7 +138,15 @@ MIGRATIONS = {
         "calories": "REAL",       # AI 估算的消耗热量
         "finished_at": "TEXT",
     },
+    "session_exercise": {
+        # warmup 热身 | strength 力量 | core 核心 | cardio 有氧
+        "kind": "TEXT NOT NULL DEFAULT 'strength'",
+    },
 }
+
+
+# 这次启动新加的列，用于只执行一次的数据回填
+ADDED_COLUMNS: set[str] = set()
 
 
 def init_db() -> None:
@@ -141,6 +157,7 @@ def init_db() -> None:
             for name, decl in columns.items():
                 if name not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+                    ADDED_COLUMNS.add(f"{table}.{name}")
         # 旧版手动录入的 1RM 转成力量数据（按 1 次记）
         conn.execute(
             "INSERT OR IGNORE INTO strength (exercise, weight, reps, source, date, note) "

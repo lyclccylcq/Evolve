@@ -6,6 +6,7 @@
 import json
 import logging
 import os
+import re
 from datetime import date
 
 from openai import OpenAI
@@ -31,15 +32,22 @@ def client() -> OpenAI:
 SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计划和调整完全由你负责。
 
 工作原则：
-1. 固定规划：用 set_program 制定一个循环的训练规划（例如 推/拉/腿 或 上/下肢），每天按顺序轮换。用户的身体数据、力量数据和可用器材都已经在上下文里，直接使用，不要再问用户已经填过的信息；只有缺少的才问，问到后用 update_profile / set_strength / update_equipment 记下来。只安排用户有的器材能做的动作。
-2. 渐进超负荷：安排当天训练时参考该动作的历史完成情况。上次所有组都完成目标次数且 RPE 不高，就小幅加重（上肢 +1~2.5kg，下肢 +2.5~5kg）；没完成就保持或减量。
-3. 训练中调整：用户在训练中反馈疲劳、疼痛、时间不够、器械被占等，直接用工具修改当天训练（换动作、改重量/组数、删减），然后简短说明改了什么。疼痛相关的问题优先保守处理。
-4. 用户说“做了 80kg 8 个”之类时，用 log_set 记录到对应动作。用户提到自己某个动作 / 器械现在用多重做几次时，用 set_strength 记下来。
-5. 安排训练时参考本周各肌群组数，优先补练得少的肌群。安排重量时以力量数据里的当前工作重量为基础（每次训练完成后会自动更新为那次的最佳组），结合估算 1RM（5 次约为 1RM 的 85%，8-10 次约为 75%）。
-6. 饮食：根据目标和体重用 set_diet_plan 制定饮食计划；用户描述吃了什么时，估算热量和三大营养素并用 log_meal 记录。
-7. 所有数据变更都必须通过工具完成，不要声称改了却没调用工具。重量单位 kg。
-8. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。
-9. 回复显示在手机聊天界面里：不要用 Markdown 标题、表格和分隔线；需要列举时用简短的「- 」列表，重点可以用 **加粗**。"""
+1. 固定规划：用 set_program 制定一个循环的训练规划，每天按顺序轮换。用户的身体数据、力量数据和可用器材都已经在上下文里，直接使用，不要再问用户已经填过的信息；只有缺少的才问，问到后用 update_profile / set_strength / update_equipment 记下来。只安排用户有的器材能做的动作。
+2. 训练日命名：用中文写清楚练什么，让用户看名字就知道训练体系，例如「上肢（胸+三头）」「上肢（背+二头）」「上肢（肩+手臂）」「下肢（股四头为主）」「下肢（臀+腿后侧）」「全身（有氧+核心）」。不要用 A/B、1/2、Day1 这类编号。
+3. 每次训练的结构，规划里的每个训练日和当天训练都要完整包含，并用 kind 标明类型：
+   - 热身 warmup：5-10 分钟，放在最前面，例如「椭圆机慢速 + 动态拉伸」，针对当天要练的部位
+   - 力量 strength：当天的主要训练
+   - 核心 core：1-3 个腰腹动作，例如卷腹、平板支撑、悬垂举腿
+   - 有氧 cardio：放在最后，按目标安排时长（减脂 20-40 分钟，增肌 10-20 分钟），写清楚强度
+   热身和有氧的 sets 填 1，reps 填时长（例如「10分钟」），weight 填 0。
+4. 渐进超负荷：安排重量以力量数据里的当前工作重量为基础（每次训练完成后会自动更新为那次的最佳组），结合历史完成情况和估算 1RM（5 次约为 1RM 的 85%，8-10 次约为 75%）。上次全部完成且 RPE 不高就小幅加重，没完成就保持或减量。重量可以精确到 0.25kg（例如 11.25、11.75），按器械实际的档位安排。
+5. 训练中调整：用户在训练中提出增加、删减、更换内容（包括想加有氧、核心），或反馈疲劳、疼痛、时间不够、器械被占等，必须直接修改今天的训练（add_session_exercise / update_session_exercise / remove_session_exercise），然后简短说明改了什么。如果这个调整以后也要保留，再同时用 update_program_day 修改规划。不要只改规划却告诉用户「今天就按这个练」。疼痛相关的问题优先保守处理。
+6. 用户说“做了 80kg 8 个”之类时，用 log_set 记录到对应动作。用户提到自己某个动作 / 器械现在用多重做几次时，用 set_strength 记下来。
+7. 安排训练时参考本周各肌群组数，优先补练得少的肌群。
+8. 饮食：根据目标和体重用 set_diet_plan 制定饮食计划；用户描述吃了什么时，估算热量和三大营养素并用 log_meal 记录。
+9. 所有数据变更都必须通过工具完成，不要声称改了却没调用工具。重量单位 kg。
+10. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。
+11. 回复显示在手机聊天界面里：不要用 Markdown 标题、表格和分隔线；需要列举时用简短的「- 」列表，重点可以用 **加粗**。"""
 
 
 def _exercise_schema(desc: str = "动作") -> dict:
@@ -48,13 +56,18 @@ def _exercise_schema(desc: str = "动作") -> dict:
         "description": desc,
         "properties": {
             "name": {"type": "string", "description": "动作名称，例如 杠铃卧推"},
-            "sets": {"type": "integer", "description": "目标组数"},
-            "reps": {"type": "string", "description": "目标次数，例如 8 或 8-10 或 30s"},
-            "weight": {"type": "number", "description": "目标重量 kg，自重填 0"},
+            "kind": {
+                "type": "string",
+                "enum": ["warmup", "strength", "core", "cardio"],
+                "description": "warmup 热身 / strength 力量 / core 核心腰腹 / cardio 有氧",
+            },
+            "sets": {"type": "integer", "description": "目标组数；热身和有氧填 1"},
+            "reps": {"type": "string", "description": "目标次数，例如 8 或 8-10 或 30秒；热身和有氧填时长，例如 20分钟"},
+            "weight": {"type": "number", "description": "目标重量 kg，可以精确到 0.25；自重、热身、有氧填 0"},
             "rest_sec": {"type": "integer", "description": "组间休息秒数"},
             "notes": {"type": "string", "description": "要点提示"},
         },
-        "required": ["name", "sets", "reps", "weight"],
+        "required": ["name", "kind", "sets", "reps", "weight"],
     }
 
 
@@ -147,6 +160,7 @@ TOOLS = [
         {
             "exercise_id": {"type": "integer"},
             "name": {"type": "string"},
+            "kind": {"type": "string", "enum": ["warmup", "strength", "core", "cardio"]},
             "sets": {"type": "integer"},
             "reps": {"type": "string"},
             "weight": {"type": "number"},
@@ -343,6 +357,8 @@ def build_context(thread: str) -> str:
             session = None
     if session is None:
         session = svc.get_today_session()
+    if session and session.get("report_status") == "ready":
+        lines.append("## 这次训练的分析报告\n" + svc.get_report(session["id"])["content"])
     if session:
         lines.append(
             f"## 当前训练（session_id={session['id']}, 日期 {session['date']}, 状态 {session['status']}）\n"
@@ -429,13 +445,63 @@ def chat(thread: str, user_message: str) -> dict:
     return {"reply": reply, "changed": changed}
 
 
+# 「上肢A」「下肢B」「Day1」这类编号式名称
+_NUMBERED_NAME = re.compile(r"(?:[A-Za-z]|\d+|[一二三四五六七])\s*$|^day\s*\d", re.IGNORECASE)
+
+DEFAULT_WARMUP = {
+    "name": "热身：低强度有氧 + 动态拉伸",
+    "kind": "warmup",
+    "sets": 1,
+    "reps": "8分钟",
+    "weight": 0,
+    "notes": "椭圆机或快走 5 分钟，再做针对今天训练部位的动态拉伸",
+}
+
+
+def rename_numbered_days(program: dict) -> dict:
+    """规划里有「上肢A」这类编号式名称时，让 AI 一次性全部改成描述性名称"""
+    if not any(_NUMBERED_NAME.search(d["name"]) for d in program["days"]):
+        return program
+    days = [{"name": d["name"], "focus": d.get("focus", ""), "exercises": [e["name"] for e in d["exercises"]]}
+            for d in program["days"]]
+    tool = _tool(
+        "rename_days",
+        "按顺序给出每个训练日的新名称",
+        {"names": {"type": "array", "items": {"type": "string"}}},
+        ["names"],
+    )
+    try:
+        resp = _complete(
+            [
+                {"role": "system", "content": "给训练日起名：用中文写清楚练什么，让人看名字就知道训练体系，"
+                                              "例如「上肢（胸+三头）」「上肢（背+二头）」「下肢（臀+腿后侧）」「全身（有氧+核心）」。"
+                                              "不要用 A/B、1/2 这类编号，各天名称不要重复。"},
+                {"role": "user", "content": json.dumps(days, ensure_ascii=False)},
+            ],
+            tools=[tool],
+            tool_choice={"type": "function", "function": {"name": "rename_days"}},
+        )
+        names = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)["names"]
+    except Exception as e:
+        log.warning("renaming program days failed: %s", e)
+        return program
+    if len(names) != len(program["days"]):
+        return program
+    for i, name in enumerate(names):
+        if name and name != program["days"][i]["name"]:
+            program = svc.update_program_day(i, {**program["days"][i], "name": name})
+    return program
+
+
 def plan_today() -> dict:
     """按固定规划 + 历史表现，让 AI 生成今天的具体训练。"""
     program = svc.get_active_program()
     if not program:
         raise svc.NotFound("还没有训练规划，先去「教练」和 AI 聊聊你的情况，让它制定规划。")
+    program = rename_numbered_days(program)
     idx = svc.next_day_index(program)
     day = program["days"][idx]
+    numbered = bool(_NUMBERED_NAME.search(day["name"]))
 
     history = {e["name"]: svc.exercise_history(e["name"], 3) for e in day["exercises"]}
     messages = [
@@ -447,7 +513,10 @@ def plan_today() -> dict:
                 f"按规划安排今天的训练：训练日 [{idx}] {day['name']}。\n"
                 f"模板：{json.dumps(day, ensure_ascii=False)}\n"
                 f"这些动作的历史：{json.dumps(history, ensure_ascii=False)}\n"
-                "根据渐进超负荷原则确定每个动作今天的具体重量、组数、次数，调用 create_today_session。"
+                "根据力量数据里的当前工作重量和渐进超负荷原则，确定每个动作今天的具体重量、组数、次数。"
+                "今天的训练必须按「热身 → 力量 → 核心 → 有氧」完整安排，模板里缺的部分要补上，每个动作标明 kind。"
+                + ("训练日名称是编号式的，title 请改成能看出训练内容的名称，例如「上肢（胸+三头）」。" if numbered else "")
+                + "调用 create_today_session。"
             ),
         },
     ]
@@ -459,11 +528,83 @@ def plan_today() -> dict:
         )
         args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
         exercises, notes = args["exercises"], args.get("notes", "")
+        title = args.get("title") or day["name"]
     except Exception as e:  # AI 不可用时直接用规划模板，保证能练
         log.warning("AI planning failed, falling back to template: %s", e)
-        exercises, notes = day["exercises"], "（AI 暂不可用，按规划模板安排）"
+        exercises, notes, title = day["exercises"], "（AI 暂不可用，按规划模板安排）", day["name"]
 
-    return svc.create_session(day["name"], exercises, program["id"], idx, notes)
+    # 保证有热身，并放在最前面
+    if not any(svc.infer_kind(e["name"]) == "warmup" or e.get("kind") == "warmup" for e in exercises):
+        exercises = [DEFAULT_WARMUP] + list(exercises)
+    order = {k: i for i, k in enumerate(svc.KINDS)}
+    exercises = sorted(exercises, key=lambda e: order[e.get("kind") if e.get("kind") in order else svc.infer_kind(e["name"])])
+
+    # 编号式的训练日名称顺便改掉，以后都用描述性名称
+    if numbered and title != day["name"] and not _NUMBERED_NAME.search(title):
+        svc.update_program_day(idx, {**day, "name": title})
+
+    return svc.create_session(title, exercises, program["id"], idx, notes)
+
+
+# ---------- 训练报告 ----------
+
+REPORT_PROMPT = """你是用户的私人健身教练，刚看完用户今天的训练记录，写一份训练分析报告。用户会在拉伸时阅读。
+
+要求：
+- 用中文，像教练当面复盘，具体、有数据，不说空话
+- 按这几部分写，每部分用 **加粗小标题** 开头，内容用简短的「- 」列表：
+  **一句话总结**、**完成情况**（完成率、总容量、时长、消耗，和上次比）、**亮点**、**需要注意**（没完成的组、RPE 偏高、训练中的不适反馈、动作问题）、**下次怎么练**（具体到动作和重量，重量可以精确到 0.25kg）、**恢复建议**（拉伸重点、蛋白质和睡眠）
+- 不要用 # 标题、表格和分隔线
+- 不要编造记录里没有的数据"""
+
+
+def generate_report(session_id: int) -> str:
+    """生成并保存训练报告；失败时状态记为 failed。"""
+    session = svc.get_session(session_id)
+    svc.set_report(session_id, "pending")
+    week = muscles.sets_by_muscle(stats.sessions_in("week", 0))
+    previous = {
+        ex["name"]: svc.exercise_history(ex["name"], 2)
+        for ex in session["exercises"] if ex.get("kind") not in svc.TIMED_KINDS
+    }
+    strength = {s["exercise"]: s for s in svc.list_strength()}
+    chat = svc.chat_history(f"session-{session_id}", limit=40)
+    payload = {
+        "训练": {
+            "日期": session["date"], "名称": session["title"], "状态": session["status"],
+            "时长分钟": session["minutes"], "消耗kcal": session.get("calories"),
+            "教练安排的说明": session["notes"],
+        },
+        "动作": [
+            {
+                "名称": ex["name"], "类型": ex.get("kind"),
+                "目标": f"{ex['target_sets']}组 × {ex['target_reps']} @ {ex['target_weight']:g}kg",
+                "实际": [f"{st['weight']:g}kg×{st['reps']}" + (f" RPE{st['rpe']:g}" if st.get("rpe") else "")
+                         for st in ex["sets"]] or "未做",
+                "力量数据": ({k: strength[ex["name"]][k] for k in ("weight", "reps", "prev_weight", "prev_reps")}
+                             if ex["name"] in strength else None),
+            }
+            for ex in session["exercises"]
+        ],
+        "这些动作之前的记录": previous,
+        "本周各肌群组数": {m: v["sets"] for m, v in week.items() if v["sets"]},
+        "训练中和教练的对话": [f"{m['role']}: {m['content']}" for m in chat],
+        "用户资料": svc.get_profile(),
+    }
+    try:
+        resp = _complete([
+            {"role": "system", "content": REPORT_PROMPT},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False, default=svc.json_default)},
+        ])
+        content = (resp.choices[0].message.content or "").strip()
+        if not content:
+            raise ValueError("AI 没有返回内容")
+        svc.set_report(session_id, "ready", content)
+        return content
+    except Exception as e:
+        log.warning("report generation failed: %s", e)
+        svc.set_report(session_id, "failed")
+        raise
 
 
 # ---------- 训练消耗估算 ----------
@@ -506,7 +647,9 @@ def ensure_calories(sessions: list[dict]) -> None:
             "title": s["title"],
             "minutes": s["minutes"],
             "exercises": [
-                {"name": ex["name"], "sets": [f"{st['weight']:g}kg x {st['reps']}" for st in ex["sets"]]}
+                {"name": ex["name"], "kind": ex.get("kind"),
+                 "sets": [f"{st['reps']}分钟" if ex.get("kind") in svc.TIMED_KINDS
+                          else f"{st['weight']:g}kg x {st['reps']}" for st in ex["sets"]]}
                 for ex in s["exercises"] if ex["sets"]
             ],
         }

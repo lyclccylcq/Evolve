@@ -90,19 +90,18 @@ def _save(name: str, value: tuple[str, list[str]], source: str) -> None:
 
 def sets_by_muscle(sessions: list[dict]) -> dict[str, dict]:
     """每个肌群的组数（主要 1 组、辅助 0.5 组）和容量（只算主要肌群）"""
-    names = [ex["name"] for s in sessions for ex in s["exercises"] if ex["sets"]]
-    mapping = classify(names) if names else {}
+    # 热身和有氧不算肌群训练量
+    counted = [ex for s in sessions for ex in s["exercises"]
+               if ex["sets"] and ex.get("kind", "strength") not in ("warmup", "cardio")]
+    mapping = classify([ex["name"] for ex in counted]) if counted else {}
     stats = {g: {"sets": 0.0, "volume": 0.0} for g in GROUPS}
-    for s in sessions:
-        for ex in s["exercises"]:
-            n = len(ex["sets"])
-            if not n:
-                continue
-            primary, secondary = mapping.get(ex["name"], (OTHER, []))
-            stats.setdefault(primary, {"sets": 0.0, "volume": 0.0})
-            stats[primary]["sets"] += n
-            stats[primary]["volume"] += sum(st["weight"] * st["reps"] for st in ex["sets"])
-            for m in secondary:
-                if m in stats:
-                    stats[m]["sets"] += n * 0.5
+    for ex in counted:
+        n = len(ex["sets"])
+        primary, secondary = mapping.get(ex["name"], (OTHER, []))
+        stats.setdefault(primary, {"sets": 0.0, "volume": 0.0})
+        stats[primary]["sets"] += n
+        stats[primary]["volume"] += sum(st["weight"] * st["reps"] for st in ex["sets"])
+        for m in secondary:
+            if m in stats:
+                stats[m]["sets"] += n * 0.5
     return stats

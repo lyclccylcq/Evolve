@@ -140,6 +140,8 @@ def get_session(session_id: int) -> dict:
             ]
     session["exercises"] = exercises
     session["minutes"] = session_minutes(session)
+    report = get_report(session_id)
+    session["report_status"] = report["status"] if report else "none"
     return session
 
 
@@ -149,7 +151,9 @@ def session_minutes(session: dict) -> int:
     if not times:
         return 0
     span = (datetime.fromisoformat(times[-1]) - datetime.fromisoformat(times[0])).total_seconds() / 60
-    return round(max(span + 3, len(times) * 2.5))
+    timed = sum(s["reps"] for ex in session["exercises"] if ex.get("kind") in TIMED_KINDS for s in ex["sets"])
+    sets = sum(len(ex["sets"]) for ex in session["exercises"] if ex.get("kind") not in TIMED_KINDS)
+    return round(max(span + 3, sets * 2.5 + timed))
 
 
 def get_today_session() -> dict | None:
@@ -178,20 +182,49 @@ def create_session(
     return get_session(session_id)
 
 
+# 一次训练里的四类内容，按这个顺序做
+KINDS = ("warmup", "strength", "core", "cardio")
+# 热身和有氧按时长记录（每组的 reps 记的是分钟），不计入力量数据和肌群统计
+TIMED_KINDS = ("warmup", "cardio")
+
+_KIND_KEYWORDS = {
+    "warmup": ("热身", "激活", "动态拉伸", "关节活动", "开合跳", "慢骑热身"),
+    "cardio": ("跑步机", "椭圆机", "动感单车", "单车", "划船机", "爬楼", "风阻", "快走", "慢跑",
+               "跳绳", "有氧", "HIIT", "游泳", "骑行"),
+    "core": ("卷腹", "平板支撑", "健腹轮", "举腿", "死虫", "鸟狗", "俄罗斯转体", "侧桥", "核心", "腹",
+             "悬垂抬腿", "登山跑", "帕洛夫"),
+}
+
+
+def infer_kind(name: str) -> str:
+    """AI 没写类型时按名称判断，旧的规划模板也靠这个归类"""
+    for kind in ("warmup", "cardio", "core"):
+        if any(k in name for k in _KIND_KEYWORDS[kind]):
+            return kind
+    return "strength"
+
+
+def _kind_of(ex: dict) -> str:
+    kind = ex.get("kind")
+    return kind if kind in KINDS else infer_kind(ex["name"])
+
+
 def _insert_exercise(conn, session_id: int, position: int, ex: dict) -> int:
+    kind = _kind_of(ex)
     cur = conn.execute(
         "INSERT INTO session_exercise "
-        "(session_id, position, name, target_sets, target_reps, target_weight, rest_sec, notes) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "(session_id, position, name, target_sets, target_reps, target_weight, rest_sec, notes, kind) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             session_id,
             position,
             ex["name"],
-            int(ex.get("sets") or 3),
+            int(ex.get("sets") or (1 if kind in TIMED_KINDS else 3)),
             str(ex.get("reps") or ""),
             float(ex.get("weight") or 0),
-            int(ex.get("rest_sec") or 90),
+            int(ex.get("rest_sec") or (0 if kind in TIMED_KINDS else 90)),
             ex.get("notes") or "",
+            kind,
         ),
     )
     return cur.lastrowid
@@ -223,11 +256,14 @@ _EXERCISE_FIELDS = {
     "weight": "target_weight",
     "rest_sec": "rest_sec",
     "notes": "notes",
+    "kind": "kind",
 }
 
 
 def update_exercise(exercise_id: int, fields: dict) -> dict:
     updates = {_EXERCISE_FIELDS[k]: v for k, v in fields.items() if k in _EXERCISE_FIELDS and v is not None}
+    if "kind" in updates and updates["kind"] not in KINDS:
+        raise ValueError(f"动作类型只能是 {KINDS}")
     with connect() as conn:
         row = conn.execute(
             "SELECT session_id FROM session_exercise WHERE id = ?", (exercise_id,)
@@ -348,6 +384,34 @@ def exercise_history(name: str, limit: int = 5) -> list[dict]:
     return result
 
 
+# ---------- 训练报告 ----------
+
+def get_report(session_id: int) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM session_report WHERE session_id = ?", (session_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def set_report(session_id: int, status: str, content: str = "") -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO session_report (session_id, status, content) VALUES (?, ?, ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET status = excluded.status, content = excluded.content, "
+            "created_at = datetime('now', 'localtime')",
+            (session_id, status, content),
+        )
+
+
+def list_reports(limit: int = 10) -> list[dict]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT r.session_id, r.status, r.content, r.created_at, s.date, s.title FROM session_report r "
+            "JOIN session s ON s.id = r.session_id ORDER BY s.date DESC, s.id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 # ---------- 力量数据 ----------
 
 def estimate_1rm(weight: float, reps: int) -> float:
@@ -389,9 +453,19 @@ def sync_strength_from_session(session: dict) -> None:
     """完成一次训练后，把每个动作的最佳组写成当前工作重量"""
     with connect() as conn:
         for ex in session["exercises"]:
-            best = top_set(ex["sets"])
+            best = top_set(ex["sets"]) if ex.get("kind") not in TIMED_KINDS else None
             if best:
                 _upsert_strength(conn, ex["name"], best[0], best[1], "session", session["date"])
+
+
+def backfill_kinds() -> None:
+    """升级时给已有动作按名称补上类型（旧数据都默认是力量）"""
+    with connect() as conn:
+        rows = conn.execute("SELECT id, name FROM session_exercise").fetchall()
+        for r in rows:
+            kind = infer_kind(r["name"])
+            if kind != "strength":
+                conn.execute("UPDATE session_exercise SET kind = ? WHERE id = ?", (kind, r["id"]))
 
 
 def backfill_strength() -> None:
@@ -404,7 +478,7 @@ def backfill_strength() -> None:
         session = get_session(session_id)
         with connect() as conn:
             for ex in session["exercises"]:
-                best = top_set(ex["sets"])
+                best = top_set(ex["sets"]) if ex.get("kind") not in TIMED_KINDS else None
                 if best and ex["name"] not in known:
                     _upsert_strength(conn, ex["name"], best[0], best[1], "session", session["date"])
 

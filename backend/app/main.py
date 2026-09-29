@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -12,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 from . import ai, equipment, services as svc, stats  # noqa: E402
-from .db import DB_PATH, init_db  # noqa: E402
+from .db import ADDED_COLUMNS, DB_PATH, init_db  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 
@@ -27,6 +28,8 @@ def require_token(authorization: str = Header(default="")) -> None:
 
 
 init_db()
+if "session_exercise.kind" in ADDED_COLUMNS:
+    svc.backfill_kinds()
 svc.backfill_strength()
 
 app = FastAPI(title="Evolve")
@@ -99,9 +102,25 @@ def start_today(background: BackgroundTasks) -> dict:
 def _finish(session_id: int, notes: str | None, background: BackgroundTasks) -> dict:
     session = svc.finish_session(session_id, notes)
     svc.sync_strength_from_session(session)
-    # 热量估算要调 AI，放到后台，不让用户等
-    background.add_task(ai.ensure_calories, [session])
-    return session
+    # 热量估算和训练报告要调 AI，放到后台，不让用户等；App 看到 pending 会等报告生成
+    svc.set_report(session_id, "pending")
+    background.add_task(_after_finish, session_id)
+    return svc.get_session(session_id)
+
+
+def _after_finish(session_id: int) -> None:
+    ai.ensure_calories([svc.get_session(session_id)])
+    _generate_report(session_id)
+    # 这次训练结束了：训练中的对话已经写进报告，教练的对话也从头开始
+    svc.clear_chat(f"session-{session_id}")
+    svc.clear_chat("coach")
+
+
+def _generate_report(session_id: int) -> None:
+    try:
+        ai.generate_report(session_id)
+    except Exception:
+        logging.exception("report generation failed")
 
 
 @api.get("/sessions")
@@ -162,6 +181,45 @@ def log_set(exercise_id: int, body: SetBody) -> dict:
 @api.delete("/sets/{set_id}")
 def delete_set(set_id: int) -> dict:
     return svc.delete_set(set_id)
+
+
+# ---------- 训练报告 ----------
+
+def _report_view(session_id: int) -> dict:
+    report = svc.get_report(session_id)
+    if not report:
+        return {"session_id": session_id, "status": "none", "content": ""}
+    # 服务重启等原因导致一直停在 pending，超过 5 分钟就当作失败，允许重新生成
+    if report["status"] == "pending" and report["created_at"] < _minutes_ago(5):
+        report["status"] = "failed"
+    return report
+
+
+def _minutes_ago(minutes: int) -> str:
+    return (datetime.now() - timedelta(minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+@api.get("/sessions/{session_id}/report")
+def get_report(session_id: int) -> dict:
+    svc.get_session(session_id)
+    return _report_view(session_id)
+
+
+@api.post("/sessions/{session_id}/report")
+def create_report(session_id: int, background: BackgroundTasks, force: bool = False) -> dict:
+    """没有报告（或要求重新生成）时在后台生成，App 轮询 GET 等结果"""
+    svc.get_session(session_id)
+    current = _report_view(session_id)
+    if current["status"] == "pending" or (current["status"] == "ready" and not force):
+        return current
+    svc.set_report(session_id, "pending")
+    background.add_task(_generate_report, session_id)
+    return _report_view(session_id)
+
+
+@api.get("/reports")
+def list_reports(limit: int = 10) -> list[dict]:
+    return [_report_view(r["session_id"]) | {"date": r["date"], "title": r["title"]} for r in svc.list_reports(limit)]
 
 
 # ---------- 力量数据 ----------
