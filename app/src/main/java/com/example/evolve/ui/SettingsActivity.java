@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.ContextCompat;
 
+import com.example.evolve.BuildConfig;
 import com.example.evolve.R;
 import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
@@ -61,7 +62,10 @@ public class SettingsActivity extends AppCompatActivity {
 
         setupTheme();
         buildDataRows();
-        b.versionText.setText("Evolve " + appVersion());
+        ItemMenuRowBinding update = ItemMenuRowBinding.inflate(getLayoutInflater(), b.aboutContainer, true);
+        update.title.setText("检查更新");
+        update.subtitle.setText("当前版本 " + BuildConfig.VERSION_NAME);
+        update.getRoot().setOnClickListener(v -> Updater.checkManually(this));
     }
 
     // ---------- 服务器 ----------
@@ -188,14 +192,6 @@ public class SettingsActivity extends AppCompatActivity {
         line.setLayoutParams(lp);
         line.setBackgroundColor(ContextCompat.getColor(this, R.color.line));
         parent.addView(line);
-    }
-
-    private String appVersion() {
-        try {
-            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception e) {
-            return "";
-        }
     }
 
     private static String text(CharSequence s) {

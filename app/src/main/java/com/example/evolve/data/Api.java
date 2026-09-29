@@ -3,6 +3,7 @@ package com.example.evolve.data;
 import java.util.List;
 import java.util.Map;
 
+import okhttp3.ResponseBody;
 import retrofit2.Call;
 import retrofit2.http.Body;
 import retrofit2.http.DELETE;
@@ -11,6 +12,7 @@ import retrofit2.http.POST;
 import retrofit2.http.PUT;
 import retrofit2.http.Path;
 import retrofit2.http.Query;
+import retrofit2.http.Streaming;
 
 public interface Api {
     @GET("today")
@@ -67,6 +69,13 @@ public interface Api {
     /** scope: sessions / meals / chat / plans / strength / profile / all */
     @DELETE("data/{scope}")
     Call<Models.Ok> resetData(@Path("scope") String scope);
+
+    @GET("app/latest")
+    Call<Models.AppUpdate> appLatest();
+
+    @Streaming
+    @GET("app/download")
+    Call<ResponseBody> downloadApp();
 
     @GET("diet")
     Call<Models.Diet> diet(@Query("date") String date);

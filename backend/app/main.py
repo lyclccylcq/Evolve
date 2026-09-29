@@ -1,20 +1,24 @@
+import json
 import logging
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 from . import ai, equipment, services as svc, stats  # noqa: E402
-from .db import init_db  # noqa: E402
+from .db import DB_PATH, init_db  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 
 API_TOKEN = os.environ.get("EVOLVE_TOKEN", "")
+# App 安装包：release.sh 上传最新版本的 APK 和 latest.json 到这里
+RELEASES_DIR = Path(os.environ.get("EVOLVE_RELEASES", Path(DB_PATH).resolve().parent / "releases"))
 
 
 def require_token(authorization: str = Header(default="")) -> None:
@@ -256,6 +260,37 @@ def add_meal(body: MealBody) -> dict:
 def delete_meal(meal_id: int) -> dict:
     svc.delete_meal(meal_id)
     return {"ok": True}
+
+
+# ---------- App 更新 ----------
+
+def _latest_release() -> dict | None:
+    meta = RELEASES_DIR / "latest.json"
+    if not meta.exists():
+        return None
+    info = json.loads(meta.read_text(encoding="utf-8"))
+    return info if (RELEASES_DIR / info["file"]).exists() else None
+
+
+@api.get("/app/latest")
+def app_latest() -> dict:
+    """最新版本信息；还没有上传过安装包时 version_code 为 0"""
+    info = _latest_release()
+    if not info:
+        return {"version_code": 0}
+    return {k: info[k] for k in ("version_code", "version_name", "notes", "size", "sha256")}
+
+
+@api.get("/app/download")
+def app_download() -> FileResponse:
+    info = _latest_release()
+    if not info:
+        raise svc.NotFound("还没有可下载的安装包")
+    return FileResponse(
+        RELEASES_DIR / info["file"],
+        media_type="application/vnd.android.package-archive",
+        filename=info["file"],
+    )
 
 
 # ---------- AI 聊天 ----------

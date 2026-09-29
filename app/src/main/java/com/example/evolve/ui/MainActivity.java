@@ -64,7 +64,15 @@ public class MainActivity extends AppCompatActivity {
 
         if (Format.isBlank(Prefs.serverUrl(this))) {
             startActivity(new Intent(this, SettingsActivity.class));
+        } else {
+            Updater.checkOnLaunch(this);
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Updater.resumePendingInstall(this);
     }
 
     /** 供页面内按钮跳转到其他标签页。 */

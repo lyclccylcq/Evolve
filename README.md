@@ -84,6 +84,15 @@ sudo nano /opt/evolve/.env && sudo systemctl restart evolve  # 修改模型等�
 ./gradlew :app:assembleRelease    # 输出 app/build/outputs/apk/release/app-release.apk
 ```
 
+### 发布新版本（App 内自动更新）
+
+```bash
+./deploy/release.sh 1.2 "这次更新了什么"
+```
+
+脚本会自动增加 `versionCode`、修改 `versionName`、打包，把安装包放进桌面 `Evolve安装包` 文件夹，并上传到服务器（服务器上只保留最新一个版本）。
+手机上打开 Evolve 会提示新版本，点「更新」下载，再确认安装即可；装好后下载的安装包会自动删除。第一次更新时需要在系统设置里允许 Evolve「安装未知应用」。
+
 签名用项目根目录下的 `release.jks` 和 `keystore.properties`。这两个文件不会提交到 git，**请自行备份**：如果丢失，新版本就无法覆盖安装旧版本，只能卸载重装（数据都在服务器上，不会丢）。发新版本前记得在 `app/build.gradle.kts` 里增加 `versionCode` 并修改 `versionName`。
 
 ## 器材图标
@@ -111,5 +120,6 @@ python3 tools/gen_equipment_icons.py preview.html   # 同时生成一个网页�
 | `GET/PUT /profile` | 身体和健康数据 |
 | `GET/PUT/DELETE /strength` | 各动作 / 器械的当前工作重量，完成训练后自动更新 |
 | `GET/PUT /equipment` | 器材目录和已选器材 |
-| `GET /stats?period=week\|month\|year&offset=` | 统计和 AI 估算的消耗热量 |
+| `GET /stats?period=week\|month\|year&offset=` | 统计、AI 估算的消耗热量、各肌群组数 |
+| `GET /app/latest` · `GET /app/download` | App 最新版本信息和安装包下载 |
 | `DELETE /data/{scope}` | 删除数据（sessions / meals / chat / plans / strength / profile / all） |

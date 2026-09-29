@@ -221,6 +221,15 @@ public final class Models {
         public List<Session> sessions = new ArrayList<>();
     }
 
+    /** 服务器上最新的 App 版本；version_code 为 0 表示还没有上传过 */
+    public static class AppUpdate {
+        public int versionCode;
+        public String versionName;
+        public String notes;
+        public long size;
+        public String sha256;
+    }
+
     // ---------- 请求体 ----------
 
     public static class StrengthRequest {

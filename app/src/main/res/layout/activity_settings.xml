@@ -184,12 +184,20 @@
                 android:textAppearance="@style/TextAppearance.Evolve.Caption" />
 
             <TextView
-                android:id="@+id/version_text"
+                style="@style/Evolve.SectionLabel"
+                android:text="关于" />
+
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="28dp"
-                android:gravity="center"
-                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+                android:layout_marginHorizontal="20dp">
+
+                <LinearLayout
+                    android:id="@+id/about_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 </LinearLayout>
