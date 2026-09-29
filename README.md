@@ -30,6 +30,27 @@ cp .env.example .env   # 填入 OPENAI_API_KEY 和 EVOLVE_TOKEN
 - `OPENAI_MODEL` 用来换模型；`OPENAI_BASE_URL` 可以指向任何兼容 OpenAI 协议的服务。
 - 部署到公网时一定要设置 `EVOLVE_TOKEN`，并且最好放在 HTTPS 反向代理后面。
 
+## 部署到 Google Cloud
+
+使用 Compute Engine 的 e2-micro 虚拟机（美国区免费档）+ Caddy 自动 HTTPS。数据库是虚拟机磁盘上的 SQLite，每天自动备份一次，保留 14 天。
+
+```bash
+gcloud auth login                         # 首次：登录并选择项目
+gcloud config set project <项目ID>
+./deploy/create-vm.sh                     # 首次：创建虚拟机、防火墙、静态 IP
+./deploy/deploy.sh                        # 首次会询问 OpenAI API Key；之后每次用它发布更新
+```
+
+部署完成后会打印出 App 里要填的服务器地址（`https://<IP>.sslip.io`）和访问口令。可以用环境变量 `EVOLVE_VM`、`EVOLVE_ZONE` 修改虚拟机名称和可用区，用 `EVOLVE_DOMAIN` 绑定自己的域名。
+
+常用运维命令：
+
+```bash
+gcloud compute ssh evolve --zone us-west1-b                  # 登录服务器
+sudo journalctl -u evolve -f                                 # 查看后端日志
+sudo nano /opt/evolve/.env && sudo systemctl restart evolve  # 修改 key / 模型
+```
+
 ## 运行 App
 
 用 Android Studio 打开项目根目录，然后运行 `app`。首次启动会进入「服务器设置」：

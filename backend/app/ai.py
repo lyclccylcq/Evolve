@@ -14,7 +14,7 @@ from . import services as svc
 
 log = logging.getLogger("evolve.ai")
 
-MODEL = os.environ.get("OPENAI_MODEL", "gpt-4.1")
+MODEL = os.environ.get("OPENAI_MODEL", "gpt-5.4-mini")
 MAX_TOOL_ROUNDS = 8
 WEEKDAYS = "一二三四五六日"
 
@@ -37,7 +37,8 @@ SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计�
 4. 用户说“做了 80kg 8 个”之类时，用 log_set 帮他记录到对应动作。
 5. 饮食：根据目标和体重用 set_diet_plan 制定饮食计划；用户描述吃了什么时，估算热量和三大营养素并用 log_meal 记录。
 6. 所有数据变更都必须通过工具完成，不要声称改了却没调用工具。重量单位 kg。
-7. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。"""
+7. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。
+8. 回复显示在手机聊天界面里：不要用 Markdown 标题、表格和分隔线；需要列举时用简短的「- 」列表，重点可以用 **加粗**。"""
 
 
 def _exercise_schema(desc: str = "动作") -> dict:

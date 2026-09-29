@@ -1,0 +1,16 @@
+[Unit]
+Description=Evolve backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=evolve
+WorkingDirectory=/opt/evolve
+EnvironmentFile=/opt/evolve/.env
+# 只监听本机，公网流量经过 Caddy (HTTPS)
+ExecStart=/opt/evolve/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
