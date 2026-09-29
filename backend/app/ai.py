@@ -10,7 +10,7 @@ from datetime import date
 
 from openai import OpenAI
 
-from . import equipment, services as svc
+from . import equipment, muscles, services as svc, stats
 
 log = logging.getLogger("evolve.ai")
 
@@ -35,7 +35,7 @@ SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计�
 2. 渐进超负荷：安排当天训练时参考该动作的历史完成情况。上次所有组都完成目标次数且 RPE 不高，就小幅加重（上肢 +1~2.5kg，下肢 +2.5~5kg）；没完成就保持或减量。
 3. 训练中调整：用户在训练中反馈疲劳、疼痛、时间不够、器械被占等，直接用工具修改当天训练（换动作、改重量/组数、删减），然后简短说明改了什么。疼痛相关的问题优先保守处理。
 4. 用户说“做了 80kg 8 个”之类时，用 log_set 记录到对应动作。用户提到自己某个动作 / 器械现在用多重做几次时，用 set_strength 记下来。
-5. 安排重量时以力量数据里的当前工作重量为基础（每次训练完成后会自动更新为那次的最佳组），结合估算 1RM（5 次约为 1RM 的 85%，8-10 次约为 75%）。
+5. 安排训练时参考本周各肌群组数，优先补练得少的肌群。安排重量时以力量数据里的当前工作重量为基础（每次训练完成后会自动更新为那次的最佳组），结合估算 1RM（5 次约为 1RM 的 85%，8-10 次约为 75%）。
 6. 饮食：根据目标和体重用 set_diet_plan 制定饮食计划；用户描述吃了什么时，估算热量和三大营养素并用 log_meal 记录。
 7. 所有数据变更都必须通过工具完成，不要声称改了却没调用工具。重量单位 kg。
 8. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。
@@ -306,6 +306,14 @@ def build_context(thread: str) -> str:
                 for s in strength
             )
         )
+    by_muscle = muscles.sets_by_muscle(stats.sessions_in("week", 0))
+    trained = [f"{m} {v['sets']:g}" for m, v in by_muscle.items() if v["sets"] > 0]
+    untrained = [m for m in muscles.GROUPS if by_muscle[m]["sets"] == 0]
+    if trained:
+        week_text = "，".join(trained) + ("；还没练：" + "、".join(untrained) if untrained else "")
+    else:
+        week_text = "本周还没有训练"
+    lines.append("## 本周各肌群训练组数（主要发力肌群计 1 组、辅助计 0.5 组；增肌一般每周 10-20 组）\n" + week_text)
     gear = equipment.describe(svc.get_equipment_ids())
     lines.append("## 可用器材\n" + (gear or "用户还没选择器材，需要时先问清楚在哪练、有什么器材。"))
     weights = svc.weight_history(8)
@@ -536,3 +544,43 @@ def ensure_calories(sessions: list[dict]) -> None:
         else:
             # 不保存，下次 AI 可用时再估算
             s["calories"] = round(_fallback_calories(s, weight))
+
+
+# ---------- 动作肌群分类 ----------
+
+def classify_muscles(names: list[str]) -> dict[str, tuple[str, list[str]]]:
+    """规则认不出的动作名称交给 AI 判断主要 / 辅助肌群；失败时返回空，调用方会按「其他」处理。"""
+    from .muscles import GROUPS
+    tool = _tool(
+        "record_muscles",
+        "记录每个动作的主要发力肌群和辅助肌群",
+        {
+            "items": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "exercise": {"type": "string"},
+                        "primary": {"type": "string", "enum": GROUPS + ["其他"]},
+                        "secondary": {"type": "array", "items": {"type": "string", "enum": GROUPS}},
+                    },
+                    "required": ["exercise", "primary", "secondary"],
+                },
+            }
+        },
+        ["items"],
+    )
+    messages = [
+        {"role": "system", "content": "你是力量训练专家。判断每个训练动作的主要发力肌群（一个）和辅助肌群（0-2 个）。"
+                                      "有氧、全身性或无法判断的动作 primary 填「其他」。调用 record_muscles。"},
+        {"role": "user", "content": json.dumps(names, ensure_ascii=False)},
+    ]
+    try:
+        resp = _complete(
+            messages, tools=[tool], tool_choice={"type": "function", "function": {"name": "record_muscles"}}
+        )
+        items = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)["items"]
+        return {i["exercise"]: (i["primary"], list(i.get("secondary") or [])[:2]) for i in items if i["exercise"] in names}
+    except Exception as e:
+        log.warning("muscle classification failed: %s", e)
+        return {}

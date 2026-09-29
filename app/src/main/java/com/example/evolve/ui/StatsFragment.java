@@ -18,6 +18,7 @@ import com.example.evolve.data.ApiClient;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
 import com.example.evolve.databinding.FragmentStatsBinding;
+import com.example.evolve.databinding.ItemMuscleBinding;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 /** 周 / 月 / 年的训练统计，下面是这段时间的训练记录。 */
@@ -153,8 +154,28 @@ public class StatsFragment extends Fragment {
         b.volumeChart.setData(labels, volume, current);
         b.caloriesChart.setData(labels, calories, current);
 
+        renderMuscles(s);
         adapter.submit(s.sessions);
         b.emptyText.setVisibility(s.sessions.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    /** 每个肌群一行：按周看显示组数，按月 / 年看显示每周平均组数；标出每周 10–20 组的建议区间 */
+    private void renderMuscles(Models.Stats s) {
+        boolean weekly = "week".equals(s.period);
+        b.muscleLabel.setText(weekly ? "肌群训练量 · 本周组数" : "肌群训练量 · 每周平均组数");
+        b.muscleHint.setText("横条中间标出的区间是增肌建议的每周 10–20 组。每组训练给主要发力肌群计 1 组、辅助肌群计 0.5 组。"
+                + (weekly ? "" : "按这段时间已经过去的 " + Format.num(Math.round(s.weeks * 10) / 10.0) + " 周折算。"));
+
+        b.muscleContainer.removeAllViews();
+        LayoutInflater inflater = getLayoutInflater();
+        for (Models.MuscleStat m : s.muscles) {
+            double value = weekly ? m.sets : m.weeklySets;
+            ItemMuscleBinding row = ItemMuscleBinding.inflate(inflater, b.muscleContainer, true);
+            row.name.setText(m.name);
+            row.bar.setRange(10, 20, 25);
+            row.bar.setValue((float) value);
+            row.value.setText(value > 0 ? Format.num(value) + " 组" : "—");
+        }
     }
 
     private void confirmDelete(Models.Session s) {

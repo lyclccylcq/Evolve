@@ -109,6 +109,14 @@ CREATE TABLE IF NOT EXISTS equipment_owned (
     id TEXT PRIMARY KEY
 );
 
+-- 动作属于哪个肌群（规则或 AI 判断后缓存）
+CREATE TABLE IF NOT EXISTS exercise_muscle (
+    exercise       TEXT PRIMARY KEY,
+    primary_muscle TEXT NOT NULL,
+    secondary      TEXT NOT NULL DEFAULT '[]',
+    source         TEXT NOT NULL DEFAULT 'rule'
+);
+
 -- 体重变化，每天一条
 CREATE TABLE IF NOT EXISTS body_weight (
     date   TEXT PRIMARY KEY,

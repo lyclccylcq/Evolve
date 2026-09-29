@@ -2,7 +2,7 @@
 import calendar
 from datetime import date, timedelta
 
-from . import services as svc
+from . import muscles, services as svc
 
 WEEKDAYS = "一二三四五六日"
 
@@ -70,6 +70,22 @@ def summarize(period: str, offset: int, sessions: list[dict]) -> dict:
         b["calories"] = round(b["calories"])
     totals["volume"] = round(totals["volume"])
     totals["calories"] = round(totals["calories"])
+
+    # 肌群：按已经过去的天数折算成每周平均组数（本月才过了 10 天，就按 10 天算）
+    elapsed_end = min(r["end"], date.today())
+    days = max(1, (elapsed_end - r["start"]).days + 1) if elapsed_end >= r["start"] else 7
+    weeks = max(1.0, days / 7)
+    by_muscle = muscles.sets_by_muscle(sessions)
+    muscle_rows = [
+        {
+            "name": name,
+            "sets": round(v["sets"], 1),
+            "weekly_sets": round(v["sets"] / weeks, 1),
+            "volume": round(v["volume"]),
+        }
+        for name, v in by_muscle.items()
+        if name in muscles.GROUPS or v["sets"] > 0
+    ]
     return {
         "period": period,
         "offset": offset,
@@ -78,6 +94,8 @@ def summarize(period: str, offset: int, sessions: list[dict]) -> dict:
         "current_index": r["current"],
         "buckets": buckets,
         "totals": totals,
+        "weeks": round(weeks, 2),
+        "muscles": muscle_rows,
         "sessions": sessions,
     }
 

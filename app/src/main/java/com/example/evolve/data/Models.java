@@ -199,6 +199,15 @@ public final class Models {
         public int minutes;
     }
 
+    public static class MuscleStat {
+        public String name;
+        /** 这段时间的组数：主要发力肌群计 1 组、辅助计 0.5 组 */
+        public double sets;
+        /** 折算成每周平均组数 */
+        public double weeklySets;
+        public double volume;
+    }
+
     public static class Stats {
         public String period;
         public int offset;
@@ -207,6 +216,8 @@ public final class Models {
         public Integer currentIndex;
         public List<Bucket> buckets = new ArrayList<>();
         public StatsTotals totals;
+        public double weeks;
+        public List<MuscleStat> muscles = new ArrayList<>();
         public List<Session> sessions = new ArrayList<>();
     }
 
