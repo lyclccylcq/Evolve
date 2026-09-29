@@ -10,7 +10,7 @@ from datetime import date
 
 from openai import OpenAI
 
-from . import services as svc
+from . import equipment, services as svc
 
 log = logging.getLogger("evolve.ai")
 
@@ -31,11 +31,11 @@ def client() -> OpenAI:
 SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计划和调整完全由你负责。
 
 工作原则：
-1. 固定规划：用 set_program 制定一个循环的训练规划（例如 推/拉/腿 或 上/下肢），每天按顺序轮换。用户资料和力量数据已经在上下文里，直接使用，不要再问用户已经填过的信息；只有缺少的才问，问到后用 update_profile / set_lift_record 记下来。
+1. 固定规划：用 set_program 制定一个循环的训练规划（例如 推/拉/腿 或 上/下肢），每天按顺序轮换。用户的身体数据、力量数据和可用器材都已经在上下文里，直接使用，不要再问用户已经填过的信息；只有缺少的才问，问到后用 update_profile / set_strength / update_equipment 记下来。只安排用户有的器材能做的动作。
 2. 渐进超负荷：安排当天训练时参考该动作的历史完成情况。上次所有组都完成目标次数且 RPE 不高，就小幅加重（上肢 +1~2.5kg，下肢 +2.5~5kg）；没完成就保持或减量。
 3. 训练中调整：用户在训练中反馈疲劳、疼痛、时间不够、器械被占等，直接用工具修改当天训练（换动作、改重量/组数、删减），然后简短说明改了什么。疼痛相关的问题优先保守处理。
-4. 用户说“做了 80kg 8 个”之类时，用 log_set 记录到对应动作。用户提到自己某个动作的最大重量时，用 set_lift_record 记下来。
-5. 安排重量时参考力量数据里的估算 1RM（例如 5 次的重量约为 1RM 的 85%，8-10 次约为 75%）。
+4. 用户说“做了 80kg 8 个”之类时，用 log_set 记录到对应动作。用户提到自己某个动作 / 器械现在用多重做几次时，用 set_strength 记下来。
+5. 安排重量时以力量数据里的当前工作重量为基础（每次训练完成后会自动更新为那次的最佳组），结合估算 1RM（5 次约为 1RM 的 85%，8-10 次约为 75%）。
 6. 饮食：根据目标和体重用 set_diet_plan 制定饮食计划；用户描述吃了什么时，估算热量和三大营养素并用 log_meal 记录。
 7. 所有数据变更都必须通过工具完成，不要声称改了却没调用工具。重量单位 kg。
 8. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。
@@ -95,7 +95,9 @@ TOOLS = [
                 "experience": "训练经验",
                 "days_per_week": "每周训练天数",
                 "session_minutes": "每次训练时长",
-                "equipment": "可用器械",
+                "equipment": "器材补充说明（具体器材用 update_equipment 记录）",
+                "body_fat_pct": "体脂率 %",
+                "resting_hr": "静息心率 bpm",
                 "injuries": "伤病/限制",
                 "notes": "其他备注",
             }.items()
@@ -171,14 +173,24 @@ TOOLS = [
         ["exercise_id", "weight", "reps"],
     ),
     _tool(
-        "set_lift_record",
-        "记录用户某个动作的 1RM（最大一次重量）。用户告诉你已知的最大重量时使用；只做过多次的，用 重量×(1+次数/30) 换算。",
+        "set_strength",
+        "记录用户某个动作 / 器械当前的工作重量（例如 坐姿推胸机 45kg 做 10 次）。训练完成后系统会自动更新，只在用户主动告诉你时使用。",
         {
             "exercise": {"type": "string", "description": "动作名称，和训练里的名称保持一致"},
-            "one_rm": {"type": "number", "description": "1RM，kg"},
+            "weight": {"type": "number", "description": "kg，自重填 0"},
+            "reps": {"type": "integer"},
             "note": {"type": "string"},
         },
-        ["exercise", "one_rm"],
+        ["exercise", "weight", "reps"],
+    ),
+    _tool(
+        "update_equipment",
+        "更新用户可用的器材。用户说自己有 / 没有某些器材，或换了训练场地时使用。",
+        {
+            "add": {"type": "array", "items": {"type": "string", "enum": list(equipment.BY_ID)}},
+            "remove": {"type": "array", "items": {"type": "string", "enum": list(equipment.BY_ID)}},
+        },
+        [],
     ),
     _tool(
         "get_exercise_history",
@@ -258,9 +270,12 @@ def _run_tool(name: str, args: dict) -> object:
         return svc.remove_exercise(args["exercise_id"])
     if name == "log_set":
         return svc.log_set(args["exercise_id"], args["weight"], args["reps"], args.get("rpe"))
-    if name == "set_lift_record":
-        svc.set_lift(args["exercise"], args["one_rm"], args.get("note", ""))
+    if name == "set_strength":
+        svc.set_strength(args["exercise"], args["weight"], int(args["reps"]), args.get("note", ""))
         return {"ok": True}
+    if name == "update_equipment":
+        ids = svc.update_equipment(args.get("add") or [], args.get("remove") or [])
+        return {"equipment": [equipment.BY_ID[i] for i in ids]}
     if name == "get_exercise_history":
         return svc.exercise_history(args["name"], args.get("limit") or 5)
     if name == "set_diet_plan":
@@ -276,16 +291,23 @@ def build_context(thread: str) -> str:
 
     lines.append("## 用户资料\n" + (json.dumps(svc.get_profile(), ensure_ascii=False) or "{}"))
 
-    lifts = svc.list_lifts()[:15]
-    if lifts:
+    strength = svc.list_strength()[:20]
+    if strength:
+        def fmt(w, r):
+            return f"{w:g}kg×{r}" if w else f"自重×{r}"
         lines.append(
-            "## 力量数据（1RM，取训练记录估算和用户录入的较大值）\n"
+            "## 力量数据（各动作当前工作重量，训练完成后自动更新）\n"
             + "\n".join(
-                f"{l['exercise']}: {l['one_rm']:g}kg"
-                + (f"（最佳 {l['best_weight']:g}x{l['best_reps']}，{l['best_date']}）" if l["best_date"] else "（用户录入）")
-                for l in lifts
+                f"{s['exercise']}: {fmt(s['weight'], s['reps'])}（{s['date']}"
+                + (f"，上次 {fmt(s['prev_weight'], s['prev_reps'])}" if s["prev_weight"] is not None else "")
+                + (f"，估算1RM {s['best_1rm']:g}kg" if s["best_1rm"] else "")
+                + ("，用户录入" if s["source"] == "manual" else "")
+                + "）"
+                for s in strength
             )
         )
+    gear = equipment.describe(svc.get_equipment_ids())
+    lines.append("## 可用器材\n" + (gear or "用户还没选择器材，需要时先问清楚在哪练、有什么器材。"))
     weights = svc.weight_history(8)
     if len(weights) > 1:
         lines.append("## 体重变化\n" + ", ".join(f"{w['date']} {w['weight']:g}kg" for w in weights))

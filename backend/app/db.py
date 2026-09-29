@@ -84,12 +84,29 @@ CREATE TABLE IF NOT EXISTS chat_message (
 );
 CREATE INDEX IF NOT EXISTS idx_chat_thread ON chat_message(thread, id);
 
--- 用户手动录入的力量数据（例如用 App 之前就知道的 1RM）；自动估算的部分从训练记录实时计算
+-- 旧版的手动 1RM 记录，启动时会迁移到 strength 表
 CREATE TABLE IF NOT EXISTS lift_record (
     exercise   TEXT PRIMARY KEY,
     one_rm     REAL NOT NULL,
     note       TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+-- 力量数据：每个动作 / 器械的当前工作重量。完成训练后自动更新为这次的最佳组，也可以手动修改
+CREATE TABLE IF NOT EXISTS strength (
+    exercise    TEXT PRIMARY KEY,
+    weight      REAL NOT NULL,
+    reps        INTEGER NOT NULL,
+    prev_weight REAL,
+    prev_reps   INTEGER,
+    source      TEXT NOT NULL DEFAULT 'session',  -- session | manual
+    date        TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT ''
+);
+
+-- 用户拥有 / 可用的器材（id 见 equipment.py）
+CREATE TABLE IF NOT EXISTS equipment_owned (
+    id TEXT PRIMARY KEY
 );
 
 -- 体重变化，每天一条
@@ -116,6 +133,12 @@ def init_db() -> None:
             for name, decl in columns.items():
                 if name not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+        # 旧版手动录入的 1RM 转成力量数据（按 1 次记）
+        conn.execute(
+            "INSERT OR IGNORE INTO strength (exercise, weight, reps, source, date, note) "
+            "SELECT exercise, one_rm, 1, 'manual', substr(updated_at, 1, 10), note FROM lift_record"
+        )
+        conn.execute("DELETE FROM lift_record")
 
 
 @contextmanager

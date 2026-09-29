@@ -357,62 +357,104 @@ def estimate_1rm(weight: float, reps: int) -> float:
     return weight if reps == 1 else weight * (1 + reps / 30)
 
 
-def list_lifts() -> list[dict]:
-    """每个负重动作：训练记录里估算的最佳 1RM，和手动录入的 1RM 取较大者。"""
-    with connect() as conn:
-        rows = conn.execute(
-            "SELECT e.name, s.date, l.weight, l.reps FROM set_log l "
-            "JOIN session_exercise e ON e.id = l.exercise_id JOIN session s ON s.id = e.session_id "
-            "WHERE l.weight > 0"
-        ).fetchall()
-        manual = {r["exercise"]: dict(r) for r in conn.execute("SELECT * FROM lift_record")}
+def top_set(sets: list[dict]) -> tuple[float, int] | None:
+    """一个动作里最有代表性的一组：重量最大，同重量取次数最多"""
+    if not sets:
+        return None
+    best = max(sets, key=lambda s: (s["weight"], s["reps"]))
+    return best["weight"], best["reps"]
 
-    lifts: dict[str, dict] = {}
+
+def _upsert_strength(conn, exercise: str, weight: float, reps: int, source: str, day: str,
+                     note: str | None = None) -> None:
+    row = conn.execute("SELECT * FROM strength WHERE exercise = ?", (exercise,)).fetchone()
+    if row and row["date"] > day:
+        return  # 已经有更新的数据，不用旧训练覆盖
+    if row and (row["weight"], row["reps"]) != (weight, reps):
+        prev = (row["weight"], row["reps"])
+    elif row:
+        prev = (row["prev_weight"], row["prev_reps"])
+    else:
+        prev = (None, None)
+    conn.execute(
+        "INSERT INTO strength (exercise, weight, reps, prev_weight, prev_reps, source, date, note) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(exercise) DO UPDATE SET "
+        "weight = excluded.weight, reps = excluded.reps, prev_weight = excluded.prev_weight, "
+        "prev_reps = excluded.prev_reps, source = excluded.source, date = excluded.date, note = excluded.note",
+        (exercise, weight, reps, *prev, source, day, note if note is not None else (row["note"] if row else "")),
+    )
+
+
+def sync_strength_from_session(session: dict) -> None:
+    """完成一次训练后，把每个动作的最佳组写成当前工作重量"""
+    with connect() as conn:
+        for ex in session["exercises"]:
+            best = top_set(ex["sets"])
+            if best:
+                _upsert_strength(conn, ex["name"], best[0], best[1], "session", session["date"])
+
+
+def backfill_strength() -> None:
+    """升级后第一次启动：用已完成的历史训练补齐还没有力量数据的动作"""
+    with connect() as conn:
+        known = {r["exercise"] for r in conn.execute("SELECT exercise FROM strength")}
+        ids = [r["id"] for r in conn.execute(
+            "SELECT id FROM session WHERE status = 'done' ORDER BY date, id")]
+    for session_id in ids:
+        session = get_session(session_id)
+        with connect() as conn:
+            for ex in session["exercises"]:
+                best = top_set(ex["sets"])
+                if best and ex["name"] not in known:
+                    _upsert_strength(conn, ex["name"], best[0], best[1], "session", session["date"])
+
+
+def list_strength() -> list[dict]:
+    with connect() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM strength ORDER BY date DESC, exercise")]
+        best: dict[str, float] = {}
+        for r in conn.execute(
+            "SELECT e.name, l.weight, l.reps FROM set_log l JOIN session_exercise e ON e.id = l.exercise_id"
+        ):
+            best[r["name"]] = max(best.get(r["name"], 0), estimate_1rm(r["weight"], r["reps"]))
     for r in rows:
-        lift = lifts.setdefault(r["name"], {
-            "exercise": r["name"], "estimated_1rm": 0.0, "best_weight": 0.0, "best_reps": 0,
-            "best_date": None, "last_date": r["date"], "dates": set(),
-        })
-        lift["dates"].add(r["date"])
-        lift["last_date"] = max(lift["last_date"], r["date"])
-        e1rm = estimate_1rm(r["weight"], r["reps"])
-        if e1rm > lift["estimated_1rm"]:
-            lift.update(estimated_1rm=e1rm, best_weight=r["weight"], best_reps=r["reps"], best_date=r["date"])
-
-    for name, m in manual.items():
-        lifts.setdefault(name, {
-            "exercise": name, "estimated_1rm": 0.0, "best_weight": 0.0, "best_reps": 0,
-            "best_date": None, "last_date": None, "dates": set(),
-        })
-
-    result = []
-    for name, lift in lifts.items():
-        m = manual.get(name)
-        lift["manual_1rm"] = m["one_rm"] if m else None
-        lift["note"] = m["note"] if m else ""
-        lift["one_rm"] = round(max(lift["estimated_1rm"], lift["manual_1rm"] or 0), 1)
-        lift["estimated_1rm"] = round(lift["estimated_1rm"], 1)
-        lift["sessions"] = len(lift.pop("dates"))
-        if lift["one_rm"] > 0:
-            result.append(lift)
-    # 练得多、重量大的排前面
-    result.sort(key=lambda l: (-l["sessions"], -l["one_rm"]))
-    return result
+        current = estimate_1rm(r["weight"], r["reps"])
+        r["estimated_1rm"] = round(current, 1)
+        r["best_1rm"] = round(max(current, best.get(r["exercise"], 0)), 1)
+    return rows
 
 
-def set_lift(exercise: str, one_rm: float, note: str = "") -> None:
+def set_strength(exercise: str, weight: float, reps: int, note: str = "") -> None:
     with connect() as conn:
-        conn.execute(
-            "INSERT INTO lift_record (exercise, one_rm, note) VALUES (?, ?, ?) "
-            "ON CONFLICT(exercise) DO UPDATE SET one_rm = excluded.one_rm, note = excluded.note, "
-            "updated_at = datetime('now', 'localtime')",
-            (exercise.strip(), one_rm, note or ""),
-        )
+        _upsert_strength(conn, exercise.strip(), weight, reps, "manual", today(), note or "")
 
 
-def delete_lift(exercise: str) -> None:
+def delete_strength(exercise: str) -> None:
     with connect() as conn:
-        conn.execute("DELETE FROM lift_record WHERE exercise = ?", (exercise,))
+        conn.execute("DELETE FROM strength WHERE exercise = ?", (exercise,))
+
+
+# ---------- 器材 ----------
+
+def get_equipment_ids() -> list[str]:
+    with connect() as conn:
+        return [r["id"] for r in conn.execute("SELECT id FROM equipment_owned")]
+
+
+def set_equipment(ids: list[str]) -> list[str]:
+    from .equipment import BY_ID
+    unknown = [i for i in ids if i not in BY_ID]
+    if unknown:
+        raise ValueError(f"未知的器材 {unknown}")
+    with connect() as conn:
+        conn.execute("DELETE FROM equipment_owned")
+        conn.executemany("INSERT OR IGNORE INTO equipment_owned (id) VALUES (?)", [(i,) for i in ids])
+    return get_equipment_ids()
+
+
+def update_equipment(add: list[str], remove: list[str]) -> list[str]:
+    current = set(get_equipment_ids())
+    return set_equipment(sorted((current | set(add)) - set(remove)))
 
 
 # ---------- 删除数据 ----------
@@ -422,8 +464,8 @@ RESET_SCOPES = {
     "meals": ["DELETE FROM meal_log"],
     "chat": ["DELETE FROM chat_message"],
     "plans": ["DELETE FROM program", "DELETE FROM diet_plan"],
-    "lifts": ["DELETE FROM lift_record"],
-    "profile": ["DELETE FROM profile", "DELETE FROM body_weight"],
+    "strength": ["DELETE FROM strength"],
+    "profile": ["DELETE FROM profile", "DELETE FROM body_weight", "DELETE FROM equipment_owned"],
 }
 
 

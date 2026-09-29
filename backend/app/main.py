@@ -9,7 +9,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Re
 from fastapi.responses import JSONResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from . import ai, services as svc, stats  # noqa: E402
+from . import ai, equipment, services as svc, stats  # noqa: E402
 from .db import init_db  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
@@ -23,6 +23,7 @@ def require_token(authorization: str = Header(default="")) -> None:
 
 
 init_db()
+svc.backfill_strength()
 
 app = FastAPI(title="Evolve")
 api = FastAPI(dependencies=[Depends(require_token)])
@@ -80,11 +81,23 @@ def get_today() -> dict:
 
 
 @api.post("/today/start")
-def start_today() -> dict:
+def start_today(background: BackgroundTasks) -> dict:
     existing = svc.get_today_session()
     if existing and existing["status"] == "active":
         return existing
+    # 之前忘了点「完成」的训练自动结束，力量数据和热量照常更新
+    stale = [s for s in svc.list_sessions(10) if s["status"] == "active" and s["date"] < svc.today()]
+    for s in stale:
+        _finish(s["id"], None, background)
     return ai.plan_today()
+
+
+def _finish(session_id: int, notes: str | None, background: BackgroundTasks) -> dict:
+    session = svc.finish_session(session_id, notes)
+    svc.sync_strength_from_session(session)
+    # 热量估算要调 AI，放到后台，不让用户等
+    background.add_task(ai.ensure_calories, [session])
+    return session
 
 
 @api.get("/sessions")
@@ -103,10 +116,7 @@ class FinishBody(BaseModel):
 
 @api.post("/sessions/{session_id}/finish")
 def finish_session(session_id: int, background: BackgroundTasks, body: FinishBody | None = None) -> dict:
-    session = svc.finish_session(session_id, body.notes if body else None)
-    # 热量估算要调 AI，放到后台，不让用户等
-    background.add_task(ai.ensure_calories, [session])
-    return session
+    return _finish(session_id, body.notes if body else None, background)
 
 
 @api.delete("/sessions/{session_id}")
@@ -152,29 +162,46 @@ def delete_set(set_id: int) -> dict:
 
 # ---------- 力量数据 ----------
 
-@api.get("/lifts")
-def list_lifts() -> list[dict]:
-    return svc.list_lifts()
+@api.get("/strength")
+def list_strength() -> list[dict]:
+    return svc.list_strength()
 
 
-class LiftBody(BaseModel):
+class StrengthBody(BaseModel):
     exercise: str
-    one_rm: float
+    weight: float
+    reps: int
     note: str = ""
 
 
-@api.put("/lifts")
-def set_lift(body: LiftBody) -> list[dict]:
-    if not body.exercise.strip() or body.one_rm <= 0:
-        raise ValueError("动作名称和重量都要填")
-    svc.set_lift(body.exercise, body.one_rm, body.note)
-    return svc.list_lifts()
+@api.put("/strength")
+def set_strength(body: StrengthBody) -> list[dict]:
+    if not body.exercise.strip() or body.weight < 0 or body.reps <= 0:
+        raise ValueError("动作名称、重量和次数都要填")
+    svc.set_strength(body.exercise, body.weight, body.reps, body.note)
+    return svc.list_strength()
 
 
-@api.delete("/lifts")
-def delete_lift(exercise: str) -> list[dict]:
-    svc.delete_lift(exercise)
-    return svc.list_lifts()
+@api.delete("/strength")
+def delete_strength(exercise: str) -> list[dict]:
+    svc.delete_strength(exercise)
+    return svc.list_strength()
+
+
+# ---------- 器材 ----------
+
+@api.get("/equipment")
+def get_equipment() -> dict:
+    return equipment.catalog(svc.get_equipment_ids())
+
+
+class EquipmentBody(BaseModel):
+    ids: list[str]
+
+
+@api.put("/equipment")
+def put_equipment(body: EquipmentBody) -> dict:
+    return equipment.catalog(svc.set_equipment(body.ids))
 
 
 # ---------- 统计 ----------
