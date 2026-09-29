@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 
 import androidx.appcompat.app.AppCompatDelegate;
 
+import com.example.evolve.BuildConfig;
+
 public final class Prefs {
     private static final String NAME = "evolve";
     private static final String KEY_URL = "server_url";
@@ -17,12 +19,15 @@ public final class Prefs {
         return context.getApplicationContext().getSharedPreferences(NAME, Context.MODE_PRIVATE);
     }
 
+    /** 用户在设置里填过就用填的，否则用打包时内置的服务器 */
     public static String serverUrl(Context context) {
-        return prefs(context).getString(KEY_URL, "");
+        String saved = prefs(context).getString(KEY_URL, "");
+        return saved.trim().isEmpty() ? BuildConfig.DEFAULT_SERVER_URL : saved;
     }
 
     public static String token(Context context) {
-        return prefs(context).getString(KEY_TOKEN, "");
+        String saved = prefs(context).getString(KEY_TOKEN, "");
+        return saved.trim().isEmpty() ? BuildConfig.DEFAULT_TOKEN : saved;
     }
 
     /** AppCompatDelegate.MODE_NIGHT_*，默认跟随系统 */

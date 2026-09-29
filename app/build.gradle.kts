@@ -4,11 +4,16 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-// 发布签名信息放在项目根目录的 keystore.properties（不提交到 git）
-val keystoreProps = Properties().apply {
-    val file = rootProject.file("keystore.properties")
+fun localProperties(name: String) = Properties().apply {
+    val file = rootProject.file(name)
     if (file.exists()) file.inputStream().use { load(it) }
 }
+
+// 发布签名信息放在项目根目录的 keystore.properties（不提交到 git）
+val keystoreProps = localProperties("keystore.properties")
+
+// 打包进 App 的默认服务器地址和口令，放在 server.properties（不提交到 git）
+val serverProps = localProperties("server.properties")
 
 android {
     namespace = "com.example.evolve"
@@ -22,6 +27,9 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "DEFAULT_SERVER_URL", "\"${serverProps.getProperty("evolve.serverUrl", "")}\"")
+        buildConfigField("String", "DEFAULT_TOKEN", "\"${serverProps.getProperty("evolve.token", "")}\"")
     }
 
     signingConfigs {
@@ -47,6 +55,7 @@ android {
     }
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

@@ -93,7 +93,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:lineSpacingExtra="4dp"
-                    android:text="服务器地址和口令在部署完成时会显示出来。本地调试时，模拟器访问电脑上的后端用 http://10.0.2.2:8000。"
+                    android:text="已内置你的服务器，一般不需要修改。换了服务器时在这里填新的地址和口令；清空后保存会恢复成内置的服务器。"
                     android:textAppearance="@style/TextAppearance.Evolve.Caption" />
 
                 <LinearLayout
