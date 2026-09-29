@@ -34,6 +34,8 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** 我的：训练资料分三类 —— 身体（健康和身体数据）、力量（各动作当前重量）、器材。 */
 public class ProfileFragment extends Fragment {
@@ -172,10 +174,14 @@ public class ProfileFragment extends Fragment {
 
     // ---------- 身体 ----------
 
-    /** AI 记下的资料可能带单位（"72kg"），显示和编辑时只取数字 */
+    private static final Pattern NUMBER_OR_RANGE =
+            Pattern.compile("\\d+(?:\\.\\d+)?(?:\\s*[-~–—至到]\\s*\\d+(?:\\.\\d+)?)?");
+
+    /** AI 记下的资料可能带单位或是范围（"72kg"、"4-5天"），显示和编辑时取出数字或范围 */
     static String numberPart(String value) {
-        String digits = value.replaceAll("[^0-9.]", "");
-        return digits.isEmpty() ? value : digits;
+        if (value == null) return "";
+        Matcher m = NUMBER_OR_RANGE.matcher(value);
+        return m.find() ? m.group().replaceAll("\\s*[~–—至到]\\s*|\\s*-\\s*", "-") : value;
     }
 
     private static void label(ViewStatBinding stat, String text) {
