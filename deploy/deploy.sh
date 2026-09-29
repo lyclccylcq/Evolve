@@ -8,8 +8,8 @@ ZONE="${EVOLVE_ZONE:-us-west1-b}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PKG="$(mktemp -d)/evolve.tar.gz"
 
-# 只打包源码，不包含 .env / .venv / 数据库
-COPYFILE_DISABLE=1 tar -czf "$PKG" -C "$ROOT" --exclude __pycache__ \
+# 只打包源码，不包含 .env / .venv / 数据库；去掉 macOS 的扩展属性，避免服务器解压时报提示
+COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf "$PKG" -C "$ROOT" --exclude __pycache__ \
     backend/app backend/requirements.txt deploy/server
 
 gcloud compute scp --zone "$ZONE" "$PKG" "$VM:/tmp/evolve.tar.gz"
