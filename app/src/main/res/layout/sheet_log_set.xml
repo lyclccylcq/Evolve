@@ -27,55 +27,87 @@
         android:layout_marginTop="4dp"
         android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
 
-    <!-- 重量 -->
+    <!-- 重量：热身和有氧时隐藏 -->
     <LinearLayout
+        android:id="@+id/weight_block"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="vertical">
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:layout_marginTop="24dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-            <TextView
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:text="重量"
-                android:textAppearance="@style/TextAppearance.Evolve.Body" />
+                android:layout_weight="1"
+                android:orientation="vertical">
 
-            <TextView
-                android:layout_width="wrap_content"
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="重量"
+                    android:textAppearance="@style/TextAppearance.Evolve.Body" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="公斤"
+                    android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/weight_minus"
+                style="@style/Widget.Evolve.RoundButton"
+                android:contentDescription="减重量"
+                app:icon="@drawable/ic_remove" />
+
+            <EditText
+                android:id="@+id/weight_input"
+                android:layout_width="104dp"
                 android:layout_height="wrap_content"
-                android:text="公斤"
-                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+                android:background="@null"
+                android:gravity="center"
+                android:importantForAutofill="no"
+                android:inputType="numberDecimal"
+                android:selectAllOnFocus="true"
+                android:textAppearance="@style/TextAppearance.Evolve.Number" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/weight_plus"
+                style="@style/Widget.Evolve.RoundButton"
+                android:contentDescription="加重量"
+                app:icon="@drawable/ic_add" />
         </LinearLayout>
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/weight_minus"
-            style="@style/Widget.Evolve.RoundButton"
-            android:contentDescription="减重量"
-            app:icon="@drawable/ic_remove" />
-
-        <EditText
-            android:id="@+id/weight_input"
-            android:layout_width="96dp"
+        <!-- 每次加减多少：器械档位不同，0.25kg 的微调也能按 -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@null"
-            android:gravity="center"
-            android:importantForAutofill="no"
-            android:inputType="numberDecimal"
-            android:selectAllOnFocus="true"
-            android:textAppearance="@style/TextAppearance.Evolve.Number" />
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/weight_plus"
-            style="@style/Widget.Evolve.RoundButton"
-            android:contentDescription="加重量"
-            app:icon="@drawable/ic_add" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="每次加减"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/step_group"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="6dp"
+                app:selectionRequired="true"
+                app:singleLine="true"
+                app:singleSelection="true" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- 次数 -->
@@ -93,12 +125,14 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/reps_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="次数"
                 android:textAppearance="@style/TextAppearance.Evolve.Body" />
 
             <TextView
+                android:id="@+id/reps_unit"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="次"
@@ -129,31 +163,39 @@
             app:icon="@drawable/ic_add" />
     </LinearLayout>
 
-    <View
-        style="@style/Evolve.Divider"
-        android:layout_marginTop="24dp" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
-        android:text="这组感觉如何（可选）"
-        android:textAppearance="@style/TextAppearance.Evolve.Label" />
-
-    <com.google.android.material.chip.ChipGroup
-        android:id="@+id/rpe_group"
+    <!-- RPE：热身和有氧时隐藏 -->
+    <LinearLayout
+        android:id="@+id/rpe_block"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        app:chipSpacingHorizontal="8dp"
-        app:singleSelection="true" />
+        android:orientation="vertical">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text="RPE：6 很轻松 · 8 还能再做 2 次 · 10 力竭"
-        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+        <View
+            style="@style/Evolve.Divider"
+            android:layout_marginTop="24dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="这组感觉如何（可选）"
+            android:textAppearance="@style/TextAppearance.Evolve.Label" />
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/rpe_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            app:chipSpacingHorizontal="8dp"
+            app:singleSelection="true" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="RPE：6 很轻松 · 8 还能再做 2 次 · 10 力竭"
+            android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+    </LinearLayout>
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/save_button"

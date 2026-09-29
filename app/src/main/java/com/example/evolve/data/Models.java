@@ -24,6 +24,8 @@ public final class Models {
         public double targetWeight;
         public int restSec;
         public String notes;
+        /** warmup 热身 / strength 力量 / core 核心 / cardio 有氧 */
+        public String kind = "strength";
         public List<SetLog> sets = new ArrayList<>();
     }
 
@@ -36,6 +38,8 @@ public final class Models {
         /** AI 估算的消耗热量，训练完成后才有 */
         public Double calories;
         public int minutes;
+        /** 训练报告：none / pending / ready / failed */
+        public String reportStatus;
         public List<SessionExercise> exercises = new ArrayList<>();
 
         public boolean isActive() {
@@ -141,6 +145,16 @@ public final class Models {
 
     public static class Ok {
         public boolean ok;
+    }
+
+    public static class Report {
+        public long sessionId;
+        /** none / pending / ready / failed */
+        public String status;
+        public String content;
+        public String createdAt;
+        public String date;
+        public String title;
     }
 
     /** 某个动作 / 器械的当前工作重量 */

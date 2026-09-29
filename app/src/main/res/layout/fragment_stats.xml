@@ -162,6 +162,26 @@
             </com.google.android.material.card.MaterialCardView>
 
             <TextView
+                android:id="@+id/report_label"
+                style="@style/Evolve.SectionLabel"
+                android:text="训练报告"
+                android:visibility="gone" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/report_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/report_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
                 style="@style/Evolve.SectionLabel"
                 android:text="训练容量" />
 

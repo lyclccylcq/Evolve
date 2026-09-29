@@ -33,6 +33,7 @@
             android:name=".ui.ChatActivity"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.SettingsActivity" />
+        <activity android:name=".ui.ReportActivity" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

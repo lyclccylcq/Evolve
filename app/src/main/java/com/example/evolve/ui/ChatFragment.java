@@ -41,7 +41,6 @@ public class ChatFragment extends Fragment {
     private ChatAdapter adapter;
     private String thread;
     private boolean sending;
-    private boolean loaded;
 
     static ChatFragment newInstance(String thread, @Nullable String title) {
         ChatFragment f = new ChatFragment();
@@ -118,8 +117,13 @@ public class ChatFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
-        // 首次配置完服务器回到这里时再加载
-        if (!loaded) load();
+        // 每次回到这页都重新加载：训练完成后服务器会清空对话
+        if (!sending && !isHidden()) load();
+    }
+
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        if (!hidden && b != null && !sending) load();
     }
 
     @Override
@@ -145,7 +149,6 @@ public class ChatFragment extends Fragment {
         api().chatHistory(thread).enqueue(new ApiCallback<List<Models.ChatMessage>>(this) {
             @Override
             public void onSuccess(List<Models.ChatMessage> messages) {
-                loaded = true;
                 adapter.setMessages(messages);
                 updateEmpty();
                 scrollToBottom();

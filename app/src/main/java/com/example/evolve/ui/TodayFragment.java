@@ -20,6 +20,7 @@ import com.example.evolve.data.Api;
 import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
 import com.example.evolve.data.Format;
+import com.example.evolve.data.Kinds;
 import com.example.evolve.data.Models;
 import com.example.evolve.data.Stats;
 import com.example.evolve.databinding.FragmentTodayBinding;
@@ -35,6 +36,7 @@ public class TodayFragment extends Fragment {
     private ExerciseAdapter adapter;
     private Models.Today today;
     private CountDownTimer restTimer;
+    private long promptedFinishFor = -1;
 
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -73,8 +75,11 @@ public class TodayFragment extends Fragment {
         });
         b.chatButton.setOnClickListener(v -> {
             Models.Session s = session();
-            if (s != null) {
+            if (s == null) return;
+            if (s.isActive()) {
                 startActivity(ChatActivity.intent(requireContext(), ChatFragment.sessionThread(s.id), s.title));
+            } else {
+                startActivity(ReportActivity.intent(requireContext(), s.id));
             }
         });
         b.finishButton.setOnClickListener(v -> confirmFinish());
@@ -163,7 +168,7 @@ public class TodayFragment extends Fragment {
 
         b.activeActions.setVisibility(View.VISIBLE);
         b.finishButton.setVisibility(active ? View.VISIBLE : View.GONE);
-        b.chatButton.setText(active ? "问教练" : "和教练回顾");
+        b.chatButton.setText(active ? "问教练" : "查看训练报告");
         b.sectionLabel.setVisibility(View.VISIBLE);
         renderProgress(s);
         adapter.submit(s.exercises, active);
@@ -213,9 +218,35 @@ public class TodayFragment extends Fragment {
             @Override
             public void onSuccess(Models.Session updated) {
                 showSession(updated);
-                startRestTimer(ex.restSec);
+                if (allDone(updated)) {
+                    stopRestTimer();
+                    promptFinish(updated);
+                } else {
+                    startRestTimer(ex.restSec);
+                }
             }
         });
+    }
+
+    /** 每个动作都做够了目标组数（热身、有氧记录过一次就算） */
+    private static boolean allDone(Models.Session s) {
+        if (!s.isActive() || s.exercises.isEmpty()) return false;
+        for (Models.SessionExercise ex : s.exercises) {
+            if (ex.sets.size() < (Kinds.isTimed(ex) ? 1 : ex.targetSets)) return false;
+        }
+        return true;
+    }
+
+    /** 全部做完时主动提示，同一次训练只提示一次 */
+    private void promptFinish(Models.Session s) {
+        if (promptedFinishFor == s.id) return;
+        promptedFinishFor = s.id;
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("今天的训练全部完成了")
+                .setMessage("完成训练后，教练会马上分析今天的数据并生成报告，拉伸完就能看。")
+                .setNegativeButton("再练一会", null)
+                .setPositiveButton("完成训练", (d, which) -> confirmFinish())
+                .show();
     }
 
     private void confirmDeleteSet(Models.SessionExercise ex, Models.SetLog set) {
@@ -264,9 +295,8 @@ public class TodayFragment extends Fragment {
         int target = Stats.targetSets(s);
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle("完成今天的训练？")
-                .setMessage(done < target
-                        ? "还有 " + (target - done) + " 组没做。写几句感受，AI 下次安排时会参考。"
-                        : "写几句感受，AI 下次安排时会参考。")
+                .setMessage((done < target ? "还有 " + (target - done) + " 组没做。" : "")
+                        + "写几句感受，教练会结合今天的数据生成训练报告。")
                 .setView(wrap)
                 .setNegativeButton("继续练", null)
                 .setPositiveButton("完成", (dialog, which) -> {
@@ -277,6 +307,8 @@ public class TodayFragment extends Fragment {
                                 @Override
                                 public void onSuccess(Models.Session body) {
                                     refresh();
+                                    // 报告在后台生成，报告页会等它完成
+                                    startActivity(ReportActivity.intent(requireContext(), body.id));
                                 }
                             });
                 })

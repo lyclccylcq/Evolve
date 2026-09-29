@@ -18,8 +18,11 @@ import com.example.evolve.data.ApiClient;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
 import com.example.evolve.databinding.FragmentStatsBinding;
+import com.example.evolve.databinding.ItemMenuRowBinding;
 import com.example.evolve.databinding.ItemMuscleBinding;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
+import java.util.List;
 
 /** 周 / 月 / 年的训练统计，下面是这段时间的训练记录。 */
 public class StatsFragment extends Fragment {
@@ -39,7 +42,7 @@ public class StatsFragment extends Fragment {
         SessionSheet.Listener sheetListener = new SessionSheet.Listener() {
             @Override
             public void onReview(Models.Session s) {
-                startActivity(ChatActivity.intent(requireContext(), ChatFragment.sessionThread(s.id), s.title));
+                startActivity(ReportActivity.intent(requireContext(), s.id));
             }
 
             @Override
@@ -126,6 +129,50 @@ public class StatsFragment extends Fragment {
                 render(stats);
             }
         });
+        api().reports(3).enqueue(new ApiCallback<List<Models.Report>>(this) {
+            @Override
+            public void onSuccess(List<Models.Report> reports) {
+                renderReports(reports);
+            }
+        });
+    }
+
+    /** 最近几份训练报告，点开看全文 */
+    private void renderReports(List<Models.Report> reports) {
+        boolean any = reports != null && !reports.isEmpty();
+        b.reportLabel.setVisibility(any ? View.VISIBLE : View.GONE);
+        b.reportCard.setVisibility(any ? View.VISIBLE : View.GONE);
+        b.reportContainer.removeAllViews();
+        if (!any) return;
+        for (int i = 0; i < reports.size(); i++) {
+            Models.Report r = reports.get(i);
+            if (i > 0) {
+                View line = new View(requireContext());
+                int inset = (int) (18 * getResources().getDisplayMetrics().density);
+                ViewGroup.MarginLayoutParams lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+                lp.setMarginStart(inset);
+                lp.setMarginEnd(inset);
+                line.setLayoutParams(lp);
+                line.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.line));
+                b.reportContainer.addView(line);
+            }
+            ItemMenuRowBinding row = ItemMenuRowBinding.inflate(getLayoutInflater(), b.reportContainer, true);
+            row.title.setText(Format.friendlyDate(r.date) + " · " + r.title);
+            row.subtitle.setText("ready".equals(r.status) ? summaryOf(r.content)
+                    : "pending".equals(r.status) ? "正在生成…" : "生成失败，点开重试");
+            row.subtitle.setMaxLines(2);
+            row.getRoot().setOnClickListener(v -> startActivity(ReportActivity.intent(requireContext(), r.sessionId)));
+        }
+    }
+
+    /** 报告的第一句要点：去掉小标题和列表符号 */
+    private static String summaryOf(String content) {
+        if (content == null) return "";
+        for (String line : content.split("\n")) {
+            String text = line.replace("**", "").replaceFirst("^\\s*[-*•]\\s*", "").trim();
+            if (!text.isEmpty() && !text.equals("一句话总结") && !text.endsWith("：") && text.length() > 6) return text;
+        }
+        return "";
     }
 
     private void render(Models.Stats s) {

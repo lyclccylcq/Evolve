@@ -30,6 +30,19 @@ public interface Api {
     @POST("sessions/{id}/finish")
     Call<Models.Session> finishSession(@Path("id") long id, @Body Models.FinishRequest body);
 
+    @GET("sessions/{id}")
+    Call<Models.Session> session(@Path("id") long sessionId);
+
+    @GET("sessions/{id}/report")
+    Call<Models.Report> report(@Path("id") long sessionId);
+
+    /** 没有报告时开始生成；force=true 重新生成 */
+    @POST("sessions/{id}/report")
+    Call<Models.Report> createReport(@Path("id") long sessionId, @Query("force") boolean force);
+
+    @GET("reports")
+    Call<List<Models.Report>> reports(@Query("limit") int limit);
+
     @DELETE("sessions/{id}")
     Call<Models.Ok> deleteSession(@Path("id") long id);
 

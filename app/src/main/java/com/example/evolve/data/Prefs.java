@@ -30,6 +30,15 @@ public final class Prefs {
         return saved.trim().isEmpty() ? BuildConfig.DEFAULT_TOKEN : saved;
     }
 
+    /** 某个动作上次用的重量加减步长，没设置过返回 0 */
+    public static float weightStep(Context context, String exercise) {
+        return prefs(context).getFloat("step:" + exercise, 0f);
+    }
+
+    public static void setWeightStep(Context context, String exercise, float step) {
+        prefs(context).edit().putFloat("step:" + exercise, step).apply();
+    }
+
     /** AppCompatDelegate.MODE_NIGHT_*，默认跟随系统 */
     public static int nightMode(Context context) {
         return prefs(context).getInt(KEY_NIGHT_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
