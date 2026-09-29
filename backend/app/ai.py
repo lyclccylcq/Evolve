@@ -31,14 +31,15 @@ def client() -> OpenAI:
 SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计划和调整完全由你负责。
 
 工作原则：
-1. 固定规划：用 set_program 制定一个循环的训练规划（例如 推/拉/腿 或 上/下肢），每天按顺序轮换。制定前先确认用户的目标、训练经验、每周可训练天数、器械条件、伤病情况；缺什么就问，并用 update_profile 记下来。
+1. 固定规划：用 set_program 制定一个循环的训练规划（例如 推/拉/腿 或 上/下肢），每天按顺序轮换。用户资料和力量数据已经在上下文里，直接使用，不要再问用户已经填过的信息；只有缺少的才问，问到后用 update_profile / set_lift_record 记下来。
 2. 渐进超负荷：安排当天训练时参考该动作的历史完成情况。上次所有组都完成目标次数且 RPE 不高，就小幅加重（上肢 +1~2.5kg，下肢 +2.5~5kg）；没完成就保持或减量。
 3. 训练中调整：用户在训练中反馈疲劳、疼痛、时间不够、器械被占等，直接用工具修改当天训练（换动作、改重量/组数、删减），然后简短说明改了什么。疼痛相关的问题优先保守处理。
-4. 用户说“做了 80kg 8 个”之类时，用 log_set 帮他记录到对应动作。
-5. 饮食：根据目标和体重用 set_diet_plan 制定饮食计划；用户描述吃了什么时，估算热量和三大营养素并用 log_meal 记录。
-6. 所有数据变更都必须通过工具完成，不要声称改了却没调用工具。重量单位 kg。
-7. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。
-8. 回复显示在手机聊天界面里：不要用 Markdown 标题、表格和分隔线；需要列举时用简短的「- 」列表，重点可以用 **加粗**。"""
+4. 用户说“做了 80kg 8 个”之类时，用 log_set 记录到对应动作。用户提到自己某个动作的最大重量时，用 set_lift_record 记下来。
+5. 安排重量时参考力量数据里的估算 1RM（例如 5 次的重量约为 1RM 的 85%，8-10 次约为 75%）。
+6. 饮食：根据目标和体重用 set_diet_plan 制定饮食计划；用户描述吃了什么时，估算热量和三大营养素并用 log_meal 记录。
+7. 所有数据变更都必须通过工具完成，不要声称改了却没调用工具。重量单位 kg。
+8. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。
+9. 回复显示在手机聊天界面里：不要用 Markdown 标题、表格和分隔线；需要列举时用简短的「- 」列表，重点可以用 **加粗**。"""
 
 
 def _exercise_schema(desc: str = "动作") -> dict:
@@ -170,6 +171,16 @@ TOOLS = [
         ["exercise_id", "weight", "reps"],
     ),
     _tool(
+        "set_lift_record",
+        "记录用户某个动作的 1RM（最大一次重量）。用户告诉你已知的最大重量时使用；只做过多次的，用 重量×(1+次数/30) 换算。",
+        {
+            "exercise": {"type": "string", "description": "动作名称，和训练里的名称保持一致"},
+            "one_rm": {"type": "number", "description": "1RM，kg"},
+            "note": {"type": "string"},
+        },
+        ["exercise", "one_rm"],
+    ),
+    _tool(
         "get_exercise_history",
         "查询某个动作最近几次的目标与实际完成情况。",
         {"name": {"type": "string"}, "limit": {"type": "integer"}},
@@ -247,6 +258,9 @@ def _run_tool(name: str, args: dict) -> object:
         return svc.remove_exercise(args["exercise_id"])
     if name == "log_set":
         return svc.log_set(args["exercise_id"], args["weight"], args["reps"], args.get("rpe"))
+    if name == "set_lift_record":
+        svc.set_lift(args["exercise"], args["one_rm"], args.get("note", ""))
+        return {"ok": True}
     if name == "get_exercise_history":
         return svc.exercise_history(args["name"], args.get("limit") or 5)
     if name == "set_diet_plan":
@@ -261,6 +275,20 @@ def build_context(thread: str) -> str:
     lines = [f"今天是 {d.isoformat()} 星期{WEEKDAYS[d.weekday()]}。"]
 
     lines.append("## 用户资料\n" + (json.dumps(svc.get_profile(), ensure_ascii=False) or "{}"))
+
+    lifts = svc.list_lifts()[:15]
+    if lifts:
+        lines.append(
+            "## 力量数据（1RM，取训练记录估算和用户录入的较大值）\n"
+            + "\n".join(
+                f"{l['exercise']}: {l['one_rm']:g}kg"
+                + (f"（最佳 {l['best_weight']:g}x{l['best_reps']}，{l['best_date']}）" if l["best_date"] else "（用户录入）")
+                for l in lifts
+            )
+        )
+    weights = svc.weight_history(8)
+    if len(weights) > 1:
+        lines.append("## 体重变化\n" + ", ".join(f"{w['date']} {w['weight']:g}kg" for w in weights))
 
     program = svc.get_active_program()
     if program:
@@ -406,3 +434,83 @@ def plan_today() -> dict:
         exercises, notes = day["exercises"], "（AI 暂不可用，按规划模板安排）"
 
     return svc.create_session(day["name"], exercises, program["id"], idx, notes)
+
+
+# ---------- 训练消耗估算 ----------
+
+CALORIE_TOOL = _tool(
+    "record_calories",
+    "记录每次训练估算的消耗热量",
+    {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "session_id": {"type": "integer"},
+                    "calories": {"type": "number", "description": "整次训练的总消耗，kcal"},
+                },
+                "required": ["session_id", "calories"],
+            },
+        }
+    },
+    ["items"],
+)
+
+
+def _fallback_calories(session: dict, weight_kg: float) -> float:
+    """AI 不可用时的粗略估算：力量训练约 5 MET"""
+    return 5.0 * weight_kg * (session.get("minutes") or 0) / 60
+
+
+def ensure_calories(sessions: list[dict]) -> None:
+    """给已完成、还没有热量估算的训练补上 AI 估算值（直接改写传入的 dict，并保存）。"""
+    missing = [s for s in sessions if s["status"] == "done" and s.get("calories") is None and s["exercises"]]
+    if not missing:
+        return
+    profile = svc.get_profile()
+    weight = svc._to_float(profile.get("weight_kg")) or 70.0
+    payload = [
+        {
+            "session_id": s["id"],
+            "title": s["title"],
+            "minutes": s["minutes"],
+            "exercises": [
+                {"name": ex["name"], "sets": [f"{st['weight']:g}kg x {st['reps']}" for st in ex["sets"]]}
+                for ex in s["exercises"] if ex["sets"]
+            ],
+        }
+        for s in missing[:20]
+    ]
+    person = {k: profile.get(k) for k in ("sex", "age", "height_cm", "weight_kg")}
+    messages = [
+        {
+            "role": "system",
+            "content": "你是运动生理学助手。根据用户身体数据和每次力量训练的内容（动作类型、组数、次数、重量）"
+                       "以及训练时长（含组间休息），估算整次训练的能量消耗（kcal）。复合动作和大重量消耗更高。"
+                       "给出合理的整数，调用 record_calories。",
+        },
+        {
+            "role": "user",
+            "content": f"用户：{json.dumps(person, ensure_ascii=False)}\n训练：{json.dumps(payload, ensure_ascii=False)}",
+        },
+    ]
+    estimates: dict[int, float] = {}
+    try:
+        resp = _complete(
+            messages,
+            tools=[CALORIE_TOOL],
+            tool_choice={"type": "function", "function": {"name": "record_calories"}},
+        )
+        args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
+        estimates = {int(i["session_id"]): float(i["calories"]) for i in args["items"]}
+    except Exception as e:
+        log.warning("calorie estimation failed: %s", e)
+
+    for s in missing:
+        if s["id"] in estimates and estimates[s["id"]] > 0:
+            s["calories"] = round(estimates[s["id"]])
+            svc.set_session_calories(s["id"], s["calories"])
+        else:
+            # 不保存，下次 AI 可用时再估算
+            s["calories"] = round(_fallback_calories(s, weight))

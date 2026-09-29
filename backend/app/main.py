@@ -5,11 +5,11 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request  # noqa: E402
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from . import ai, services as svc  # noqa: E402
+from . import ai, services as svc, stats  # noqa: E402
 from .db import init_db  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
@@ -102,8 +102,11 @@ class FinishBody(BaseModel):
 
 
 @api.post("/sessions/{session_id}/finish")
-def finish_session(session_id: int, body: FinishBody | None = None) -> dict:
-    return svc.finish_session(session_id, body.notes if body else None)
+def finish_session(session_id: int, background: BackgroundTasks, body: FinishBody | None = None) -> dict:
+    session = svc.finish_session(session_id, body.notes if body else None)
+    # 热量估算要调 AI，放到后台，不让用户等
+    background.add_task(ai.ensure_calories, [session])
+    return session
 
 
 @api.delete("/sessions/{session_id}")
@@ -145,6 +148,52 @@ def log_set(exercise_id: int, body: SetBody) -> dict:
 @api.delete("/sets/{set_id}")
 def delete_set(set_id: int) -> dict:
     return svc.delete_set(set_id)
+
+
+# ---------- 力量数据 ----------
+
+@api.get("/lifts")
+def list_lifts() -> list[dict]:
+    return svc.list_lifts()
+
+
+class LiftBody(BaseModel):
+    exercise: str
+    one_rm: float
+    note: str = ""
+
+
+@api.put("/lifts")
+def set_lift(body: LiftBody) -> list[dict]:
+    if not body.exercise.strip() or body.one_rm <= 0:
+        raise ValueError("动作名称和重量都要填")
+    svc.set_lift(body.exercise, body.one_rm, body.note)
+    return svc.list_lifts()
+
+
+@api.delete("/lifts")
+def delete_lift(exercise: str) -> list[dict]:
+    svc.delete_lift(exercise)
+    return svc.list_lifts()
+
+
+# ---------- 统计 ----------
+
+@api.get("/stats")
+def get_stats(period: str = "week", offset: int = 0) -> dict:
+    if offset > 0:
+        raise ValueError("不能查看未来")
+    sessions = stats.sessions_in(period, offset)
+    ai.ensure_calories(sessions)
+    return stats.summarize(period, offset, sessions)
+
+
+# ---------- 删除数据 ----------
+
+@api.delete("/data/{scope}")
+def reset_data(scope: str) -> dict:
+    svc.reset(scope)
+    return {"ok": True}
 
 
 # ---------- 饮食 ----------

@@ -83,12 +83,39 @@ CREATE TABLE IF NOT EXISTS chat_message (
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 CREATE INDEX IF NOT EXISTS idx_chat_thread ON chat_message(thread, id);
+
+-- 用户手动录入的力量数据（例如用 App 之前就知道的 1RM）；自动估算的部分从训练记录实时计算
+CREATE TABLE IF NOT EXISTS lift_record (
+    exercise   TEXT PRIMARY KEY,
+    one_rm     REAL NOT NULL,
+    note       TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+-- 体重变化，每天一条
+CREATE TABLE IF NOT EXISTS body_weight (
+    date   TEXT PRIMARY KEY,
+    weight REAL NOT NULL
+);
 """
+
+# 旧数据库升级：给已有表补列
+MIGRATIONS = {
+    "session": {
+        "calories": "REAL",       # AI 估算的消耗热量
+        "finished_at": "TEXT",
+    },
+}
 
 
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        for table, columns in MIGRATIONS.items():
+            existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            for name, decl in columns.items():
+                if name not in existing:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
 
 
 @contextmanager

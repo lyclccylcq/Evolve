@@ -1,6 +1,6 @@
 """业务逻辑。HTTP 接口和 AI 工具调用共用这一层，保证两边行为一致。"""
 import json
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from .db import connect
@@ -35,7 +35,29 @@ def update_profile(patch: dict) -> dict:
             "ON CONFLICT(id) DO UPDATE SET data = excluded.data",
             (json.dumps(profile, ensure_ascii=False),),
         )
+        weight = _to_float(patch.get("weight_kg"))
+        if weight:
+            conn.execute(
+                "INSERT INTO body_weight (date, weight) VALUES (?, ?) "
+                "ON CONFLICT(date) DO UPDATE SET weight = excluded.weight",
+                (today(), weight),
+            )
     return profile
+
+
+def _to_float(value) -> float | None:
+    try:
+        return float(str(value).lower().replace("kg", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def weight_history(limit: int = 10) -> list[dict]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT date, weight FROM body_weight ORDER BY date DESC LIMIT ?", (limit,)
+        ).fetchall()
+    return [dict(r) for r in reversed(rows)]
 
 
 # ---------- 训练规划 ----------
@@ -117,7 +139,17 @@ def get_session(session_id: int) -> dict:
                 )
             ]
     session["exercises"] = exercises
+    session["minutes"] = session_minutes(session)
     return session
+
+
+def session_minutes(session: dict) -> int:
+    """按每组的记录时间估算训练时长；时间戳不可靠（例如一次性补录）时按每组 2.5 分钟估算。"""
+    times = sorted(s["created_at"] for ex in session["exercises"] for s in ex["sets"])
+    if not times:
+        return 0
+    span = (datetime.fromisoformat(times[-1]) - datetime.fromisoformat(times[0])).total_seconds() / 60
+    return round(max(span + 3, len(times) * 2.5))
 
 
 def get_today_session() -> dict | None:
@@ -252,13 +284,17 @@ def delete_set(set_id: int) -> dict:
 def finish_session(session_id: int, notes: str | None = None) -> dict:
     get_session(session_id)
     with connect() as conn:
-        if notes is not None:
-            conn.execute(
-                "UPDATE session SET status = 'done', notes = ? WHERE id = ?", (notes, session_id)
-            )
-        else:
-            conn.execute("UPDATE session SET status = 'done' WHERE id = ?", (session_id,))
+        conn.execute(
+            "UPDATE session SET status = 'done', finished_at = datetime('now', 'localtime'), "
+            "notes = COALESCE(?, notes) WHERE id = ?",
+            (notes, session_id),
+        )
     return get_session(session_id)
+
+
+def set_session_calories(session_id: int, calories: float) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE session SET calories = ? WHERE id = ?", (round(calories), session_id))
 
 
 def delete_session(session_id: int) -> None:
@@ -272,6 +308,18 @@ def list_sessions(limit: int = 30) -> list[dict]:
         ids = [
             r["id"]
             for r in conn.execute("SELECT id FROM session ORDER BY date DESC, id DESC LIMIT ?", (limit,))
+        ]
+    return [get_session(i) for i in ids]
+
+
+def sessions_between(start: str, end: str) -> list[dict]:
+    with connect() as conn:
+        ids = [
+            r["id"]
+            for r in conn.execute(
+                "SELECT id FROM session WHERE date BETWEEN ? AND ? ORDER BY date DESC, id DESC",
+                (start, end),
+            )
         ]
     return [get_session(i) for i in ids]
 
@@ -298,6 +346,97 @@ def exercise_history(name: str, limit: int = 5) -> list[dict]:
                 }
             )
     return result
+
+
+# ---------- 力量数据 ----------
+
+def estimate_1rm(weight: float, reps: int) -> float:
+    """Epley 公式；次数太多时估算不准，不参与计算"""
+    if weight <= 0 or reps <= 0 or reps > 12:
+        return 0
+    return weight if reps == 1 else weight * (1 + reps / 30)
+
+
+def list_lifts() -> list[dict]:
+    """每个负重动作：训练记录里估算的最佳 1RM，和手动录入的 1RM 取较大者。"""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT e.name, s.date, l.weight, l.reps FROM set_log l "
+            "JOIN session_exercise e ON e.id = l.exercise_id JOIN session s ON s.id = e.session_id "
+            "WHERE l.weight > 0"
+        ).fetchall()
+        manual = {r["exercise"]: dict(r) for r in conn.execute("SELECT * FROM lift_record")}
+
+    lifts: dict[str, dict] = {}
+    for r in rows:
+        lift = lifts.setdefault(r["name"], {
+            "exercise": r["name"], "estimated_1rm": 0.0, "best_weight": 0.0, "best_reps": 0,
+            "best_date": None, "last_date": r["date"], "dates": set(),
+        })
+        lift["dates"].add(r["date"])
+        lift["last_date"] = max(lift["last_date"], r["date"])
+        e1rm = estimate_1rm(r["weight"], r["reps"])
+        if e1rm > lift["estimated_1rm"]:
+            lift.update(estimated_1rm=e1rm, best_weight=r["weight"], best_reps=r["reps"], best_date=r["date"])
+
+    for name, m in manual.items():
+        lifts.setdefault(name, {
+            "exercise": name, "estimated_1rm": 0.0, "best_weight": 0.0, "best_reps": 0,
+            "best_date": None, "last_date": None, "dates": set(),
+        })
+
+    result = []
+    for name, lift in lifts.items():
+        m = manual.get(name)
+        lift["manual_1rm"] = m["one_rm"] if m else None
+        lift["note"] = m["note"] if m else ""
+        lift["one_rm"] = round(max(lift["estimated_1rm"], lift["manual_1rm"] or 0), 1)
+        lift["estimated_1rm"] = round(lift["estimated_1rm"], 1)
+        lift["sessions"] = len(lift.pop("dates"))
+        if lift["one_rm"] > 0:
+            result.append(lift)
+    # 练得多、重量大的排前面
+    result.sort(key=lambda l: (-l["sessions"], -l["one_rm"]))
+    return result
+
+
+def set_lift(exercise: str, one_rm: float, note: str = "") -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO lift_record (exercise, one_rm, note) VALUES (?, ?, ?) "
+            "ON CONFLICT(exercise) DO UPDATE SET one_rm = excluded.one_rm, note = excluded.note, "
+            "updated_at = datetime('now', 'localtime')",
+            (exercise.strip(), one_rm, note or ""),
+        )
+
+
+def delete_lift(exercise: str) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM lift_record WHERE exercise = ?", (exercise,))
+
+
+# ---------- 删除数据 ----------
+
+RESET_SCOPES = {
+    "sessions": ["DELETE FROM session", "DELETE FROM chat_message WHERE thread LIKE 'session-%'"],
+    "meals": ["DELETE FROM meal_log"],
+    "chat": ["DELETE FROM chat_message"],
+    "plans": ["DELETE FROM program", "DELETE FROM diet_plan"],
+    "lifts": ["DELETE FROM lift_record"],
+    "profile": ["DELETE FROM profile", "DELETE FROM body_weight"],
+}
+
+
+def reset(scope: str) -> None:
+    if scope == "all":
+        statements = [sql for group in RESET_SCOPES.values() for sql in group]
+    elif scope in RESET_SCOPES:
+        statements = RESET_SCOPES[scope]
+    else:
+        raise ValueError(f"未知的删除范围 {scope}")
+    with connect() as conn:
+        for sql in statements:
+            conn.execute(sql)
 
 
 # ---------- 饮食 ----------
