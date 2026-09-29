@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand">#FFFFB59F</color>
-    <color name="on_brand">#FF5E1600</color>
-    <color name="brand_container">#FF822800</color>
-    <color name="on_brand_container">#FFFFDBD0</color>
-    <color name="accent">#FF86D6BF</color>
-    <color name="accent_container">#FF5C3F36</color>
-    <color name="on_accent_container">#FFFFDBD0</color>
+    <color name="bg">#FF131312</color>
+    <color name="card">#FF1D1C1B</color>
+    <color name="fill">#FF2A2927</color>
+    <color name="ink">#FFF1EFEA</color>
+    <color name="ink2">#FFA6A197</color>
+    <color name="ink3">#FF6E6A63</color>
+    <color name="line">#FF2E2D2A</color>
+    <color name="accent">#FFE97C57</color>
+    <color name="accent_soft">#FF3A241C</color>
+    <color name="carbs">#FFE0B25A</color>
+    <color name="fat">#FF8FB293</color>
+    <color name="on_ink">#FF131312</color>
+    <color name="on_ink2">#FF6E6A63</color>
 </resources>

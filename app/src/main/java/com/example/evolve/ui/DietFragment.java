@@ -1,13 +1,20 @@
 package com.example.evolve.ui;
 
+import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Toast;
 
+import androidx.annotation.ColorRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
@@ -17,10 +24,11 @@ import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
-import com.example.evolve.databinding.DialogAddMealBinding;
 import com.example.evolve.databinding.FragmentDietBinding;
-import com.google.android.material.chip.Chip;
+import com.example.evolve.databinding.ItemPlanMealBinding;
+import com.example.evolve.databinding.ViewMacroBinding;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.divider.MaterialDividerItemDecoration;
 
 import java.util.Calendar;
 
@@ -40,10 +48,19 @@ public class DietFragment extends Fragment {
         adapter = new MealAdapter(this::confirmDelete);
         b.mealList.setLayoutManager(new LinearLayoutManager(requireContext()));
         b.mealList.setAdapter(adapter);
+        b.mealList.addItemDecoration(divider());
+
+        b.protein.name.setText("蛋白质");
+        b.carbs.name.setText("碳水");
+        b.fat.name.setText("脂肪");
+        tint(b.protein, R.color.accent);
+        tint(b.carbs, R.color.carbs);
+        tint(b.fat, R.color.fat);
+
         b.swipe.setOnRefreshListener(this::refresh);
         b.prevDay.setOnClickListener(v -> shiftDay(-1));
         b.nextDay.setOnClickListener(v -> shiftDay(1));
-        b.addMealButton.setOnClickListener(v -> showAddMealDialog());
+        b.addMealButton.setOnClickListener(v -> AddMealSheet.show(requireContext(), Format.isoDate(day), this::addMeal));
     }
 
     @Override
@@ -67,6 +84,19 @@ public class DietFragment extends Fragment {
         return ApiClient.get(requireContext());
     }
 
+    private MaterialDividerItemDecoration divider() {
+        MaterialDividerItemDecoration d = new MaterialDividerItemDecoration(requireContext(), LinearLayoutManager.VERTICAL);
+        d.setDividerColor(ContextCompat.getColor(requireContext(), R.color.line));
+        d.setDividerInsetStart((int) (18 * getResources().getDisplayMetrics().density));
+        d.setDividerInsetEnd((int) (18 * getResources().getDisplayMetrics().density));
+        d.setLastItemDecorated(false);
+        return d;
+    }
+
+    private void tint(ViewMacroBinding macro, @ColorRes int color) {
+        macro.bar.setIndicatorColor(ContextCompat.getColor(requireContext(), color));
+    }
+
     private boolean isToday() {
         return Format.isoDate(day).equals(Format.isoDate(Calendar.getInstance()));
     }
@@ -77,11 +107,13 @@ public class DietFragment extends Fragment {
     }
 
     private void refresh() {
-        String date = Format.isoDate(day);
-        b.dateText.setText((isToday() ? "今天 · " : "") + Format.friendlyDate(date));
+        if (!ApiClient.isConfigured(requireContext())) return;
+        b.dateCaption.setText(isToday() ? "饮食 · " + Format.monthDay(day) : "饮食 · " + Format.weekday(day));
+        b.dateTitle.setText(isToday() ? "今天" : Format.monthDay(day));
         b.nextDay.setEnabled(!isToday());
+        b.nextDay.setAlpha(isToday() ? 0.3f : 1f);
         b.swipe.setRefreshing(true);
-        api().diet(date).enqueue(new ApiCallback<Models.Diet>(this) {
+        api().diet(Format.isoDate(day)).enqueue(new ApiCallback<Models.Diet>(this) {
             @Override
             public void onFinally() {
                 b.swipe.setRefreshing(false);
@@ -97,78 +129,93 @@ public class DietFragment extends Fragment {
     private void render(Models.Diet diet) {
         Models.Totals t = diet.totals;
         Models.DietPlan plan = diet.plan;
-        if (plan != null && plan.calories > 0) {
-            b.caloriesText.setText(Format.num(t.calories) + " / " + Format.num(plan.calories) + " kcal");
-            b.caloriesProgress.setProgress((int) Math.min(100, t.calories * 100 / plan.calories));
-            b.macrosText.setText("蛋白质 " + Format.num(t.proteinG) + " / " + Format.num(plan.proteinG) + "g\n"
-                    + "碳水 " + Format.num(t.carbsG) + " / " + Format.num(plan.carbsG) + "g\n"
-                    + "脂肪 " + Format.num(t.fatG) + " / " + Format.num(plan.fatG) + "g");
-        } else {
-            b.caloriesText.setText(Format.num(t.calories) + " kcal");
-            b.caloriesProgress.setProgress(0);
-            b.macrosText.setText("蛋白质 " + Format.num(t.proteinG) + "g · 碳水 " + Format.num(t.carbsG)
-                    + "g · 脂肪 " + Format.num(t.fatG) + "g");
-        }
 
-        if (plan == null) {
-            b.planText.setText("还没有饮食计划。去「教练」页让 AI 根据你的目标制定。");
-        } else {
-            StringBuilder sb = new StringBuilder();
-            sb.append("每日 ").append(Format.num(plan.calories)).append(" kcal · 蛋白质 ")
-                    .append(Format.num(plan.proteinG)).append("g · 碳水 ").append(Format.num(plan.carbsG))
-                    .append("g · 脂肪 ").append(Format.num(plan.fatG)).append("g\n");
-            for (Models.PlannedMeal m : plan.meals) {
-                sb.append("\n").append(m.name);
-                if (!Format.isBlank(m.time)) sb.append("（").append(m.time).append("）");
-                if (m.calories != null) sb.append(" · ").append(Format.num(m.calories)).append(" kcal");
-                sb.append("\n").append(m.foods).append("\n");
-            }
-            if (!Format.isBlank(plan.notes)) sb.append("\n").append(plan.notes);
-            b.planText.setText(sb.toString().trim());
-        }
+        b.caloriesValue.setText(Format.num(Math.round(t.calories)));
+        boolean hasGoal = plan != null && plan.calories > 0;
+        b.caloriesGoal.setText(hasGoal ? "/ " + Format.num(plan.calories) + " kcal" : "kcal");
+        b.caloriesRing.setProgressCompat(hasGoal ? percent(t.calories, plan.calories) : 0, true);
+        macro(b.protein, t.proteinG, plan == null ? 0 : plan.proteinG);
+        macro(b.carbs, t.carbsG, plan == null ? 0 : plan.carbsG);
+        macro(b.fat, t.fatG, plan == null ? 0 : plan.fatG);
+
+        renderPlan(plan);
         adapter.submit(diet.meals);
+        b.mealsEmpty.setVisibility(diet.meals.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
-    private void showAddMealDialog() {
-        DialogAddMealBinding d = DialogAddMealBinding.inflate(getLayoutInflater());
-        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        d.mealTypeGroup.check(hour < 10 ? R.id.chip_breakfast
-                : hour < 15 ? R.id.chip_lunch
-                : hour < 21 ? R.id.chip_dinner
-                : R.id.chip_snack);
+    private void macro(ViewMacroBinding m, double value, double goal) {
+        m.value.setText(goal > 0 ? Format.num(Math.round(value)) + " / " + Format.num(goal) + " g"
+                : Format.num(Math.round(value)) + " g");
+        m.bar.setProgressCompat(goal > 0 ? percent(value, goal) : 0, true);
+    }
 
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("记录一餐")
-                .setView(d.getRoot())
-                .setNegativeButton("取消", null)
-                .setPositiveButton("保存", (dialog, which) -> {
-                    String desc = d.descriptionInput.getText() == null ? "" : d.descriptionInput.getText().toString().trim();
-                    if (desc.isEmpty()) {
-                        Toast.makeText(requireContext(), "请填写吃了什么", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    Chip chip = d.getRoot().findViewById(d.mealTypeGroup.getCheckedChipId());
-                    Models.MealRequest req = new Models.MealRequest();
-                    req.date = Format.isoDate(day);
-                    req.meal = chip != null ? chip.getText().toString() : "加餐";
-                    req.description = desc;
-                    req.calories = num(d.caloriesInput.getText());
-                    req.proteinG = num(d.proteinInput.getText());
-                    req.carbsG = num(d.carbsInput.getText());
-                    req.fatG = num(d.fatInput.getText());
-                    api().addMeal(req).enqueue(new ApiCallback<Models.Meal>(this) {
-                        @Override
-                        public void onSuccess(Models.Meal body) {
-                            refresh();
-                        }
-                    });
-                })
-                .show();
+    private static int percent(double value, double goal) {
+        return (int) Math.min(100, Math.round(value * 100 / goal));
+    }
+
+    private void renderPlan(@Nullable Models.DietPlan plan) {
+        b.planContainer.removeAllViews();
+        LayoutInflater inflater = getLayoutInflater();
+        if (plan == null) {
+            ItemPlanMealBinding row = ItemPlanMealBinding.inflate(inflater, b.planContainer, true);
+            row.name.setVisibility(View.GONE);
+            row.foods.setText("还没有饮食计划。去「教练」让 AI 根据你的目标制定。");
+            return;
+        }
+        for (int i = 0; i < plan.meals.size(); i++) {
+            Models.PlannedMeal m = plan.meals.get(i);
+            if (i > 0) addDivider();
+            ItemPlanMealBinding row = ItemPlanMealBinding.inflate(inflater, b.planContainer, true);
+            row.name.setText(nameWithTime(m.name, m.time));
+            row.foods.setText(m.foods);
+            row.calories.setText(m.calories == null ? "" : Format.num(m.calories) + " kcal");
+        }
+        if (!Format.isBlank(plan.notes)) {
+            addDivider();
+            ItemPlanMealBinding row = ItemPlanMealBinding.inflate(inflater, b.planContainer, true);
+            row.name.setText(nameWithTime("提示", null));
+            row.foods.setText(plan.notes);
+        }
+    }
+
+    /** 餐名加粗，时间用浅色小字跟在后面 */
+    private CharSequence nameWithTime(String name, @Nullable String time) {
+        SpannableStringBuilder sb = new SpannableStringBuilder(name);
+        sb.setSpan(new StyleSpan(Typeface.BOLD), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (!Format.isBlank(time)) {
+            int start = sb.length();
+            sb.append("   ").append(time);
+            sb.setSpan(new ForegroundColorSpan(ContextCompat.getColor(requireContext(), R.color.ink3)),
+                    start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new RelativeSizeSpan(0.85f), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return sb;
+    }
+
+    private void addDivider() {
+        View line = new View(requireContext());
+        int inset = (int) (18 * getResources().getDisplayMetrics().density);
+        ViewGroup.MarginLayoutParams lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        lp.setMarginStart(inset);
+        lp.setMarginEnd(inset);
+        line.setLayoutParams(lp);
+        line.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.line));
+        b.planContainer.addView(line);
+    }
+
+    private void addMeal(Models.MealRequest req) {
+        api().addMeal(req).enqueue(new ApiCallback<Models.Meal>(this) {
+            @Override
+            public void onSuccess(Models.Meal body) {
+                refresh();
+            }
+        });
     }
 
     private void confirmDelete(Models.Meal meal) {
         new MaterialAlertDialogBuilder(requireContext())
-                .setMessage("删除这条记录？\n" + meal.meal + "：" + meal.description)
+                .setTitle("删除这条记录？")
+                .setMessage(meal.meal + "：" + meal.description)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("删除", (dialog, which) ->
                         api().deleteMeal(meal.id).enqueue(new ApiCallback<Models.Ok>(this) {
@@ -178,13 +225,5 @@ public class DietFragment extends Fragment {
                             }
                         }))
                 .show();
-    }
-
-    private static double num(CharSequence text) {
-        try {
-            return Double.parseDouble(text.toString().trim());
-        } catch (Exception e) {
-            return 0;
-        }
     }
 }

@@ -1,10 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand">#FFE4572E</color>
-    <color name="on_brand">#FFFFFFFF</color>
-    <color name="brand_container">#FFFFDBD0</color>
-    <color name="on_brand_container">#FF3A0B00</color>
-    <color name="accent">#FF2E7D6B</color>
-    <color name="accent_container">#FFFFE3D9</color>
-    <color name="on_accent_container">#FF3A0B00</color>
+    <!-- 背景 / 卡片 / 浅色填充 -->
+    <color name="bg">#FFF6F5F2</color>
+    <color name="card">#FFFFFFFF</color>
+    <color name="fill">#FFEEECE7</color>
+    <!-- 文字：主要 / 次要 / 辅助 -->
+    <color name="ink">#FF1A1917</color>
+    <color name="ink2">#FF6B675F</color>
+    <color name="ink3">#FFA39E95</color>
+    <color name="line">#FFE5E2DC</color>
+    <!-- 唯一的强调色，只用在进度和提示上 -->
+    <color name="accent">#FFCF5F3A</color>
+    <color name="accent_soft">#FFFBE9E2</color>
+    <color name="carbs">#FFD49A34</color>
+    <color name="fat">#FF78987C</color>
+    <!-- 深色块（主按钮、休息计时）上的文字 -->
+    <color name="on_ink">#FFFFFFFF</color>
+    <color name="on_ink2">#FFB5B0A7</color>
 </resources>

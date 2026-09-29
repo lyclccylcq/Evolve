@@ -27,6 +27,11 @@ public final class ApiClient {
 
     private ApiClient() {}
 
+    /** 还没在设置里填服务器地址时，页面不发请求，避免首次打开就弹连接失败 */
+    public static boolean isConfigured(Context context) {
+        return !Prefs.serverUrl(context).trim().isEmpty();
+    }
+
     public static synchronized Api get(Context context) {
         String baseUrl = baseUrl(Prefs.serverUrl(context));
         if (baseUrl == null) baseUrl = baseUrl(DEFAULT_URL);

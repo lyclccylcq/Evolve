@@ -1,6 +1,8 @@
 package com.example.evolve.ui;
 
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -8,6 +10,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.widget.PopupMenu;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
@@ -25,6 +28,7 @@ import java.util.List;
 public class ChatFragment extends Fragment {
     static final String THREAD_COACH = "coach";
     private static final String ARG_THREAD = "thread";
+    private static final String ARG_TITLE = "title";
 
     private static final String[] COACH_SUGGESTIONS = {
             "帮我制定训练规划", "帮我制定饮食计划", "我今天吃了", "最近进步怎么样？", "调整一下训练规划",
@@ -37,11 +41,13 @@ public class ChatFragment extends Fragment {
     private ChatAdapter adapter;
     private String thread;
     private boolean sending;
+    private boolean loaded;
 
-    static ChatFragment newInstance(String thread) {
+    static ChatFragment newInstance(String thread, @Nullable String title) {
         ChatFragment f = new ChatFragment();
         Bundle args = new Bundle();
         args.putString(ARG_THREAD, thread);
+        args.putString(ARG_TITLE, title);
         f.setArguments(args);
         return f;
     }
@@ -61,15 +67,25 @@ public class ChatFragment extends Fragment {
         thread = requireArguments().getString(ARG_THREAD, THREAD_COACH);
         boolean isCoach = THREAD_COACH.equals(thread);
 
+        if (isCoach) {
+            b.headerCaption.setText("AI 教练");
+            b.headerTitle.setText("教练");
+            b.emptyTitle.setText("你的训练和饮食，交给我安排");
+            b.emptyText.setText("先告诉我你的目标（增肌 / 减脂 / 力量）、训练经验、身高体重、每周能练几天、有什么器械、有没有伤病。");
+        } else {
+            b.backButton.setVisibility(View.VISIBLE);
+            b.backButton.setOnClickListener(v -> requireActivity().finish());
+            b.headerCaption.setText("训练对话");
+            b.headerTitle.setText(requireArguments().getString(ARG_TITLE, "训练"));
+            b.emptyTitle.setText("训练中有情况，随时告诉我");
+            b.emptyText.setText("累了、疼了、器械被占、时间不够，我会直接调整今天的训练。\n也可以说「卧推 80kg 做了 8 个」，我帮你记录。");
+        }
+
         adapter = new ChatAdapter();
         LinearLayoutManager lm = new LinearLayoutManager(requireContext());
         lm.setStackFromEnd(true);
         b.messageList.setLayoutManager(lm);
         b.messageList.setAdapter(adapter);
-
-        b.emptyHint.setText(isCoach
-                ? "我是你的 AI 教练，你的训练和饮食都由我来安排。\n\n先告诉我：目标（增肌 / 减脂 / 力量）、训练经验、身高体重、每周能练几天、每次多长时间、有什么器械、有没有伤病。我会给你制定一个循环训练规划。"
-                : "训练中有任何情况都可以跟我说：累了、疼了、器械被占、时间不够……我会直接调整今天的训练。\n\n也可以直接说“卧推 80kg 做了 8 个”，我帮你记录。");
 
         for (String s : isCoach ? COACH_SUGGESTIONS : SESSION_SUGGESTIONS) {
             Chip chip = new Chip(requireContext());
@@ -82,8 +98,28 @@ public class ChatFragment extends Fragment {
             b.suggestions.addView(chip);
         }
 
+        b.input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                updateSendButton();
+            }
+        });
+        updateSendButton();
         b.sendButton.setOnClickListener(v -> send());
-        load();
+        b.moreButton.setOnClickListener(this::showMenu);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // 首次配置完服务器回到这里时再加载
+        if (!loaded) load();
     }
 
     @Override
@@ -96,10 +132,20 @@ public class ChatFragment extends Fragment {
         return ApiClient.get(requireContext());
     }
 
+    private String inputText() {
+        return b.input.getText() == null ? "" : b.input.getText().toString().trim();
+    }
+
+    private void updateSendButton() {
+        b.sendButton.setEnabled(!sending && !inputText().isEmpty());
+    }
+
     private void load() {
+        if (!ApiClient.isConfigured(requireContext())) return;
         api().chatHistory(thread).enqueue(new ApiCallback<List<Models.ChatMessage>>(this) {
             @Override
             public void onSuccess(List<Models.ChatMessage> messages) {
+                loaded = true;
                 adapter.setMessages(messages);
                 updateEmpty();
                 scrollToBottom();
@@ -108,10 +154,11 @@ public class ChatFragment extends Fragment {
     }
 
     private void send() {
-        String text = b.input.getText() == null ? "" : b.input.getText().toString().trim();
+        String text = inputText();
         if (text.isEmpty() || sending) return;
         setSending(true);
         adapter.add(new Models.ChatMessage("user", text));
+        adapter.setTyping(true);
         b.input.setText("");
         updateEmpty();
         scrollToBottom();
@@ -119,6 +166,7 @@ public class ChatFragment extends Fragment {
         api().chat(thread, new Models.ChatRequest(text)).enqueue(new ApiCallback<Models.ChatReply>(this) {
             @Override
             public void onFinally() {
+                adapter.setTyping(false);
                 setSending(false);
             }
 
@@ -137,14 +185,25 @@ public class ChatFragment extends Fragment {
                 // 发送失败：撤回刚显示的消息，把文字放回输入框方便重发
                 adapter.removeLast();
                 updateEmpty();
-                if (b.input.getText() == null || b.input.getText().length() == 0) b.input.setText(text);
+                if (inputText().isEmpty()) b.input.setText(text);
             }
         });
     }
 
-    void confirmClear() {
+    private void showMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        menu.getMenu().add("清空对话记录");
+        menu.setOnMenuItemClickListener(item -> {
+            confirmClear();
+            return true;
+        });
+        menu.show();
+    }
+
+    private void confirmClear() {
         new MaterialAlertDialogBuilder(requireContext())
-                .setMessage("清空这段对话记录？训练和饮食数据不受影响。")
+                .setTitle("清空对话记录？")
+                .setMessage("训练和饮食数据不受影响。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("清空", (dialog, which) ->
                         api().clearChat(thread).enqueue(new ApiCallback<Models.Ok>(this) {
@@ -159,12 +218,11 @@ public class ChatFragment extends Fragment {
 
     private void setSending(boolean value) {
         sending = value;
-        b.sendButton.setEnabled(!value);
-        b.thinking.setVisibility(value ? View.VISIBLE : View.INVISIBLE);
+        updateSendButton();
     }
 
     private void updateEmpty() {
-        b.emptyHint.setVisibility(adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
+        b.emptyView.setVisibility(adapter.messageCount() == 0 ? View.VISIBLE : View.GONE);
     }
 
     private void scrollToBottom() {

@@ -4,13 +4,40 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/bg"
     android:orientation="vertical">
 
-    <com.google.android.material.appbar.MaterialToolbar
-        android:id="@+id/toolbar"
-        android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        app:title="服务器设置" />
+    <LinearLayout style="@style/Evolve.Header">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/back_button"
+            style="@style/Widget.Evolve.IconButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-12dp"
+            android:contentDescription="返回"
+            app:icon="@drawable/ic_arrow_back" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="设置"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="服务器"
+                android:textAppearance="@style/TextAppearance.Evolve.Display" />
+        </LinearLayout>
+    </LinearLayout>
 
     <ScrollView
         android:layout_width="match_parent"
@@ -20,14 +47,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:paddingHorizontal="20dp"
+            android:paddingTop="20dp">
 
             <com.google.android.material.textfield.TextInputLayout
-                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="服务器地址"
-                app:placeholderText="http://192.168.1.5:8000">
+                app:placeholderText="https://你的服务器地址">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/url_input"
@@ -37,12 +64,12 @@
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
-                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:hint="访问口令 (EVOLVE_TOKEN)"
-                app:endIconMode="password_toggle">
+                android:hint="访问口令"
+                app:endIconMode="password_toggle"
+                app:endIconTint="@color/ink3">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/token_input"
@@ -54,24 +81,26 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="模拟器访问电脑上的后端用 http://10.0.2.2:8000；真机用电脑的局域网 IP，或者部署到云服务器的地址。"
-                android:textAppearance="?attr/textAppearanceBodySmall"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/test_button"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
-                android:text="测试连接" />
+                android:layout_marginTop="14dp"
+                android:lineSpacingExtra="4dp"
+                android:text="服务器地址和口令在部署完成时会显示出来。本地调试时，模拟器访问电脑上的后端用 http://10.0.2.2:8000。"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/save_button"
+                style="@style/Widget.Evolve.Button"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
                 android:text="保存" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/test_button"
+                style="@style/Widget.Evolve.Button.Soft"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="测试连接" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

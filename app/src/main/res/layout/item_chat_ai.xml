@@ -1,22 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingVertical="4dp">
+    android:orientation="horizontal"
+    android:paddingVertical="10dp">
+
+    <ImageView
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:layout_marginTop="1dp"
+        android:background="@drawable/bg_circle"
+        android:contentDescription="@null"
+        android:padding="6dp"
+        android:src="@drawable/ic_sparkle"
+        app:tint="@color/ink" />
 
     <TextView
         android:id="@+id/message_text"
-        android:layout_width="wrap_content"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_gravity="start"
-        android:layout_marginStart="0dp"
-        android:layout_marginEnd="48dp"
-        android:background="@drawable/bg_bubble"
-        android:backgroundTint="?attr/colorSurfaceContainerHigh"
-        android:lineSpacingExtra="3dp"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp"
-        android:textAppearance="?attr/textAppearanceBodyLarge"
-        android:textColor="?attr/colorOnSurface"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:lineSpacingExtra="6dp"
+        android:textAppearance="@style/TextAppearance.Evolve.Body"
         android:textIsSelectable="true" />
-</FrameLayout>
+</LinearLayout>

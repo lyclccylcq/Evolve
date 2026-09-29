@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="24dp"
+    android:paddingTop="0dp"
+    android:paddingBottom="20dp">
+
+    <com.google.android.material.bottomsheet.BottomSheetDragHandleView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+
+    <TextView
+        android:id="@+id/title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textAppearance="@style/TextAppearance.Evolve.Title"
+        android:textSize="20sp" />
+
+    <TextView
+        android:id="@+id/subtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+
+    <!-- 重量 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="重量"
+                android:textAppearance="@style/TextAppearance.Evolve.Body" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="公斤"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/weight_minus"
+            style="@style/Widget.Evolve.RoundButton"
+            android:contentDescription="减重量"
+            app:icon="@drawable/ic_remove" />
+
+        <EditText
+            android:id="@+id/weight_input"
+            android:layout_width="96dp"
+            android:layout_height="wrap_content"
+            android:background="@null"
+            android:gravity="center"
+            android:importantForAutofill="no"
+            android:inputType="numberDecimal"
+            android:selectAllOnFocus="true"
+            android:textAppearance="@style/TextAppearance.Evolve.Number" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/weight_plus"
+            style="@style/Widget.Evolve.RoundButton"
+            android:contentDescription="加重量"
+            app:icon="@drawable/ic_add" />
+    </LinearLayout>
+
+    <!-- 次数 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="次数"
+                android:textAppearance="@style/TextAppearance.Evolve.Body" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="次"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/reps_minus"
+            style="@style/Widget.Evolve.RoundButton"
+            android:contentDescription="减次数"
+            app:icon="@drawable/ic_remove" />
+
+        <EditText
+            android:id="@+id/reps_input"
+            android:layout_width="96dp"
+            android:layout_height="wrap_content"
+            android:background="@null"
+            android:gravity="center"
+            android:importantForAutofill="no"
+            android:inputType="number"
+            android:selectAllOnFocus="true"
+            android:textAppearance="@style/TextAppearance.Evolve.Number" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/reps_plus"
+            style="@style/Widget.Evolve.RoundButton"
+            android:contentDescription="加次数"
+            app:icon="@drawable/ic_add" />
+    </LinearLayout>
+
+    <View
+        style="@style/Evolve.Divider"
+        android:layout_marginTop="24dp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:text="这组感觉如何（可选）"
+        android:textAppearance="@style/TextAppearance.Evolve.Label" />
+
+    <com.google.android.material.chip.ChipGroup
+        android:id="@+id/rpe_group"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        app:chipSpacingHorizontal="8dp"
+        app:singleSelection="true" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="RPE：6 很轻松 · 8 还能再做 2 次 · 10 力竭"
+        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/save_button"
+        style="@style/Widget.Evolve.Button"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:text="记录这一组" />
+</LinearLayout>

@@ -1,12 +1,15 @@
 package com.example.evolve.ui;
 
+import android.content.Intent;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.CountDownTimer;
-import android.text.InputType;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
@@ -19,19 +22,19 @@ import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
-import com.example.evolve.databinding.DialogLogSetBinding;
+import com.example.evolve.data.Stats;
 import com.example.evolve.databinding.FragmentTodayBinding;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.Calendar;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public class TodayFragment extends Fragment {
     private FragmentTodayBinding b;
     private ExerciseAdapter adapter;
-    private Models.Session session;
+    private Models.Today today;
     private CountDownTimer restTimer;
 
     @Override
@@ -45,7 +48,7 @@ public class TodayFragment extends Fragment {
         adapter = new ExerciseAdapter(new ExerciseAdapter.Listener() {
             @Override
             public void onLogSet(Models.SessionExercise exercise) {
-                showLogSetDialog(exercise);
+                LogSetSheet.show(requireContext(), exercise, (weight, reps, rpe) -> logSet(exercise, weight, reps, rpe));
             }
 
             @Override
@@ -57,16 +60,23 @@ public class TodayFragment extends Fragment {
         b.exerciseList.setAdapter(adapter);
 
         b.swipe.setOnRefreshListener(this::refresh);
-        b.startButton.setOnClickListener(v -> start());
+        b.settingsButton.setOnClickListener(v -> startActivity(new Intent(requireContext(), SettingsActivity.class)));
+        b.startButton.setOnClickListener(v -> {
+            if (today != null && !today.hasProgram) {
+                ((MainActivity) requireActivity()).selectTab(MainActivity.TAB_COACH);
+            } else {
+                start();
+            }
+        });
         b.chatButton.setOnClickListener(v -> {
-            if (session != null) {
-                startActivity(ChatActivity.intent(requireContext(), ChatFragment.sessionThread(session.id),
-                        "训练中 · " + session.title));
+            Models.Session s = session();
+            if (s != null) {
+                startActivity(ChatActivity.intent(requireContext(), ChatFragment.sessionThread(s.id), s.title));
             }
         });
         b.finishButton.setOnClickListener(v -> confirmFinish());
         b.programButton.setOnClickListener(v -> showProgram());
-        b.restTimer.setOnClickListener(v -> stopRestTimer());
+        b.restSkip.setOnClickListener(v -> stopRestTimer());
     }
 
     @Override
@@ -91,7 +101,13 @@ public class TodayFragment extends Fragment {
         return ApiClient.get(requireContext());
     }
 
+    @Nullable
+    private Models.Session session() {
+        return today == null ? null : today.session;
+    }
+
     private void refresh() {
+        if (!ApiClient.isConfigured(requireContext())) return;
         b.swipe.setRefreshing(true);
         api().today().enqueue(new ApiCallback<Models.Today>(this) {
             @Override
@@ -100,43 +116,75 @@ public class TodayFragment extends Fragment {
             }
 
             @Override
-            public void onSuccess(Models.Today today) {
-                render(today);
+            public void onSuccess(Models.Today body) {
+                today = body;
+                render();
             }
         });
     }
 
-    private void render(Models.Today today) {
-        session = today.session;
-        b.dateText.setText("今天 · " + Format.friendlyDate(Format.isoDate(Calendar.getInstance())));
-        if (session == null) {
+    private void render() {
+        Models.Session s = session();
+        String date = Format.friendlyDate(Format.isoDate(Calendar.getInstance()));
+
+        if (s == null) {
+            b.progressBlock.setVisibility(View.GONE);
             b.activeActions.setVisibility(View.GONE);
+            b.sectionLabel.setVisibility(View.GONE);
+            b.startButton.setVisibility(View.VISIBLE);
             b.notesText.setVisibility(View.VISIBLE);
-            adapter.submit(null);
+            adapter.submit(null, false);
             if (!today.hasProgram) {
-                b.titleText.setText("还没有训练规划");
-                b.notesText.setText("去「教练」页告诉 AI 你的目标、训练经验、身高体重、每周能练几天和器械条件，它会为你制定一个循环训练规划。");
-                b.startButton.setVisibility(View.GONE);
+                b.dateText.setText(date);
+                b.titleText.setText("开始之前");
+                b.notesText.setText("还没有训练规划。去「教练」告诉 AI 你的目标、训练经验、身高体重、每周能练几天和器械条件，它会为你制定一个循环训练规划。");
+                b.startButton.setText("去和教练聊聊");
+                b.programButton.setVisibility(View.GONE);
             } else {
-                b.titleText.setText("下一个训练日：" + today.nextDay.name);
-                b.notesText.setText("点下面的按钮，AI 会参考你之前的表现，安排今天每个动作的具体重量。");
-                b.startButton.setVisibility(View.VISIBLE);
+                b.dateText.setText("今天 · " + date + " · 下一次训练");
+                b.titleText.setText(today.nextDay.name);
+                b.notesText.setText("AI 会参考你之前的表现，安排今天每个动作的具体重量。");
+                b.startButton.setText("开始今天的训练");
+                b.programButton.setVisibility(View.VISIBLE);
             }
             return;
         }
+
+        boolean active = s.isActive();
+        b.dateText.setText("今天 · " + date + (active ? "" : " · 已完成"));
+        b.titleText.setText(s.title);
+        b.notesText.setText(s.notes);
+        b.notesText.setVisibility(Format.isBlank(s.notes) ? View.GONE : View.VISIBLE);
         b.startButton.setVisibility(View.GONE);
+        b.programButton.setVisibility(View.VISIBLE);
+
         b.activeActions.setVisibility(View.VISIBLE);
-        b.finishButton.setVisibility(session.isActive() ? View.VISIBLE : View.GONE);
-        b.titleText.setText(session.isActive() ? session.title : session.title + " · 已完成 ✓");
-        b.notesText.setText(session.notes);
-        b.notesText.setVisibility(Format.isBlank(session.notes) ? View.GONE : View.VISIBLE);
-        adapter.submit(session.exercises);
+        b.finishButton.setVisibility(active ? View.VISIBLE : View.GONE);
+        b.chatButton.setText(active ? "问教练" : "和教练回顾");
+        b.sectionLabel.setVisibility(View.VISIBLE);
+        renderProgress(s);
+        adapter.submit(s.exercises, active);
+    }
+
+    private void renderProgress(Models.Session s) {
+        int done = Stats.doneSets(s);
+        int target = Stats.targetSets(s);
+        b.progressBlock.setVisibility(View.VISIBLE);
+        b.progressText.setText("已完成 " + done + " / " + target + " 组");
+        b.volumeText.setText("容量 " + Format.volume(Stats.volume(s)));
+        b.progressBar.setProgressCompat(target == 0 ? 0 : done * 100 / target, true);
+    }
+
+    private void showSession(Models.Session updated) {
+        today.session = updated;
+        renderProgress(updated);
+        adapter.submit(updated.exercises, updated.isActive());
     }
 
     private void start() {
         b.startButton.setEnabled(false);
+        b.startButton.setText("AI 正在安排…");
         b.loading.setVisibility(View.VISIBLE);
-        b.notesText.setText("AI 教练正在根据你的历史安排今天的训练…");
         api().startToday().enqueue(new ApiCallback<Models.Session>(this) {
             @Override
             public void onFinally() {
@@ -148,49 +196,29 @@ public class TodayFragment extends Fragment {
             public void onSuccess(Models.Session body) {
                 refresh();
             }
+
+            @Override
+            public void onError(String message) {
+                super.onError(message);
+                b.startButton.setText("开始今天的训练");
+            }
         });
     }
 
-    private void showSession(Models.Session updated) {
-        session = updated;
-        adapter.submit(updated.exercises);
-    }
-
-    private void showLogSetDialog(Models.SessionExercise ex) {
-        DialogLogSetBinding d = DialogLogSetBinding.inflate(getLayoutInflater());
-        // 默认填上一组的数据，没有就用目标值
-        if (!ex.sets.isEmpty()) {
-            Models.SetLog last = ex.sets.get(ex.sets.size() - 1);
-            d.weightInput.setText(Format.num(last.weight));
-            d.repsInput.setText(String.valueOf(last.reps));
-        } else {
-            d.weightInput.setText(Format.num(ex.targetWeight));
-            Matcher m = Pattern.compile("\\d+").matcher(ex.targetReps == null ? "" : ex.targetReps);
-            if (m.find()) d.repsInput.setText(m.group());
-        }
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(ex.name + " · 第 " + (ex.sets.size() + 1) + " 组")
-                .setView(d.getRoot())
-                .setNegativeButton("取消", null)
-                .setPositiveButton("记录", (dialog, which) -> {
-                    Double weight = parse(d.weightInput.getText());
-                    Double reps = parse(d.repsInput.getText());
-                    if (weight == null || reps == null) return;
-                    Models.SetRequest req = new Models.SetRequest(weight, reps.intValue(), parse(d.rpeInput.getText()));
-                    api().logSet(ex.id, req).enqueue(new ApiCallback<Models.Session>(this) {
-                        @Override
-                        public void onSuccess(Models.Session updated) {
-                            showSession(updated);
-                            startRestTimer(ex.restSec);
-                        }
-                    });
-                })
-                .show();
+    private void logSet(Models.SessionExercise ex, double weight, int reps, @Nullable Double rpe) {
+        api().logSet(ex.id, new Models.SetRequest(weight, reps, rpe)).enqueue(new ApiCallback<Models.Session>(this) {
+            @Override
+            public void onSuccess(Models.Session updated) {
+                showSession(updated);
+                startRestTimer(ex.restSec);
+            }
+        });
     }
 
     private void confirmDeleteSet(Models.SessionExercise ex, Models.SetLog set) {
         new MaterialAlertDialogBuilder(requireContext())
-                .setMessage("删除 " + ex.name + " 的这一组（" + Format.num(set.weight) + "kg × " + set.reps + "）？")
+                .setTitle("删除这一组？")
+                .setMessage(ex.name + "：" + Format.num(set.weight) + " kg × " + set.reps + " 次")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("删除", (dialog, which) ->
                         api().deleteSet(set.id).enqueue(new ApiCallback<Models.Session>(this) {
@@ -203,23 +231,30 @@ public class TodayFragment extends Fragment {
     }
 
     private void confirmFinish() {
-        if (session == null) return;
-        EditText notes = new EditText(requireContext());
-        notes.setHint("今天感觉如何？（可选，AI 下次会参考）");
-        notes.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        Models.Session s = session();
+        if (s == null) return;
+        TextInputLayout layout = new TextInputLayout(requireContext());
+        layout.setHint("今天感觉如何？（可选）");
+        TextInputEditText notes = new TextInputEditText(layout.getContext());
+        layout.addView(notes);
         int pad = (int) (24 * getResources().getDisplayMetrics().density);
         FrameLayout wrap = new FrameLayout(requireContext());
         wrap.setPadding(pad, pad / 3, pad, 0);
-        wrap.addView(notes);
-        if (!Format.isBlank(session.notes)) notes.setText(session.notes);
+        wrap.addView(layout);
 
+        int done = Stats.doneSets(s);
+        int target = Stats.targetSets(s);
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle("完成今天的训练？")
+                .setMessage(done < target
+                        ? "还有 " + (target - done) + " 组没做。写几句感受，AI 下次安排时会参考。"
+                        : "写几句感受，AI 下次安排时会参考。")
                 .setView(wrap)
                 .setNegativeButton("继续练", null)
                 .setPositiveButton("完成", (dialog, which) -> {
                     stopRestTimer();
-                    api().finishSession(session.id, new Models.FinishRequest(notes.getText().toString().trim()))
+                    String text = notes.getText() == null ? "" : notes.getText().toString().trim();
+                    api().finishSession(s.id, new Models.FinishRequest(text.isEmpty() ? null : text))
                             .enqueue(new ApiCallback<Models.Session>(this) {
                                 @Override
                                 public void onSuccess(Models.Session body) {
@@ -234,31 +269,26 @@ public class TodayFragment extends Fragment {
         api().program().enqueue(new ApiCallback<Models.ProgramResponse>(this) {
             @Override
             public void onSuccess(Models.ProgramResponse res) {
-                if (res.program == null) {
-                    new MaterialAlertDialogBuilder(requireContext())
-                            .setMessage("还没有训练规划。去「教练」页让 AI 为你制定。")
-                            .setPositiveButton("好", null)
-                            .show();
-                    return;
-                }
-                StringBuilder sb = new StringBuilder();
+                if (res.program == null) return;
+                SpannableStringBuilder sb = new SpannableStringBuilder();
                 if (!Format.isBlank(res.program.description)) sb.append(res.program.description).append("\n\n");
                 for (int i = 0; i < res.program.days.size(); i++) {
                     Models.ProgramDay day = res.program.days.get(i);
-                    boolean next = res.nextDayIndex != null && res.nextDayIndex == i;
-                    sb.append("第 ").append(i + 1).append(" 天 · ").append(day.name);
-                    if (next) sb.append("  ← 下一次");
+                    int start = sb.length();
+                    sb.append("第 ").append(String.valueOf(i + 1)).append(" 天 · ").append(day.name);
+                    sb.setSpan(new StyleSpan(Typeface.BOLD), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    if (res.nextDayIndex != null && res.nextDayIndex == i) sb.append("   ← 下一次");
                     sb.append('\n');
                     for (Models.ProgramExercise e : day.exercises) {
-                        sb.append("  • ").append(e.name).append("  ").append(e.sets).append("×").append(e.reps)
-                                .append("  ").append(Format.weight(e.weight)).append('\n');
+                        sb.append(e.name).append("  ").append(String.valueOf(e.sets)).append(" × ").append(e.reps)
+                                .append(" · ").append(Format.weight(e.weight)).append('\n');
                     }
                     sb.append('\n');
                 }
                 new MaterialAlertDialogBuilder(requireContext())
                         .setTitle(res.program.name)
-                        .setMessage(sb.toString().trim())
-                        .setPositiveButton("关闭", null)
+                        .setMessage(sb)
+                        .setPositiveButton("好", null)
                         .show();
             }
         });
@@ -267,17 +297,19 @@ public class TodayFragment extends Fragment {
     private void startRestTimer(int seconds) {
         stopRestTimer();
         if (seconds <= 0) return;
-        b.restTimer.setVisibility(View.VISIBLE);
+        b.restCard.setVisibility(View.VISIBLE);
+        b.restLabel.setText("组间休息");
         restTimer = new CountDownTimer(seconds * 1000L, 1000) {
             @Override
             public void onTick(long millisUntilFinished) {
                 long s = (millisUntilFinished + 999) / 1000;
-                b.restTimer.setText(String.format(Locale.US, "休息 %d:%02d （点击跳过）", s / 60, s % 60));
+                b.restTime.setText(String.format(Locale.US, "%d:%02d", s / 60, s % 60));
             }
 
             @Override
             public void onFinish() {
-                b.restTimer.setText("休息结束，开始下一组！");
+                b.restLabel.setText("休息结束");
+                b.restTime.setText("开始下一组");
             }
         }.start();
     }
@@ -287,15 +319,6 @@ public class TodayFragment extends Fragment {
             restTimer.cancel();
             restTimer = null;
         }
-        if (b != null) b.restTimer.setVisibility(View.GONE);
-    }
-
-    @Nullable
-    private static Double parse(CharSequence text) {
-        try {
-            return Double.parseDouble(text.toString().trim());
-        } catch (Exception e) {
-            return null;
-        }
+        if (b != null) b.restCard.setVisibility(View.GONE);
     }
 }

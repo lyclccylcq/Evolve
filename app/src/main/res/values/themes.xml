@@ -1,11 +1,43 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
     <style name="Theme.Evolve" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/brand</item>
-        <item name="colorOnPrimary">@color/on_brand</item>
-        <item name="colorPrimaryContainer">@color/brand_container</item>
-        <item name="colorOnPrimaryContainer">@color/on_brand_container</item>
-        <item name="colorSecondaryContainer">@color/accent_container</item>
-        <item name="colorOnSecondaryContainer">@color/on_accent_container</item>
+        <!-- 主色用近黑色，彩色只留给 accent -->
+        <item name="colorPrimary">@color/ink</item>
+        <item name="colorOnPrimary">@color/on_ink</item>
+        <item name="colorPrimaryContainer">@color/fill</item>
+        <item name="colorOnPrimaryContainer">@color/ink</item>
+        <item name="colorSecondary">@color/ink2</item>
+        <item name="colorOnSecondary">@color/on_ink</item>
+        <item name="colorSecondaryContainer">@color/fill</item>
+        <item name="colorOnSecondaryContainer">@color/ink</item>
         <item name="colorTertiary">@color/accent</item>
+        <item name="colorSurface">@color/bg</item>
+        <item name="colorOnSurface">@color/ink</item>
+        <item name="colorOnSurfaceVariant">@color/ink2</item>
+        <item name="colorSurfaceContainerLowest">@color/card</item>
+        <item name="colorSurfaceContainerLow">@color/card</item>
+        <item name="colorSurfaceContainer">@color/card</item>
+        <item name="colorSurfaceContainerHigh">@color/card</item>
+        <item name="colorSurfaceContainerHighest">@color/fill</item>
+        <item name="colorOutline">@color/line</item>
+        <item name="colorOutlineVariant">@color/line</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/light_bars</item>
+
+        <item name="materialCardViewStyle">@style/Widget.Evolve.Card</item>
+        <item name="textInputStyle">@style/Widget.Evolve.TextInput</item>
+        <item name="chipStyle">@style/Widget.Evolve.Chip</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Evolve.BottomSheet</item>
+        <item name="bottomNavigationStyle">@style/Widget.Evolve.BottomNav</item>
+        <item name="linearProgressIndicatorStyle">@style/Widget.Evolve.LinearProgress</item>
+    </style>
+
+    <style name="ThemeOverlay.Evolve.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.Evolve.BottomSheet</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
     </style>
 </resources>

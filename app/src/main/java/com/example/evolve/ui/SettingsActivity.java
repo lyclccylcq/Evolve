@@ -3,8 +3,6 @@ package com.example.evolve.ui;
 import android.os.Bundle;
 import android.widget.Toast;
 
-import com.example.evolve.R;
-
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.evolve.data.ApiCallback;
@@ -22,11 +20,9 @@ public class SettingsActivity extends AppCompatActivity {
         b = ActivitySettingsBinding.inflate(getLayoutInflater());
         setContentView(b.getRoot());
         InsetsUtil.apply(b.root, null);
-        b.toolbar.setNavigationIcon(R.drawable.ic_arrow_back);
-        b.toolbar.setNavigationOnClickListener(v -> finish());
+        b.backButton.setOnClickListener(v -> finish());
 
-        String url = Prefs.serverUrl(this);
-        b.urlInput.setText(url.isEmpty() ? ApiClient.DEFAULT_URL : url);
+        b.urlInput.setText(Prefs.serverUrl(this));
         b.tokenInput.setText(Prefs.token(this));
 
         b.testButton.setOnClickListener(v -> test());
@@ -48,10 +44,12 @@ public class SettingsActivity extends AppCompatActivity {
         String url = baseUrl();
         if (url == null) return;
         b.testButton.setEnabled(false);
+        b.testButton.setText("连接中…");
         ApiClient.build(url, text(b.tokenInput.getText())).today().enqueue(new ApiCallback<Models.Today>(this) {
             @Override
             public void onFinally() {
                 b.testButton.setEnabled(true);
+                b.testButton.setText("测试连接");
             }
 
             @Override
