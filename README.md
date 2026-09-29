@@ -1,68 +1,160 @@
 # Evolve
 
-个人健身 App：记录训练（动作 / 重量 / 组数）和饮食，训练规划和调整全部由 AI 教练完成。
+AI 教练驱动的个人健身 App：记录训练（动作 / 重量 / 组数）和饮食，**训练规划、每天的重量安排和训练中的调整全部由 AI 完成**。
+
+Android 客户端（Java）+ 自建后端（Python FastAPI + SQLite）+ OpenAI function calling，部署在 Google Cloud。
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/training.png" width="200" alt="今日训练"></td>
+    <td><img src="docs/screenshots/log-set.png" width="200" alt="记录一组"></td>
+    <td><img src="docs/screenshots/coach.png" width="200" alt="AI 教练"></td>
+    <td><img src="docs/screenshots/stats.png" width="200" alt="统计"></td>
+  </tr>
+  <tr>
+    <td align="center">今日训练</td>
+    <td align="center">记录一组</td>
+    <td align="center">AI 教练</td>
+    <td align="center">统计</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/strength.png" width="200" alt="力量数据"></td>
+    <td><img src="docs/screenshots/equipment-dark.png" width="200" alt="器材（夜间）"></td>
+    <td><img src="docs/screenshots/muscles-dark.png" width="200" alt="肌群训练量（夜间）"></td>
+    <td><img src="docs/screenshots/diet-dark.png" width="200" alt="饮食（夜间）"></td>
+  </tr>
+  <tr>
+    <td align="center">力量数据</td>
+    <td align="center">器材（夜间）</td>
+    <td align="center">肌群训练量（夜间）</td>
+    <td align="center">饮食（夜间）</td>
+  </tr>
+</table>
+
+## 功能
+
+| 页面 | 内容 |
+|---|---|
+| **训练** | 按循环规划开始今天的训练，AI 根据历史表现和当前工作重量安排每个动作的重量；每组一个格子，记完自动开始组间休息倒计时；训练中可以随时和教练沟通，AI 直接改今天的动作、重量、组数 |
+| **饮食** | 热量圆环和三大营养素进度，AI 制定的饮食计划，手动记录一餐或直接告诉教练吃了什么 |
+| **教练** | 和 AI 教练对话：制定 / 调整训练规划和饮食计划、记录数据、回顾训练 |
+| **统计** | 按周 / 月 / 年查看训练次数、时长、容量和 AI 估算的消耗热量；每个肌群的每周组数（标出增肌建议的 10–20 组区间）；训练记录 |
+| **我的** | 训练资料分三类：**身体**（身高、体重、体脂率、静息心率、目标、伤病…）、**力量**（每个动作 / 器械的当前工作重量，完成训练后自动更新）、**器材**（49 种器材的图片卡片选择，含一键预设） |
+| **设置** | 服务器、外观（跟随系统 / 日间 / 黑紫夜间）、数据管理（按类别删除测试数据）、检查更新 |
+
+另外：
+
+- **日间 / 夜间两套主题**：日间是暖白底配近黑色主色，夜间是近黑带紫调的背景配紫色主色。
+- **App 内自动更新**：发布新版本后，打开 App 会提示更新，下载校验后调起系统安装，装好后自动删除下载的安装包。
+
+## AI 教练怎么工作
+
+- **完整的上下文**：每次请求都把当前状态作为系统上下文发给模型。内容包括身体资料、力量数据、可用器材、本周各肌群组数、训练规划、今天 / 最近的训练、饮食计划和今天吃了什么，所以 AI 总是基于最新数据做决定，不需要用户重复说明。
+- **通过工具改数据**：AI 只能通过 function calling 修改数据（`backend/app/ai.py`）：
+
+  | 工具 | 用途 |
+  |---|---|
+  | `set_program` · `update_program_day` | 制定 / 修改循环训练规划 |
+  | `create_today_session` | 按规划和渐进超负荷安排今天的具体训练 |
+  | `add / update / remove_session_exercise` · `log_set` | 训练中调整动作、记录组数 |
+  | `update_profile` · `set_strength` · `update_equipment` | 更新身体资料、力量数据、可用器材 |
+  | `set_diet_plan` · `log_meal` | 饮食计划和餐食记录（AI 估算热量和营养素） |
+  | `get_exercise_history` | 查询某个动作的历史表现 |
+
+- **后台估算**：完成训练后在后台估算消耗热量。动作名称对应哪个肌群，先用关键词规则判断，规则认不出的交给 AI 分类一次并缓存。
+- **AI 不可用时的兜底**：训练按规划模板安排，热量用 MET 公式粗略估算。
+- **换模型**：默认模型 `gpt-5.4-mini`，用环境变量 `OPENAI_MODEL` 更换；`OPENAI_BASE_URL` 可以指向任何兼容 OpenAI 协议的服务。
+
+## 架构
 
 ```
-app/       Android 客户端（Java + XML，Retrofit）
-backend/   后端（Python FastAPI + SQLite + OpenAI function calling）
+Android App ──HTTPS──▶ Caddy（自动证书）──▶ FastAPI ──▶ SQLite
+ (Java + XML)          Google Cloud e2-micro 虚拟机        │
+                                               ├──▶ OpenAI API
+                                               └──▶ Secret Manager（启动时读取密钥）
 ```
 
-## 工作方式
+- **单用户**：所有接口用一个访问口令（Bearer token）保护。
+- **数据存储**：数据在虚拟机磁盘上的 SQLite，每天自动备份一次，保留 14 天；升级时自动迁移表结构。
 
-1. **制定规划**：在「教练」页告诉 AI 你的目标、经验、每周训练天数、器械、伤病。AI 调用 `set_program` 生成一个循环规划（例如 推 / 拉 / 腿），也会用 `set_diet_plan` 制定饮食计划。
-2. **每天训练**：在「训练」页点「按规划开始今天的训练」。后端取规划中的下一天，连同这些动作的历史表现交给 AI，由 AI 按渐进超负荷原则定出今天的具体重量（AI 不可用时直接用规划模板）。
-3. **训练中**：每做完一组点「记一组」，会自动开始组间休息倒计时。点「和教练沟通」说出你的情况（累、疼、器械被占、时间不够），AI 会直接修改今天的训练；也可以直接说“卧推 80kg 做了 8 个”，让 AI 帮你记录。
-4. **饮食**：手动记录一餐，或者直接告诉教练你吃了什么，由 AI 估算热量和营养素后记录。
+## 目录结构
 
-每次对话时，后端都会把当前的完整状态（资料、规划、当天训练、最近训练、饮食）发给 AI，所以 AI 永远基于最新数据做决定。
+```
+app/                      Android 客户端
+  src/main/java/.../data/   Retrofit 接口、数据模型、设置
+  src/main/java/.../ui/     页面、底部面板、自绘图表（BarChartView、RangeBarView）、Updater
+  src/main/res/             布局、主题（values / values-night）、图标（eq_*.xml 为器材图标）
+backend/                  后端
+  app/main.py               HTTP 接口
+  app/ai.py                 AI 教练：上下文、工具、热量估算、肌群分类
+  app/services.py           业务逻辑（接口和 AI 工具共用）
+  app/stats.py              周 / 月 / 年统计
+  app/muscles.py            动作 → 肌群
+  app/equipment.py          器材目录和预设
+  app/db.py                 SQLite 表结构和迁移
+deploy/                   部署和发布脚本
+  create-vm.sh              创建虚拟机、防火墙、静态 IP、服务账号、密钥
+  deploy.sh                 发布后端
+  release.sh                发布新版本 App
+  server/                   服务器上的安装脚本、systemd 服务、密钥读取、备份
+tools/gen_equipment_icons.py  生成器材图标
+docs/screenshots/         README 截图
+```
 
-## 启动后端
+## 本地开发
+
+**后端**
 
 ```bash
 cd backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-cp .env.example .env   # 填入 OPENAI_API_KEY 和 EVOLVE_TOKEN
+cp .env.example .env    # 填入 OPENAI_API_KEY 和 EVOLVE_TOKEN
 .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-- 数据存在 `backend/evolve.db`（可以用 `EVOLVE_DB` 修改路径），备份时复制这个文件即可。
-- `OPENAI_MODEL` 用来换模型；`OPENAI_BASE_URL` 可以指向任何兼容 OpenAI 协议的服务。
-- 部署到公网时一定要设置 `EVOLVE_TOKEN`，并且最好放在 HTTPS 反向代理后面。
+数据默认存在 `backend/evolve.db`（用 `EVOLVE_DB` 修改路径）。
+
+**App**
+
+用 Android Studio 打开项目根目录，运行 `app`。
+
+- **默认服务器**：打包时读取项目根目录的 `server.properties`（不提交到 git），作为默认服务器：
+
+  ```
+  evolve.serverUrl=https://<服务器地址>
+  evolve.token=<访问口令>
+  ```
+
+- **本地调试**：在 App 的「设置 → 服务器」里改成本地后端。模拟器访问电脑用 `http://10.0.2.2:8000`，真机用电脑的局域网 IP。
 
 ## 部署到 Google Cloud
 
-使用 Compute Engine 的 e2-micro 虚拟机（美国区免费档）+ Caddy 自动 HTTPS。数据库是虚拟机磁盘上的 SQLite，每天自动备份一次，保留 14 天。
+使用 Compute Engine 的 e2-micro 虚拟机（美国区免费档）+ Caddy 自动 HTTPS。
 
 ```bash
-gcloud auth login                         # 首次：登录并选择项目
+gcloud auth login
 gcloud config set project <项目ID>
-./deploy/create-vm.sh                     # 首次：创建虚拟机、防火墙、静态 IP，询问 OpenAI API Key 存进 Secret Manager
-./deploy/deploy.sh                        # 发布；之后每次更新也用它
+./deploy/create-vm.sh     # 首次：虚拟机、防火墙、静态 IP、服务账号，询问 OpenAI API Key 存进 Secret Manager
+./deploy/deploy.sh        # 发布后端，之后每次更新也用它
 ```
 
-部署完成后会打印出服务器地址（`https://<IP>.sslip.io`）。把地址和口令写进项目根目录的 `server.properties`（不提交到 git），打包时会内置到 App 里：
+- **地址**：没有域名时自动使用 `https://<IP>.sslip.io`。
+- **可调参数**：用 `EVOLVE_VM`、`EVOLVE_ZONE` 修改虚拟机名称和可用区，用 `EVOLVE_DOMAIN` 绑定自己的域名。
 
-```
-evolve.serverUrl=https://<IP>.sslip.io
-evolve.token=<访问口令>
-```
+**密钥**
 
-可以用环境变量 `EVOLVE_VM`、`EVOLVE_ZONE` 修改虚拟机名称和可用区，用 `EVOLVE_DOMAIN` 绑定自己的域名。
-
-### 密钥
-
-OpenAI API Key 和访问口令存放在 Google Secret Manager（`evolve-openai-api-key`、`evolve-token`），服务器上的 `.env` 只有模型名等不敏感的配置。
-后端启动时由 `deploy/server/fetch_secrets.py` 读取密钥，只放进进程的环境变量，不写到磁盘上。
-虚拟机使用专用服务账号 `evolve-vm`，它只有读取这两个密钥的权限。
+- **存放**：OpenAI API Key 和访问口令存放在 Google Secret Manager（`evolve-openai-api-key`、`evolve-token`）。
+- **读取**：后端启动时由 `deploy/server/fetch_secrets.py` 读取，只放进进程的环境变量，不写到磁盘上；服务器上的 `.env` 只有模型名等不敏感的配置。
+- **权限**：虚拟机使用专用服务账号 `evolve-vm`，它只有读取这两个密钥的权限。
 
 ```bash
-gcloud secrets versions access latest --secret evolve-token          # 查看访问口令
+gcloud secrets versions access latest --secret evolve-token                              # 查看访问口令
 printf '%s' '新的key' | gcloud secrets versions add evolve-openai-api-key --data-file=-   # 更换 OpenAI key
 gcloud compute ssh evolve --zone us-west1-b --command "sudo systemctl restart evolve"    # 重启后生效
 ```
 
-### 常用运维命令
+**常用运维**
 
 ```bash
 gcloud compute ssh evolve --zone us-west1-b                  # 登录服务器
@@ -70,56 +162,45 @@ sudo journalctl -u evolve -f                                 # 查看后端日�
 sudo nano /opt/evolve/.env && sudo systemctl restart evolve  # 修改模型等配置
 ```
 
-## 运行 App
-
-用 Android Studio 打开项目根目录，然后运行 `app`。首次启动会进入「服务器设置」：
-
-- 模拟器：`http://10.0.2.2:8000`
-- 真机（和电脑在同一 Wi-Fi 下）：`http://<电脑局域网 IP>:8000`
-- 口令：填 `.env` 里的 `EVOLVE_TOKEN`
-
-## 打包正式版
+## 发布新版本 App
 
 ```bash
-./gradlew :app:assembleRelease    # 输出 app/build/outputs/apk/release/app-release.apk
+./deploy/release.sh 1.3 "这次更新了什么"
 ```
 
-### 发布新版本（App 内自动更新）
+**脚本做的事**：
+1. 自动增加 `versionCode`、修改 `versionName`，并打包正式版
+2. 把安装包放进桌面 `Evolve安装包` 文件夹
+3. 上传到服务器，服务器上只保留最新一个版本
 
-```bash
-./deploy/release.sh 1.2 "这次更新了什么"
-```
+**手机端**：打开 App 会提示新版本，点「更新」下载，确认安装即可。第一次更新时需要在系统设置里允许 Evolve「安装未知应用」。
 
-脚本会自动增加 `versionCode`、修改 `versionName`、打包，把安装包放进桌面 `Evolve安装包` 文件夹，并上传到服务器（服务器上只保留最新一个版本）。
-手机上打开 Evolve 会提示新版本，点「更新」下载，再确认安装即可；装好后下载的安装包会自动删除。第一次更新时需要在系统设置里允许 Evolve「安装未知应用」。
-
-签名用项目根目录下的 `release.jks` 和 `keystore.properties`。这两个文件不会提交到 git，**请自行备份**：如果丢失，新版本就无法覆盖安装旧版本，只能卸载重装（数据都在服务器上，不会丢）。发新版本前记得在 `app/build.gradle.kts` 里增加 `versionCode` 并修改 `versionName`。
+**签名**：签名文件是项目根目录的 `release.jks` 和 `keystore.properties`，不提交到 git，**请自行备份**。丢失后新版本无法覆盖安装旧版本，只能卸载重装；数据都在服务器上，不会丢。
 
 ## 器材图标
 
-器材目录在 `backend/app/equipment.py`，每种器材对应一个线条图标 `app/src/main/res/drawable/eq_<id>.xml`。
-图标由脚本生成，修改或新增器材后运行：
+器材目录在 `backend/app/equipment.py`，每种器材对应一个线条图标 `app/src/main/res/drawable/eq_<id>.xml`，由脚本生成：
 
 ```bash
-python3 tools/gen_equipment_icons.py preview.html   # 同时生成一个网页预览
+python3 tools/gen_equipment_icons.py preview.html   # 生成全部图标，并输出一个网页预览
 ```
 
-## API 一览
+## API
 
-所有接口都在 `/api` 下，需要带上 `Authorization: Bearer <EVOLVE_TOKEN>`。
+所有接口都在 `/api` 下，需要带上 `Authorization: Bearer <访问口令>`。
 
 | 接口 | 说明 |
 |---|---|
-| `GET /today` | 今天的训练和下一个训练日 |
-| `POST /today/start` | AI 按规划生成今天的训练 |
+| `GET /today` · `POST /today/start` | 今天的训练；按规划让 AI 安排今天的训练 |
 | `GET /program` | 当前的循环规划 |
-| `GET /sessions` · `GET/DELETE /sessions/{id}` · `POST /sessions/{id}/finish` | 训练记录 |
+| `GET /sessions` · `GET/DELETE /sessions/{id}` · `POST /sessions/{id}/finish` | 训练记录；完成训练会更新力量数据并在后台估算热量 |
+| `POST /sessions/{id}/exercises` · `DELETE /exercises/{id}` | 添加 / 删除动作 |
 | `POST /exercises/{id}/sets` · `DELETE /sets/{id}` | 记录 / 删除一组 |
 | `GET /diet?date=` · `POST /meals` · `DELETE /meals/{id}` | 饮食 |
 | `GET/POST/DELETE /chat/{thread}` | AI 对话；`coach` 是日常对话，`session-{id}` 是某次训练中的对话 |
 | `GET/PUT /profile` | 身体和健康数据 |
-| `GET/PUT/DELETE /strength` | 各动作 / 器械的当前工作重量，完成训练后自动更新 |
-| `GET/PUT /equipment` | 器材目录和已选器材 |
-| `GET /stats?period=week\|month\|year&offset=` | 统计、AI 估算的消耗热量、各肌群组数 |
+| `GET/PUT/DELETE /strength` | 各动作 / 器械的当前工作重量 |
+| `GET/PUT /equipment` | 器材目录、预设和已选器材 |
+| `GET /stats?period=week\|month\|year&offset=` | 统计、消耗热量、各肌群组数 |
 | `GET /app/latest` · `GET /app/download` | App 最新版本信息和安装包下载 |
-| `DELETE /data/{scope}` | 删除数据（sessions / meals / chat / plans / strength / profile / all） |
+| `DELETE /data/{scope}` | 删除数据：`sessions` / `meals` / `chat` / `plans` / `strength` / `profile` / `all` |
