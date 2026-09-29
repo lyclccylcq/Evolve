@@ -16,3 +16,7 @@ local.properties
 
 # IDE
 /.idea/
+
+# 发布签名（只保存在本地，务必自行备份）
+/release.jks
+/keystore.properties

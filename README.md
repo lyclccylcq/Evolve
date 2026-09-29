@@ -59,6 +59,14 @@ sudo nano /opt/evolve/.env && sudo systemctl restart evolve  # 修改 key / 模�
 - 真机（和电脑在同一 Wi-Fi 下）：`http://<电脑局域网 IP>:8000`
 - 口令：填 `.env` 里的 `EVOLVE_TOKEN`
 
+## 打包正式版
+
+```bash
+./gradlew :app:assembleRelease    # 输出 app/build/outputs/apk/release/app-release.apk
+```
+
+签名用项目根目录下的 `release.jks` 和 `keystore.properties`。这两个文件不会提交到 git，**请自行备份**：如果丢失，新版本就无法覆盖安装旧版本，只能卸载重装（数据都在服务器上，不会丢）。发新版本前记得在 `app/build.gradle.kts` 里增加 `versionCode` 并修改 `versionName`。
+
 ## API 一览
 
 所有接口都在 `/api` 下，需要带上 `Authorization: Bearer <EVOLVE_TOKEN>`。
