@@ -38,14 +38,6 @@
                         android:textAppearance="@style/TextAppearance.Evolve.Display" />
                 </LinearLayout>
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/settings_button"
-                    style="@style/Widget.Evolve.IconButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:contentDescription="服务器设置"
-                    app:icon="@drawable/ic_settings"
-                    app:iconTint="@color/ink3" />
             </LinearLayout>
 
             <TextView

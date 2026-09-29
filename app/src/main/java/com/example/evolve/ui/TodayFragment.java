@@ -1,6 +1,5 @@
 package com.example.evolve.ui;
 
-import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.CountDownTimer;
@@ -55,12 +54,16 @@ public class TodayFragment extends Fragment {
             public void onDeleteSet(Models.SessionExercise exercise, Models.SetLog set) {
                 confirmDeleteSet(exercise, set);
             }
+
+            @Override
+            public void onDeleteExercise(Models.SessionExercise exercise) {
+                confirmDeleteExercise(exercise);
+            }
         });
         b.exerciseList.setLayoutManager(new LinearLayoutManager(requireContext()));
         b.exerciseList.setAdapter(adapter);
 
         b.swipe.setOnRefreshListener(this::refresh);
-        b.settingsButton.setOnClickListener(v -> startActivity(new Intent(requireContext(), SettingsActivity.class)));
         b.startButton.setOnClickListener(v -> {
             if (today != null && !today.hasProgram) {
                 ((MainActivity) requireActivity()).selectTab(MainActivity.TAB_COACH);
@@ -137,7 +140,7 @@ public class TodayFragment extends Fragment {
             if (!today.hasProgram) {
                 b.dateText.setText(date);
                 b.titleText.setText("开始之前");
-                b.notesText.setText("还没有训练规划。去「教练」告诉 AI 你的目标、训练经验、身高体重、每周能练几天和器械条件，它会为你制定一个循环训练规划。");
+                b.notesText.setText("还没有训练规划。先在「我的」里填好身体数据和训练背景，再去「教练」让 AI 为你制定一个循环训练规划。");
                 b.startButton.setText("去和教练聊聊");
                 b.programButton.setVisibility(View.GONE);
             } else {
@@ -222,6 +225,21 @@ public class TodayFragment extends Fragment {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("删除", (dialog, which) ->
                         api().deleteSet(set.id).enqueue(new ApiCallback<Models.Session>(this) {
+                            @Override
+                            public void onSuccess(Models.Session updated) {
+                                showSession(updated);
+                            }
+                        }))
+                .show();
+    }
+
+    private void confirmDeleteExercise(Models.SessionExercise ex) {
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("从今天的训练里删除这个动作？")
+                .setMessage(ex.name + (ex.sets.isEmpty() ? "" : "，已记录的 " + ex.sets.size() + " 组也会一起删除。"))
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", (dialog, which) ->
+                        api().removeExercise(ex.id).enqueue(new ApiCallback<Models.Session>(this) {
                             @Override
                             public void onSuccess(Models.Session updated) {
                                 showSession(updated);

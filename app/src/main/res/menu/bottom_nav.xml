@@ -3,5 +3,6 @@
     <item android:id="@+id/nav_today" android:icon="@drawable/ic_fitness" android:title="训练" />
     <item android:id="@+id/nav_diet" android:icon="@drawable/ic_restaurant" android:title="饮食" />
     <item android:id="@+id/nav_coach" android:icon="@drawable/ic_sparkle" android:title="教练" />
-    <item android:id="@+id/nav_history" android:icon="@drawable/ic_history" android:title="历史" />
+    <item android:id="@+id/nav_stats" android:icon="@drawable/ic_chart" android:title="统计" />
+    <item android:id="@+id/nav_profile" android:icon="@drawable/ic_person" android:title="我的" />
 </menu>

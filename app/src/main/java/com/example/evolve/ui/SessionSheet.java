@@ -27,8 +27,11 @@ final class SessionSheet {
         SheetSessionBinding b = SheetSessionBinding.inflate(inflater);
         dialog.setContentView(b.getRoot());
 
-        b.caption.setText(Format.friendlyDate(s.date) + " · " + Stats.doneSets(s) + " 组 · 容量 "
-                + Format.volume(Stats.volume(s)));
+        StringBuilder caption = new StringBuilder(Format.friendlyDate(s.date));
+        if (s.minutes > 0) caption.append(" · ").append(s.minutes).append(" 分钟");
+        caption.append(" · 容量 ").append(Format.volume(Stats.volume(s)));
+        if (s.calories != null) caption.append(" · 约 ").append(Math.round(s.calories)).append(" kcal");
+        b.caption.setText(caption);
         b.title.setText(s.title);
         b.notes.setText(s.notes);
         b.notes.setVisibility(Format.isBlank(s.notes) ? View.GONE : View.VISIBLE);

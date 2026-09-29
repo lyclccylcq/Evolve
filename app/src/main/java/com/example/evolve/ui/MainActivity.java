@@ -17,8 +17,12 @@ public class MainActivity extends AppCompatActivity {
     static final int TAB_TODAY = 0;
     static final int TAB_COACH = 2;
 
-    private static final String[] TAGS = {"today", "diet", "coach", "history"};
-    private static final int[] NAV_IDS = {R.id.nav_today, R.id.nav_diet, R.id.nav_coach, R.id.nav_history};
+    static final int TAB_PROFILE = 4;
+
+    private static final String[] TAGS = {"today", "diet", "coach", "stats", "profile"};
+    private static final int[] NAV_IDS = {
+            R.id.nav_today, R.id.nav_diet, R.id.nav_coach, R.id.nav_stats, R.id.nav_profile,
+    };
     private static final String KEY_TAB = "tab";
 
     private final Fragment[] tabs = new Fragment[TAGS.length];
@@ -37,7 +41,8 @@ public class MainActivity extends AppCompatActivity {
             tabs[0] = new TodayFragment();
             tabs[1] = new DietFragment();
             tabs[2] = ChatFragment.newInstance(ChatFragment.THREAD_COACH, null);
-            tabs[3] = new HistoryFragment();
+            tabs[3] = new StatsFragment();
+            tabs[4] = new ProfileFragment();
             FragmentTransaction tx = fm.beginTransaction();
             for (int i = 0; i < tabs.length; i++) {
                 tx.add(R.id.container, tabs[i], TAGS[i]);

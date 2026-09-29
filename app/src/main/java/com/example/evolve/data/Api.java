@@ -1,12 +1,14 @@
 package com.example.evolve.data;
 
 import java.util.List;
+import java.util.Map;
 
 import retrofit2.Call;
 import retrofit2.http.Body;
 import retrofit2.http.DELETE;
 import retrofit2.http.GET;
 import retrofit2.http.POST;
+import retrofit2.http.PUT;
 import retrofit2.http.Path;
 import retrofit2.http.Query;
 
@@ -34,6 +36,31 @@ public interface Api {
 
     @DELETE("sets/{id}")
     Call<Models.Session> deleteSet(@Path("id") long setId);
+
+    @DELETE("exercises/{id}")
+    Call<Models.Session> removeExercise(@Path("id") long exerciseId);
+
+    @GET("profile")
+    Call<Map<String, String>> profile();
+
+    @PUT("profile")
+    Call<Map<String, String>> updateProfile(@Body Map<String, String> patch);
+
+    @GET("lifts")
+    Call<List<Models.Lift>> lifts();
+
+    @PUT("lifts")
+    Call<List<Models.Lift>> setLift(@Body Models.LiftRequest body);
+
+    @DELETE("lifts")
+    Call<List<Models.Lift>> deleteLift(@Query("exercise") String exercise);
+
+    @GET("stats")
+    Call<Models.Stats> stats(@Query("period") String period, @Query("offset") int offset);
+
+    /** scope: sessions / meals / chat / plans / lifts / profile / all */
+    @DELETE("data/{scope}")
+    Call<Models.Ok> resetData(@Path("scope") String scope);
 
     @GET("diet")
     Call<Models.Diet> diet(@Query("date") String date);

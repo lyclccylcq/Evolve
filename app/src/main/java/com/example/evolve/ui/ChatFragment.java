@@ -71,7 +71,7 @@ public class ChatFragment extends Fragment {
             b.headerCaption.setText("AI 教练");
             b.headerTitle.setText("教练");
             b.emptyTitle.setText("你的训练和饮食，交给我安排");
-            b.emptyText.setText("先告诉我你的目标（增肌 / 减脂 / 力量）、训练经验、身高体重、每周能练几天、有什么器械、有没有伤病。");
+            b.emptyText.setText("我会直接读取你在「我的」里填的身体数据和力量数据。告诉我你的目标，我来制定训练规划和饮食计划。");
         } else {
             b.backButton.setVisibility(View.VISIBLE);
             b.backButton.setOnClickListener(v -> requireActivity().finish());

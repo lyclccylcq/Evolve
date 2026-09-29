@@ -26,6 +26,8 @@ class ExerciseAdapter extends RecyclerView.Adapter<ExerciseAdapter.Holder> {
         void onLogSet(Models.SessionExercise exercise);
 
         void onDeleteSet(Models.SessionExercise exercise, Models.SetLog set);
+
+        void onDeleteExercise(Models.SessionExercise exercise);
     }
 
     private final Listener listener;
@@ -92,6 +94,11 @@ class ExerciseAdapter extends RecyclerView.Adapter<ExerciseAdapter.Holder> {
         h.b.logButton.setVisibility(editable ? View.VISIBLE : View.GONE);
         h.b.logButton.setText(complete ? "再加一组" : "记录第 " + (done + 1) + " 组");
         h.b.logButton.setOnClickListener(v -> listener.onLogSet(ex));
+        h.itemView.setOnLongClickListener(editable ? v -> {
+            listener.onDeleteExercise(ex);
+            return true;
+        } : null);
+        h.itemView.setLongClickable(editable);
     }
 
     private static TextView slot(Context ctx) {

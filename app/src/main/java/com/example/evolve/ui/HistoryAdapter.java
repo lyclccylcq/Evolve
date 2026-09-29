@@ -48,8 +48,9 @@ class HistoryAdapter extends RecyclerView.Adapter<HistoryAdapter.Holder> {
         h.b.day.setText(String.valueOf(date.get(Calendar.DAY_OF_MONTH)));
         h.b.weekday.setText(Format.weekday(date));
         h.b.title.setText(s.title);
-        h.b.meta.setText(s.exercises.size() + " 个动作 · " + Stats.doneSets(s) + " 组 · "
-                + Format.volume(Stats.volume(s)));
+        String meta = s.exercises.size() + " 个动作 · " + Stats.doneSets(s) + " 组 · " + Format.volume(Stats.volume(s));
+        if (s.calories != null) meta += " · " + Math.round(s.calories) + " kcal";
+        h.b.meta.setText(meta);
         h.b.badge.setVisibility(s.isActive() ? View.VISIBLE : View.GONE);
         h.itemView.setOnClickListener(v -> listener.onClick(s));
         h.itemView.setOnLongClickListener(v -> {

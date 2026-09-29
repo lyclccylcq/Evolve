@@ -1,5 +1,7 @@
 package com.example.evolve.data;
 
+import com.google.gson.annotations.SerializedName;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,6 +33,9 @@ public final class Models {
         public String title;
         public String status;
         public String notes;
+        /** AI 估算的消耗热量，训练完成后才有 */
+        public Double calories;
+        public int minutes;
         public List<SessionExercise> exercises = new ArrayList<>();
 
         public boolean isActive() {
@@ -138,7 +143,62 @@ public final class Models {
         public boolean ok;
     }
 
+    public static class Lift {
+        public String exercise;
+        public double oneRm;
+        @SerializedName("estimated_1rm")
+        public double estimated1rm;
+        @SerializedName("manual_1rm")
+        public Double manual1rm;
+        public double bestWeight;
+        public int bestReps;
+        public String bestDate;
+        public String lastDate;
+        public int sessions;
+        public String note;
+    }
+
+    public static class Bucket {
+        public String label;
+        public int sessions;
+        public int sets;
+        public double volume;
+        public double calories;
+        public int minutes;
+    }
+
+    public static class StatsTotals {
+        public int sessions;
+        public int sets;
+        public double volume;
+        public double calories;
+        public int minutes;
+    }
+
+    public static class Stats {
+        public String period;
+        public int offset;
+        public String title;
+        public String subtitle;
+        public Integer currentIndex;
+        public List<Bucket> buckets = new ArrayList<>();
+        public StatsTotals totals;
+        public List<Session> sessions = new ArrayList<>();
+    }
+
     // ---------- 请求体 ----------
+
+    public static class LiftRequest {
+        public final String exercise;
+        public final double oneRm;
+        public final String note;
+
+        public LiftRequest(String exercise, double oneRm, String note) {
+            this.exercise = exercise;
+            this.oneRm = oneRm;
+            this.note = note;
+        }
+    }
 
     public static class SetRequest {
         public final double weight;
