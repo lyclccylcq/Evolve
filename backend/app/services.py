@@ -655,6 +655,12 @@ def clear_chat(thread: str) -> None:
         conn.execute("DELETE FROM chat_message WHERE thread = ?", (thread,))
 
 
+def clear_chat_before_today(thread: str) -> None:
+    """删掉今天之前的对话，今天训练前聊的内容保留"""
+    with connect() as conn:
+        conn.execute("DELETE FROM chat_message WHERE thread = ? AND created_at < ?", (thread, today()))
+
+
 def summarize_session(session: dict) -> str:
     """把一次训练压缩成一行文字，放进 AI 上下文。"""
     parts = []

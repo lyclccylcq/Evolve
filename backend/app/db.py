@@ -125,6 +125,14 @@ CREATE TABLE IF NOT EXISTS session_report (
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
+-- 动作指导缓存：中文做法 + 对应的 free-exercise-db 动作（图片）
+CREATE TABLE IF NOT EXISTS exercise_guide (
+    name       TEXT PRIMARY KEY,
+    source_id  TEXT,
+    content    TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
 -- 体重变化，每天一条
 CREATE TABLE IF NOT EXISTS body_weight (
     date   TEXT PRIMARY KEY,

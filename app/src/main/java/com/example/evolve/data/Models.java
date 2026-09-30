@@ -235,6 +235,20 @@ public final class Models {
         public List<Session> sessions = new ArrayList<>();
     }
 
+    /** 动作指导：中文做法 + 真人示意图（images 是 "<数据集动作 id>/<序号>"，0 起始姿势、1 结束姿势） */
+    public static class ExerciseGuide {
+        public String name;
+        public String sourceName;
+        public List<String> images = new ArrayList<>();
+        public String imageNote;
+        public String muscles;
+        public String setup;
+        public List<String> steps = new ArrayList<>();
+        public List<String> keyPoints = new ArrayList<>();
+        public List<String> mistakes = new ArrayList<>();
+        public String breathing;
+    }
+
     /** 服务器上最新的 App 版本；version_code 为 0 表示还没有上传过 */
     public static class AppUpdate {
         public int versionCode;

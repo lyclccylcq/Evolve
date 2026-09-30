@@ -35,10 +35,10 @@ Android 客户端（Java）+ 自建后端（Python FastAPI + SQLite）+ OpenAI f
 
 | 页面 | 内容 |
 |---|---|
-| **训练** | 按循环规划开始今天的训练，AI 根据历史表现和当前工作重量安排每个动作的重量；每组一个格子，记完自动开始组间休息倒计时；训练中可以随时和教练沟通，AI 直接改今天的动作、重量、组数 |
+| **训练** | 按「热身 → 力量 → 核心 → 有氧」安排今天的训练，AI 根据历史表现和当前工作重量定每个动作的重量（精确到 0.25kg）；每组一个格子，记完自动开始组间休息倒计时；点动作名查看做法和真人示意图；训练中可以随时和教练沟通，AI 直接改今天的训练；完成后自动生成训练报告 |
 | **饮食** | 热量圆环和三大营养素进度，AI 制定的饮食计划，手动记录一餐或直接告诉教练吃了什么 |
 | **教练** | 和 AI 教练对话：制定 / 调整训练规划和饮食计划、记录数据、回顾训练 |
-| **统计** | 按周 / 月 / 年查看训练次数、时长、容量和 AI 估算的消耗热量；每个肌群的每周组数（标出增肌建议的 10–20 组区间）；训练记录 |
+| **统计** | 按周 / 月 / 年查看训练次数、时长、容量和 AI 估算的消耗热量；每个肌群的每周组数（标出增肌建议的 10–20 组区间）；训练报告；训练记录 |
 | **我的** | 训练资料分三类：**身体**（身高、体重、体脂率、静息心率、目标、伤病…）、**力量**（每个动作 / 器械的当前工作重量，完成训练后自动更新）、**器材**（49 种器材的图片卡片选择，含一键预设） |
 | **设置** | 服务器、外观（跟随系统 / 日间 / 黑紫夜间）、数据管理（按类别删除测试数据）、检查更新 |
 
@@ -46,6 +46,7 @@ Android 客户端（Java）+ 自建后端（Python FastAPI + SQLite）+ OpenAI f
 
 - **日间 / 夜间两套主题**：日间是暖白底配近黑色主色，夜间是近黑带紫调的背景配紫色主色。
 - **App 内自动更新**：发布新版本后，打开 App 会提示更新，下载校验后调起系统安装，装好后自动删除下载的安装包。
+- **动作指导**：点动作名看中文做法（准备、步骤、要点、常见错误、呼吸）和真人示意图（起始 / 结束姿势）。图片来自 [free-exercise-db](https://github.com/yuhonas/free-exercise-db)（公共领域），AI 负责把中文动作名对应到数据集里的动作并写中文说明，结果缓存在服务器上。
 
 ## AI 教练怎么工作
 
@@ -91,6 +92,8 @@ backend/                  后端
   app/stats.py              周 / 月 / 年统计
   app/muscles.py            动作 → 肌群
   app/equipment.py          器材目录和预设
+  app/guides.py             动作指导：匹配动作、生成说明、缓存示意图
+  app/data/exercise_db.json 动作数据集（free-exercise-db，公共领域）
   app/db.py                 SQLite 表结构和迁移
 deploy/                   部署和发布脚本
   create-vm.sh              创建虚拟机、防火墙、静态 IP、服务账号、密钥
@@ -98,6 +101,7 @@ deploy/                   部署和发布脚本
   release.sh                发布新版本 App
   server/                   服务器上的安装脚本、systemd 服务、密钥读取、备份
 tools/gen_equipment_icons.py  生成器材图标
+tools/update_exercise_db.py   更新动作数据集
 docs/screenshots/         README 截图
 ```
 
@@ -140,6 +144,7 @@ gcloud config set project <项目ID>
 ```
 
 - **地址**：没有域名时自动使用 `https://<IP>.sslip.io`。
+- **时区**：服务器时区自动设成和运行部署脚本的电脑一样，「今天」和手机上一致（也可以用 `EVOLVE_TZ` 指定）。
 - **可调参数**：用 `EVOLVE_VM`、`EVOLVE_ZONE` 修改虚拟机名称和可用区，用 `EVOLVE_DOMAIN` 绑定自己的域名。
 
 **密钥**
@@ -202,5 +207,7 @@ python3 tools/gen_equipment_icons.py preview.html   # 生成全部图标，并�
 | `GET/PUT/DELETE /strength` | 各动作 / 器械的当前工作重量 |
 | `GET/PUT /equipment` | 器材目录、预设和已选器材 |
 | `GET /stats?period=week\|month\|year&offset=` | 统计、消耗热量、各肌群组数 |
+| `GET /sessions/{id}/report` · `POST /sessions/{id}/report` · `GET /reports` | 训练报告 |
+| `GET /exercise-guide?name=` · `GET /exercise-images/{id}/{n}` | 动作指导和真人示意图 |
 | `GET /app/latest` · `GET /app/download` | App 最新版本信息和安装包下载 |
 | `DELETE /data/{scope}` | 删除数据：`sessions` / `meals` / `chat` / `plans` / `strength` / `profile` / `all` |

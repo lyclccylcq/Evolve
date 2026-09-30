@@ -13,6 +13,12 @@ fi
 id evolve >/dev/null 2>&1 || useradd --system --home-dir "$APP" --shell /usr/sbin/nologin evolve
 mkdir -p "$APP/data"
 
+if [ -n "${EVOLVE_TZ:-}" ] && [ "$(timedatectl show -p Timezone --value)" != "$EVOLVE_TZ" ]; then
+    echo "==> 时区设为 $EVOLVE_TZ（原来是 $(timedatectl show -p Timezone --value)）"
+    echo "    注意：数据库里已有的时间是按原时区记录的"
+    timedatectl set-timezone "$EVOLVE_TZ"
+fi
+
 echo "==> 代码和 Python 依赖"
 rm -rf "$APP/app"
 cp -r "$SRC/backend/app" "$APP/app"

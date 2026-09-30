@@ -91,6 +91,7 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         Context ctx = h.itemView.getContext();
         h.b.index.setText(String.format(Locale.US, "%02d", numberOf(position)));
         h.b.name.setText(ex.name);
+        h.b.nameRow.setOnClickListener(v -> GuideSheet.show(v.getContext(), ex.name));
         h.b.notes.setVisibility(Format.isBlank(ex.notes) ? View.GONE : View.VISIBLE);
         h.b.notes.setText(ex.notes);
         if (Kinds.isTimed(ex)) {

@@ -30,12 +30,26 @@
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/name"
+                <!-- 点动作名查看做法和示意图 -->
+                <LinearLayout
+                    android:id="@+id/name_row"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:textAppearance="@style/TextAppearance.Evolve.Title" />
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/name"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:drawablePadding="6dp"
+                        app:drawableTint="@color/ink3"
+                        android:textAppearance="@style/TextAppearance.Evolve.Title"
+                        app:drawableEndCompat="@drawable/ic_info_small" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/progress"

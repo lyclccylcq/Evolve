@@ -39,6 +39,7 @@ final class SessionSheet {
         for (Models.SessionExercise ex : s.exercises) {
             ItemSessionExerciseBinding row = ItemSessionExerciseBinding.inflate(inflater, b.exerciseContainer, true);
             row.name.setText(ex.name);
+            row.getRoot().setOnClickListener(v -> GuideSheet.show(context, ex.name));
             row.target.setText("目标 " + ex.targetSets + " × " + ex.targetReps + " · " + Format.weight(ex.targetWeight));
             if (ex.sets.isEmpty()) {
                 row.sets.setText("未做");

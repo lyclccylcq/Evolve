@@ -49,7 +49,8 @@ SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计�
    - 用户说某个项目已经做完（例如「椭圆机做完了 30 分钟」），先确认它在当前训练里（没有就用 add_session_exercise 加上），再用 log_set 记录完成情况。
    - 已经点了「完成训练」的训练也可以继续加动作、补记，训练报告会根据新记录自动重新生成。你不能直接编辑报告，也不要说「报告已更新」，可以说「报告会按新记录重新生成」。
 10. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。
-11. 回复显示在手机聊天界面里：不要用 Markdown 标题、表格和分隔线；需要列举时用简短的「- 」列表，重点可以用 **加粗**。"""
+11. App 里点动作名称可以看到这个动作的做法和真人示意图。用户问某个动作怎么做时，简要说明要点，并提醒可以点动作名看图示。
+12. 回复显示在手机聊天界面里：不要用 Markdown 标题、表格和分隔线；需要列举时用简短的「- 」列表，重点可以用 **加粗**。"""
 
 
 def _exercise_schema(desc: str = "动作") -> dict:
@@ -744,3 +745,70 @@ def classify_muscles(names: list[str]) -> dict[str, tuple[str, list[str]]]:
     except Exception as e:
         log.warning("muscle classification failed: %s", e)
         return {}
+
+
+# ---------- 动作指导 ----------
+
+def match_exercise(name: str, catalog: str) -> int | None:
+    """从 free-exercise-db 的目录里找出和这个动作一样的一项，返回编号；没有足够接近的返回 None"""
+    tool = _tool(
+        "choose",
+        "给出最匹配的编号",
+        {
+            "index": {"type": "integer", "description": "目录里的编号；没有同一个动作（或几乎一样的变式）时填 -1"},
+            "reason": {"type": "string"},
+        },
+        ["index"],
+    )
+    messages = [
+        {"role": "system", "content": "下面是一个英文健身动作目录（编号|名称|器械）。用户给出一个中文动作名称，"
+                                      "找出目录里的同一个动作，用来给用户看真人示意图。判断顺序："
+                                      "1) 动作模式必须一样（推 / 拉的方向、髋铰链还是深蹲、单关节还是多关节）；"
+                                      "2) 在动作模式一样的里面，优先选器械也一样的；器械一样的没有时，可以选器械不同但动作一样的"
+                                      "（例如「绳索罗马尼亚硬拉」选 Romanian Deadlift，不能选 Cable Deadlifts，因为那是传统硬拉）。"
+                                      "例子：「坐姿推胸机」→ Machine Bench Press，「高位下拉」→ Wide-Grip Lat Pulldown，「椭圆机」→ Elliptical Trainer。"
+                                      "中文名称包含好几个动作（例如热身组合）时，选其中主要的那个。"
+                                      "目录里没有动作模式一样的，返回 -1，不要选只是练同一块肌肉的其他动作。\n\n" + catalog},
+        {"role": "user", "content": name},
+    ]
+    resp = _complete(messages, tools=[tool], tool_choice={"type": "function", "function": {"name": "choose"}})
+    index = int(json.loads(resp.choices[0].message.tool_calls[0].function.arguments)["index"])
+    return index if index >= 0 else None
+
+
+GUIDE_TOOL = _tool(
+    "write_guide",
+    "写动作指导",
+    {
+        "muscles": {"type": "string", "description": "目标肌群，例如「胸大肌（主要）、三角肌前束、肱三头肌」"},
+        "setup": {"type": "string", "description": "开始前的准备：器械调节、站位 / 坐姿、握法，一两句"},
+        "steps": {"type": "array", "items": {"type": "string"}, "description": "动作步骤，3-6 步，每步一句"},
+        "key_points": {"type": "array", "items": {"type": "string"}, "description": "发力要点，2-4 条"},
+        "mistakes": {"type": "array", "items": {"type": "string"}, "description": "常见错误和纠正方法，2-4 条"},
+        "breathing": {"type": "string", "description": "呼吸方式，一句；有氧写强度建议"},
+    },
+    ["muscles", "setup", "steps", "key_points", "mistakes", "breathing"],
+)
+
+
+def write_exercise_guide(name: str, source: dict | None) -> dict:
+    """用中文写动作指导；有匹配的数据集动作时参考它的英文说明，保证和示意图一致"""
+    gear = equipment.describe(svc.get_equipment_ids()).replace("\n", "；") or "未填写"
+    reference = (
+        f"参考资料（和 App 里显示的真人示意图是同一个动作）：{source['name']}\n"
+        f"主要肌群：{', '.join(source['primary'])}；辅助：{', '.join(source['secondary']) or '无'}\n"
+        + "\n".join(f"- {line}" for line in source["instructions"])
+        if source else "没有对应的参考资料，按标准做法写。"
+    )
+    messages = [
+        {"role": "system", "content": "你是经验丰富的健身教练，给在健身房自己训练的用户写动作说明。用中文，准确、具体、简洁，"
+                                      "每条一句话，不要写空话；不要用 Markdown 符号。"
+                                      "按用户给的动作名称写（器械和做法以它为准）。参考资料只用来保证动作模式和发力肌群准确，"
+                                      "它的器械可能和用户的不同，某台器械特有的细节（例如辅助踏板）不要照搬，写通用的调节方法。"
+                                      "同一个动作有几种器械版本时（例如辅助引体可以用弹力带或辅助引体机），按用户能用的器材写。"
+                                      "目标肌群按这个动作真正的主要发力肌群写。"},
+        {"role": "user", "content": f"动作：{name}\n用户能用的器材：{gear}\n{reference}"},
+    ]
+    resp = _complete(messages, tools=[GUIDE_TOOL], tool_choice={"type": "function", "function": {"name": "write_guide"}})
+    args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
+    return {k: args.get(k) for k in ("muscles", "setup", "steps", "key_points", "mistakes", "breathing")}

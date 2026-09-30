@@ -83,6 +83,13 @@ public interface Api {
     @DELETE("data/{scope}")
     Call<Models.Ok> resetData(@Path("scope") String scope);
 
+    @GET("exercise-guide")
+    Call<Models.ExerciseGuide> exerciseGuide(@Query("name") String name, @Query("refresh") boolean refresh);
+
+    /** path 形如 "Barbell_Bench_Press_-_Medium_Grip/0" */
+    @GET("exercise-images/{path}")
+    Call<ResponseBody> exerciseImage(@Path(value = "path", encoded = true) String path);
+
     @GET("app/latest")
     Call<Models.AppUpdate> appLatest();
 

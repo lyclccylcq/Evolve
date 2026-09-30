@@ -12,7 +12,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Re
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from . import ai, equipment, services as svc, stats  # noqa: E402
+from . import ai, equipment, guides, services as svc, stats  # noqa: E402
 from .db import ADDED_COLUMNS, DB_PATH, init_db  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
@@ -95,13 +95,21 @@ def start_today(background: BackgroundTasks) -> dict:
     # 之前忘了点「完成」的训练自动结束，力量数据和热量照常更新
     stale = [s for s in svc.list_sessions(10) if s["status"] == "active" and s["date"] < svc.today()]
     for s in stale:
-        _finish(s["id"], None, background)
+        _finish(s["id"], None, background, auto=True)
+    # 新的一天开始训练：之前几天和教练的对话清掉，今天训练前聊的保留
+    svc.clear_chat_before_today("coach")
     return ai.plan_today()
 
 
-def _finish(session_id: int, notes: str | None, background: BackgroundTasks) -> dict:
+def _finish(session_id: int, notes: str | None, background: BackgroundTasks, auto: bool = False) -> dict:
     session = svc.finish_session(session_id, notes)
     svc.sync_strength_from_session(session)
+    # 这次训练结束了，教练的对话从头开始；训练中的对话等报告生成后再清（报告要用）。
+    # 忘了点完成、第二天开始训练时才自动结束的，只清今天之前的，今天训练前聊的保留
+    if auto:
+        svc.clear_chat_before_today("coach")
+    else:
+        svc.clear_chat("coach")
     # 热量估算和训练报告要调 AI，放到后台，不让用户等；App 看到 pending 会等报告生成
     svc.set_report(session_id, "pending")
     background.add_task(_after_finish, session_id)
@@ -111,9 +119,8 @@ def _finish(session_id: int, notes: str | None, background: BackgroundTasks) -> 
 def _after_finish(session_id: int) -> None:
     ai.ensure_calories([svc.get_session(session_id)])
     _generate_report(session_id)
-    # 这次训练结束了：训练中的对话已经写进报告，教练的对话也从头开始
+    # 训练中的对话已经写进报告了
     svc.clear_chat(f"session-{session_id}")
-    svc.clear_chat("coach")
 
 
 def _generate_report(session_id: int) -> None:
@@ -225,6 +232,32 @@ def create_report(session_id: int, background: BackgroundTasks, force: bool = Fa
 @api.get("/reports")
 def list_reports(limit: int = 10) -> list[dict]:
     return [_report_view(r["session_id"]) | {"date": r["date"], "title": r["title"]} for r in svc.list_reports(limit)]
+
+
+# ---------- 动作指导 ----------
+
+@api.get("/exercise-guide")
+def exercise_guide(name: str, refresh: bool = False) -> dict:
+    """第一次查询某个动作时由 AI 生成（十几秒），之后直接返回缓存"""
+    try:
+        return guides.get_guide(name, refresh)
+    except ValueError:
+        raise
+    except Exception as e:
+        logging.exception("guide generation failed")
+        raise HTTPException(502, f"动作指导生成失败：{e}")
+
+
+@api.get("/exercise-images/{exercise_id}/{index}")
+def exercise_image(exercise_id: str, index: int) -> FileResponse:
+    try:
+        path = guides.image_path(exercise_id, index)
+    except KeyError as e:
+        raise svc.NotFound(str(e))
+    except Exception as e:
+        logging.exception("image download failed")
+        raise HTTPException(502, f"图片下载失败：{e}")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "max-age=2592000"})
 
 
 # ---------- 力量数据 ----------
