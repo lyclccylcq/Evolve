@@ -52,12 +52,6 @@ final class LogSetSheet {
             b.repsInput.setText(String.valueOf(firstNumber(ex.targetReps, 10)));
             b.saveButton.setText("记录完成");
         } else {
-            b.subtitle.setText("第 " + (ex.sets.size() + 1) + " 组 · 目标 " + ex.targetReps + " × "
-                    + Format.weight(ex.targetWeight));
-            if (Kinds.isSeconds(ex)) {
-                b.repsLabel.setText("时长");
-                b.repsUnit.setText("秒");
-            }
             // 默认用上一组的数据，第一组用目标值
             double weight = ex.targetWeight;
             int reps = firstNumber(ex.targetReps, 8);
@@ -65,6 +59,15 @@ final class LogSetSheet {
                 Models.SetLog last = ex.sets.get(ex.sets.size() - 1);
                 weight = last.weight;
                 reps = last.reps;
+            }
+            // 核心动作不负重时不显示重量（不是「自重 0kg」），做负重卷腹这类才显示
+            boolean bodyweightCore = "core".equals(ex.kind) && weight <= 0;
+            b.subtitle.setText("第 " + (ex.sets.size() + 1) + " 组 · 目标 " + ex.targetReps
+                    + (bodyweightCore ? "" : " × " + Format.weight(ex.targetWeight)));
+            if (bodyweightCore) b.weightBlock.setVisibility(View.GONE);
+            if (Kinds.isSeconds(ex)) {
+                b.repsLabel.setText("时长");
+                b.repsUnit.setText("秒");
             }
             b.weightInput.setText(Format.num(weight));
             b.repsInput.setText(String.valueOf(reps));

@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- App 内更新：下载新版本安装包后调起系统安装界面 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 组间休息 / 计时常驻通知栏，结束时震动提醒 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <!-- 自建后端通常是局域网 http 地址，所以允许明文流量 -->
     <application
@@ -34,6 +40,15 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.SettingsActivity" />
         <activity android:name=".ui.ReportActivity" />
+
+        <service
+            android:name=".timer.TimerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Workout rest countdown and exercise stopwatch shown while training" />
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"

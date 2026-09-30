@@ -66,51 +66,47 @@ def put_profile(patch: dict) -> dict:
 
 @api.get("/program")
 def get_program() -> dict:
-    program = svc.get_active_program()
+    program = ai.ensure_weekly_program(svc.get_active_program())
     if not program:
-        return {"program": None, "next_day_index": None}
-    return {"program": program, "next_day_index": svc.next_day_index(program)}
+        return {"program": None, "today_index": None, "week": []}
+    return {"program": program, "today_index": svc.today_index(), "week": svc.week_overview(program)}
 
 
 # ---------- 训练 ----------
 
 @api.get("/today")
 def get_today() -> dict:
-    program = svc.get_active_program()
-    next_day = None
+    """训练页：进行中（或刚完成）的这次训练 + 周计划里今天安排了什么"""
+    program = ai.ensure_weekly_program(svc.get_active_program())
+    plan_day = None
+    week = []
     if program:
-        idx = svc.next_day_index(program)
-        next_day = {"index": idx, "name": program["days"][idx]["name"]}
+        week = svc.week_overview(program)
+        plan_day = week[svc.today_index()]
     return {
-        "session": svc.get_today_session(),
+        "session": svc.get_current_session(),
         "has_program": program is not None,
-        "next_day": next_day,
+        "plan_day": plan_day,
+        "week": week,
+        # 兼容 1.5 及以前的 App
+        "next_day": {"index": plan_day["index"], "name": plan_day["name"]} if plan_day else None,
     }
 
 
 @api.post("/today/start")
-def start_today(background: BackgroundTasks) -> dict:
-    existing = svc.get_today_session()
-    if existing and existing["status"] == "active":
+def start_today() -> dict:
+    """开始一次新的训练。已经有进行中的训练时直接返回它：一次训练必须点「完成」才算结束，不按日期切换"""
+    existing = svc.get_active_session()
+    if existing:
         return existing
-    # 之前忘了点「完成」的训练自动结束，力量数据和热量照常更新
-    stale = [s for s in svc.list_sessions(10) if s["status"] == "active" and s["date"] < svc.today()]
-    for s in stale:
-        _finish(s["id"], None, background, auto=True)
-    # 新的一天开始训练：之前几天和教练的对话清掉，今天训练前聊的保留
-    svc.clear_chat_before_today("coach")
     return ai.plan_today()
 
 
-def _finish(session_id: int, notes: str | None, background: BackgroundTasks, auto: bool = False) -> dict:
+def _finish(session_id: int, notes: str | None, background: BackgroundTasks) -> dict:
     session = svc.finish_session(session_id, notes)
     svc.sync_strength_from_session(session)
-    # 这次训练结束了，教练的对话从头开始；训练中的对话等报告生成后再清（报告要用）。
-    # 忘了点完成、第二天开始训练时才自动结束的，只清今天之前的，今天训练前聊的保留
-    if auto:
-        svc.clear_chat_before_today("coach")
-    else:
-        svc.clear_chat("coach")
+    # 这次训练结束了，教练的对话从头开始；训练中的对话等报告生成后再清（报告要用）
+    svc.clear_chat("coach")
     # 热量估算和训练报告要调 AI，放到后台，不让用户等；App 看到 pending 会等报告生成
     svc.set_report(session_id, "pending")
     background.add_task(_after_finish, session_id)

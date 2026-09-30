@@ -1,7 +1,7 @@
 """业务逻辑。HTTP 接口和 AI 工具调用共用这一层，保证两边行为一致。"""
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from .db import connect
@@ -85,11 +85,15 @@ def clean_day_name(name: str) -> str:
 
 
 def _clean_days(days: list[dict]) -> list[dict]:
-    cleaned = [clean_day_name(d["name"]) for d in days]
-    # 去掉编号后重名（例如「上肢A」「上肢B」都变成「上肢」）就先保留原名，开始训练前由 AI 改成描述性名称
-    if len(set(cleaned)) < len(cleaned):
-        return days
-    return [{**d, "name": n} for d, n in zip(days, cleaned)]
+    """去掉编号。原本不同的两天去掉编号后重名（例如「上肢A」「上肢B」都变成「上肢」）时保留原名，
+    开始训练前由 AI 改成描述性名称；原本就同名的（例如两个「有氧」日）不算冲突"""
+    originals: dict[str, set[str]] = {}
+    for d in days:
+        originals.setdefault(clean_day_name(d["name"]), set()).add(d["name"])
+    return [
+        {**d, "name": n} if len(originals[n]) == 1 else d
+        for d, n in ((d, clean_day_name(d["name"])) for d in days)
+    ]
 
 
 def normalize_program_names() -> None:
@@ -108,9 +112,36 @@ def normalize_program_names() -> None:
                 conn.execute("UPDATE session SET title = ? WHERE id = ?", (title, row["id"]))
 
 
+WEEKDAY_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+# strength 力量日（含热身、核心、有氧）/ cardio 有氧日（不练力量）/ rest 休息日
+DAY_TYPES = ("strength", "cardio", "rest")
+
+
+def today_index() -> int:
+    """周计划里今天是第几天：周一 0 … 周日 6"""
+    return date.today().weekday()
+
+
+def is_weekly(program: dict | None) -> bool:
+    return bool(program) and len(program["days"]) == 7 and all(d.get("type") in DAY_TYPES for d in program["days"])
+
+
+def _check_day(day: dict) -> None:
+    if day.get("type") not in DAY_TYPES:
+        raise ValueError(f"「{day.get('name')}」的 type 必须是 {DAY_TYPES} 之一")
+    if day["type"] != "rest" and not day.get("exercises"):
+        raise ValueError(f"「{day.get('name')}」不是休息日，需要安排动作")
+    if day["type"] == "cardio" and any(e.get("kind") == "strength" for e in day.get("exercises", [])):
+        raise ValueError(f"「{day.get('name')}」是有氧日，不要安排力量动作")
+
+
 def set_program(name: str, description: str, days: list[dict]) -> dict:
-    if not days:
-        raise ValueError("训练规划至少需要一天")
+    """周计划：按周一到周日顺序的 7 天，每天是力量日、有氧日或休息日"""
+    if len(days) != 7:
+        raise ValueError(f"周计划必须正好 7 天（周一到周日），现在是 {len(days)} 天")
+    for day in days:
+        day.setdefault("exercises", [])
+        _check_day(day)
     days = _clean_days(days)
     with connect() as conn:
         conn.execute("UPDATE program SET active = 0")
@@ -127,6 +158,10 @@ def update_program_day(day_index: int, day: dict) -> dict:
         raise NotFound("还没有训练规划")
     if not 0 <= day_index < len(program["days"]):
         raise ValueError(f"day_index 超出范围 (0..{len(program['days']) - 1})")
+    day.setdefault("exercises", [])
+    if is_weekly(program):
+        day.setdefault("type", program["days"][day_index].get("type", "strength"))
+        _check_day(day)
     program["days"][day_index] = day
     program["days"] = _clean_days(program["days"])
     with connect() as conn:
@@ -137,17 +172,31 @@ def update_program_day(day_index: int, day: dict) -> dict:
     return program
 
 
-def next_day_index(program: dict) -> int:
-    """规划按顺序循环：上一次完成（或进行中）的训练日的下一天。"""
+def week_overview(program: dict) -> list[dict]:
+    """本周一到周日：计划内容 + 那天实际的训练"""
+    monday = date.today() - timedelta(days=today_index())
+    dates = [(monday + timedelta(days=i)).isoformat() for i in range(7)]
     with connect() as conn:
-        row = conn.execute(
-            "SELECT day_index FROM session WHERE program_id = ? AND day_index IS NOT NULL "
-            "ORDER BY id DESC LIMIT 1",
-            (program["id"],),
-        ).fetchone()
-    if not row:
-        return 0
-    return (row["day_index"] + 1) % len(program["days"])
+        rows = conn.execute(
+            "SELECT date, title, status FROM session WHERE date BETWEEN ? AND ? ORDER BY id",
+            (dates[0], dates[-1]),
+        ).fetchall()
+    done: dict[str, list[dict]] = {}
+    for r in rows:
+        done.setdefault(r["date"], []).append({"title": r["title"], "status": r["status"]})
+    return [
+        {
+            "index": i,
+            "weekday": WEEKDAY_NAMES[i],
+            "date": dates[i],
+            "name": d["name"],
+            "type": d.get("type", "strength"),
+            "focus": d.get("focus", ""),
+            "is_today": i == today_index(),
+            "sessions": done.get(dates[i], []),
+        }
+        for i, d in enumerate(program["days"])
+    ]
 
 
 # ---------- 训练记录 ----------
@@ -194,12 +243,32 @@ def session_minutes(session: dict) -> int:
     return round(max(span, len(sets) * 2.5) + timed) if (sets or timed) else 0
 
 
-def get_today_session() -> dict | None:
+# 完成后多久内训练页仍显示这次训练（方便补记、看报告）
+RECENT_FINISH_HOURS = 16
+
+
+def get_active_session() -> dict | None:
+    """进行中的训练，不管是哪天开始的（夜里练到第二天也还是同一次）"""
+    with connect() as conn:
+        row = conn.execute("SELECT id FROM session WHERE status = 'active' ORDER BY id DESC LIMIT 1").fetchone()
+    return get_session(row["id"]) if row else None
+
+
+def get_current_session() -> dict | None:
+    """训练页显示的训练：进行中的；没有的话，最近刚完成的那次"""
+    active = get_active_session()
+    if active:
+        return active
+    since = (datetime.now() - timedelta(hours=RECENT_FINISH_HOURS)).strftime("%Y-%m-%d %H:%M:%S")
     with connect() as conn:
         row = conn.execute(
-            "SELECT id FROM session WHERE date = ? ORDER BY id DESC LIMIT 1", (today(),)
+            "SELECT id FROM session WHERE status = 'done' AND finished_at >= ? ORDER BY finished_at DESC LIMIT 1",
+            (since,),
         ).fetchone()
     return get_session(row["id"]) if row else None
+
+
+# 兼容旧名称
 
 
 def create_session(
@@ -691,10 +760,12 @@ def clear_chat(thread: str) -> None:
         conn.execute("DELETE FROM chat_message WHERE thread = ?", (thread,))
 
 
-def clear_chat_before_today(thread: str) -> None:
-    """删掉今天之前的对话，今天训练前聊的内容保留"""
+def recent_days(days: int = 7) -> list[dict]:
+    since = (date.today() - timedelta(days=days)).isoformat()
     with connect() as conn:
-        conn.execute("DELETE FROM chat_message WHERE thread = ? AND created_at < ?", (thread, today()))
+        ids = [r["id"] for r in conn.execute(
+            "SELECT id FROM session WHERE date >= ? ORDER BY date, id", (since,))]
+    return [get_session(i) for i in ids]
 
 
 def summarize_session(session: dict) -> str:

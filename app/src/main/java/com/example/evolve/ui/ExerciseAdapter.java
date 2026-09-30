@@ -1,6 +1,7 @@
 package com.example.evolve.ui;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -18,6 +19,7 @@ import com.example.evolve.data.Kinds;
 import com.example.evolve.data.Models;
 import com.example.evolve.databinding.ItemEquipmentHeaderBinding;
 import com.example.evolve.databinding.ItemExerciseBinding;
+import com.example.evolve.timer.WorkoutTimer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,13 +42,16 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     /** 分组标题（String）或动作 */
     private final List<Object> rows = new ArrayList<>();
     private boolean editable;
+    /** 训练进行中才显示计时器；完成后只能手动补记 */
+    private boolean live;
 
     ExerciseAdapter(Listener listener) {
         this.listener = listener;
     }
 
-    void submit(List<Models.SessionExercise> exercises, boolean editable) {
+    void submit(List<Models.SessionExercise> exercises, boolean editable, boolean live) {
         this.editable = editable;
+        this.live = live;
         rows.clear();
         List<List<Models.SessionExercise>> groups = new ArrayList<>();
         for (int i = 0; i < Kinds.ORDER.length; i++) groups.add(new ArrayList<>());
@@ -111,8 +116,7 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         int done = ex.sets.size();
         boolean complete = done >= ex.targetSets;
         boolean seconds = Kinds.isSeconds(ex);
-        h.b.target.setText(ex.targetSets + " × " + ex.targetReps + (seconds ? "" : " 次") + " · "
-                + Format.weight(ex.targetWeight) + (ex.restSec > 0 ? " · 休息 " + Format.rest(ex.restSec) : ""));
+        h.b.target.setText(targetText(ex, seconds));
         setProgress(h, ctx, complete, done + " / " + ex.targetSets);
 
         h.b.setsGroup.removeAllViews();
@@ -121,8 +125,8 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             TextView slot = slot(ctx);
             if (i < done) {
                 Models.SetLog set = ex.sets.get(i);
-                String reps = seconds ? set.reps + "秒" : String.valueOf(set.reps);
-                slot.setText(set.weight > 0 ? Format.num(set.weight) + " × " + reps : reps + (seconds ? "" : " 次"));
+                String reps = seconds ? set.reps + " 秒" : set.reps + " 次";
+                slot.setText(set.weight > 0 ? Format.num(set.weight) + " × " + set.reps + (seconds ? " 秒" : "") : reps);
                 slot.setBackgroundResource(R.drawable.bg_slot_done);
                 slot.setTextColor(ContextCompat.getColor(ctx, R.color.ink));
                 if (editable) slot.setOnClickListener(v -> listener.onDeleteSet(ex, set));
@@ -134,13 +138,33 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             h.b.setsGroup.addView(slot);
         }
         h.b.setsGroup.setVisibility(View.VISIBLE);
-        h.b.logButton.setVisibility(editable ? View.VISIBLE : View.GONE);
-        h.b.logButton.setText(complete ? "再加一组" : "记录第 " + (done + 1) + " 组");
-        h.b.logButton.setIconResource(R.drawable.ic_add);
-        h.b.logButton.setOnClickListener(v -> listener.onLogSet(ex));
+
+        if (seconds) {
+            // 平板支撑这类：卡片上直接计时，计完一组自动记录并开始组间休息
+            h.b.logButton.setVisibility(View.GONE);
+            bindTimer(h, ex, "目标 " + WorkoutTimer.targetSeconds(ex) + " 秒 · 第 " + (done + 1) + " 组");
+        } else {
+            hideTimer(h);
+            h.b.logButton.setVisibility(editable ? View.VISIBLE : View.GONE);
+            h.b.logButton.setText(complete ? "再加一组" : "记录第 " + (done + 1) + " 组");
+            h.b.logButton.setIconResource(R.drawable.ic_add);
+            h.b.logButton.setOnClickListener(v -> listener.onLogSet(ex));
+        }
     }
 
-    /** 热身和有氧：按时长记录一次就算完成 */
+    /** 核心动作不负重时不显示「自重」，按次数或秒数显示；力量动作照常显示重量 */
+    private static String targetText(Models.SessionExercise ex, boolean seconds) {
+        String reps = ex.targetReps == null ? "" : ex.targetReps.replace("秒", "").trim();
+        String text = ex.targetSets + " × " + reps + (seconds ? " 秒" : " 次");
+        if (ex.targetWeight > 0) {
+            text += " · " + Format.weight(ex.targetWeight);
+        } else if (!"core".equals(ex.kind)) {
+            text += " · 自重";
+        }
+        return text + (ex.restSec > 0 ? " · 休息 " + Format.rest(ex.restSec) : "");
+    }
+
+    /** 热身和有氧：卡片上正向计时，点「完成」记录时长；做完一次就算完成 */
     private void bindTimed(Holder h, Context ctx, Models.SessionExercise ex) {
         boolean done = !ex.sets.isEmpty();
         h.b.target.setText(ex.targetReps);
@@ -156,11 +180,53 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             h.b.setsGroup.addView(slot);
         }
         h.b.setsGroup.setVisibility(done ? View.VISIBLE : View.GONE);
-        // 做完就不再显示按钮；时长记错了点一下时长可以删除重记
-        h.b.logButton.setVisibility(editable && !done ? View.VISIBLE : View.GONE);
-        h.b.logButton.setText("完成");
-        h.b.logButton.setIconResource(R.drawable.ic_check);
-        h.b.logButton.setOnClickListener(v -> listener.onLogSet(ex));
+        h.b.logButton.setVisibility(View.GONE);
+        // 做完就收起计时；时长记错了点一下时长可以删除重记
+        if (done && !WorkoutTimer.get().isTiming(ex.id)) {
+            hideTimer(h);
+        } else {
+            bindTimer(h, ex, "目标 " + ex.targetReps);
+        }
+    }
+
+    /** 卡片上的计时器：只有正在计时的那一项在走，其余显示 00:00 */
+    private void bindTimer(Holder h, Models.SessionExercise ex, String hint) {
+        WorkoutTimer timer = WorkoutTimer.get();
+        boolean mine = timer.isTiming(ex.id);
+        boolean other = timer.mode() == WorkoutTimer.Mode.STOPWATCH && !mine;
+        h.b.timerRow.setVisibility(editable && live ? View.VISIBLE : View.GONE);
+        // 计时中隐藏「手动填写」但保留位置，避免卡片变矮、列表跳动
+        h.b.manualButton.setVisibility(!editable ? View.GONE : mine ? View.INVISIBLE : View.VISIBLE);
+        h.b.manualButton.setText(live ? "手动填写" : "补记");
+        h.b.manualButton.setOnClickListener(v -> listener.onLogSet(ex));
+        if (!editable || !live) return;
+
+        long elapsed = mine ? timer.elapsedMs() : 0;
+        h.b.timerText.setBase(SystemClock.elapsedRealtime() - elapsed);
+        if (mine && timer.isRunning()) {
+            h.b.timerText.start();
+        } else {
+            h.b.timerText.stop();
+        }
+        h.b.timerHint.setText(other ? "先结束正在计时的项目" : mine && !timer.isRunning() ? "已暂停 · " + hint : hint);
+
+        h.b.timerToggle.setIconResource(mine && timer.isRunning() ? R.drawable.ic_pause : R.drawable.ic_play);
+        h.b.timerToggle.setEnabled(!other);
+        h.b.timerToggle.setOnClickListener(v -> {
+            if (mine) {
+                timer.toggleStopwatch(v.getContext());
+            } else {
+                timer.startStopwatch(v.getContext(), ex);
+            }
+        });
+        h.b.timerFinish.setEnabled(mine);
+        h.b.timerFinish.setOnClickListener(v -> timer.finishStopwatch(v.getContext()));
+    }
+
+    private static void hideTimer(Holder h) {
+        h.b.timerText.stop();
+        h.b.timerRow.setVisibility(View.GONE);
+        h.b.manualButton.setVisibility(View.GONE);
     }
 
     private static void setProgress(Holder h, Context ctx, boolean complete, String text) {

@@ -1,9 +1,17 @@
 package com.example.evolve.ui;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.widget.Toast;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
@@ -12,6 +20,7 @@ import com.example.evolve.R;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Prefs;
 import com.example.evolve.databinding.ActivityMainBinding;
+import com.example.evolve.timer.WorkoutTimer;
 
 public class MainActivity extends AppCompatActivity {
     static final int TAB_TODAY = 0;
@@ -67,7 +76,24 @@ public class MainActivity extends AppCompatActivity {
         } else {
             Updater.checkOnLaunch(this);
         }
+        requestNotificationPermission();
+        WorkoutTimer.get().restore(this);
     }
+
+    /** 休息倒计时常驻通知栏、休息结束提醒都需要通知权限（Android 13 起要单独申请） */
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) return;
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS);
+    }
+
+    private final ActivityResultLauncher<String> notificationPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                if (!granted) {
+                    Toast.makeText(this, "没有通知权限：休息结束时只会震动，通知栏不会显示计时", Toast.LENGTH_LONG).show();
+                }
+            });
 
     @Override
     protected void onResume() {

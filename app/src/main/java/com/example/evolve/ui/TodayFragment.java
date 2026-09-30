@@ -2,7 +2,7 @@ package com.example.evolve.ui;
 
 import android.graphics.Typeface;
 import android.os.Bundle;
-import android.os.CountDownTimer;
+import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.StyleSpan;
@@ -14,9 +14,11 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.example.evolve.R;
 import com.example.evolve.data.Api;
 import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
@@ -25,18 +27,24 @@ import com.example.evolve.data.Kinds;
 import com.example.evolve.data.Models;
 import com.example.evolve.data.Stats;
 import com.example.evolve.databinding.FragmentTodayBinding;
+import com.example.evolve.databinding.ItemWeekDayBinding;
+import com.example.evolve.timer.WorkoutTimer;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.Calendar;
-import java.util.Locale;
 
-public class TodayFragment extends Fragment {
+/**
+ * 训练页。显示进行中的这次训练（不管哪天开始的，夜里练过零点也还是同一次），
+ * 完成后继续显示一段时间方便补记和看报告；没有训练时显示周计划里今天的安排。
+ */
+public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
+    private static final String[] WEEK_SHORT = {"一", "二", "三", "四", "五", "六", "日"};
+
     private FragmentTodayBinding b;
     private ExerciseAdapter adapter;
     private Models.Today today;
-    private CountDownTimer restTimer;
     private long promptedFinishFor = -1;
 
     @Override
@@ -74,6 +82,7 @@ public class TodayFragment extends Fragment {
                 start();
             }
         });
+        b.nextButton.setOnClickListener(v -> start());
         b.chatButton.setOnClickListener(v -> {
             Models.Session s = session();
             if (s == null) return;
@@ -85,7 +94,14 @@ public class TodayFragment extends Fragment {
         });
         b.finishButton.setOnClickListener(v -> confirmFinish());
         b.programButton.setOnClickListener(v -> showProgram());
-        b.restSkip.setOnClickListener(v -> stopRestTimer());
+        b.weekStrip.setOnClickListener(v -> showProgram());
+        b.restSkip.setOnClickListener(v -> WorkoutTimer.get().skipRest(requireContext()));
+        b.restAdd.setOnClickListener(v -> WorkoutTimer.get().addRest(requireContext(), 30));
+        // 通知栏服务没跑起来时（例如被系统限制），在这里兜底结束休息
+        b.restTime.setOnChronometerTickListener(c -> WorkoutTimer.get().checkRestEnded(requireContext()));
+
+        WorkoutTimer.get().addListener(this);
+        renderRest();
     }
 
     @Override
@@ -101,10 +117,46 @@ public class TodayFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
-        stopRestTimer();
+        WorkoutTimer.get().removeListener(this);
+        b.restTime.stop();
         b = null;
         super.onDestroyView();
     }
+
+    // ---------- 计时（和通知栏同步） ----------
+
+    @Override
+    public void onTimerChanged() {
+        if (b == null) return;
+        renderRest();
+        adapter.notifyDataSetChanged();
+    }
+
+    @Override
+    public void onSessionUpdated(Models.Session session) {
+        if (b == null || today == null) return;
+        showSession(session);
+        if (allDone(session)) promptFinish(session);
+    }
+
+    private void renderRest() {
+        WorkoutTimer timer = WorkoutTimer.get();
+        boolean resting = timer.mode() == WorkoutTimer.Mode.REST;
+        b.restCard.setVisibility(resting ? View.VISIBLE : View.GONE);
+        // 休息条浮在底部，给列表留出位置，最后一个动作不被挡住
+        float density = getResources().getDisplayMetrics().density;
+        b.scrollContent.setPadding(0, 0, 0, (int) ((resting ? 120 : 24) * density));
+        if (!resting) {
+            b.restTime.stop();
+            return;
+        }
+        String next = timer.restNext();
+        b.restLabel.setText(next.isEmpty() ? "组间休息" : "组间休息 · 下一组：" + next);
+        b.restTime.setBase(SystemClock.elapsedRealtime() + timer.restRemainingMs());
+        b.restTime.start();
+    }
+
+    // ---------- 数据 ----------
 
     private Api api() {
         return ApiClient.get(requireContext());
@@ -134,33 +186,54 @@ public class TodayFragment extends Fragment {
 
     private void render() {
         Models.Session s = session();
-        String date = Format.friendlyDate(Format.isoDate(Calendar.getInstance()));
+        Models.PlanDay plan = today.planDay;
+        String todayDate = Format.isoDate(Calendar.getInstance());
+        renderWeek();
+        b.nextButton.setVisibility(View.GONE);
 
         if (s == null) {
             b.progressBlock.setVisibility(View.GONE);
             b.activeActions.setVisibility(View.GONE);
             b.sectionLabel.setVisibility(View.GONE);
-            b.startButton.setVisibility(View.VISIBLE);
             b.notesText.setVisibility(View.VISIBLE);
-            adapter.submit(null, false);
-            if (!today.hasProgram) {
-                b.dateText.setText(date);
+            adapter.submit(null, false, false);
+            b.dateText.setText("今天 · " + Format.friendlyDate(todayDate));
+            if (!today.hasProgram || plan == null) {
                 b.titleText.setText("开始之前");
-                b.notesText.setText("还没有训练规划。先在「我的」里填好身体数据和训练背景，再去「教练」让 AI 为你制定一个循环训练规划。");
+                b.notesText.setText("还没有训练计划。先在「我的」里填好身体数据和训练背景，再去「教练」让 AI 为你制定一周的训练计划。");
+                b.startButton.setVisibility(View.VISIBLE);
                 b.startButton.setText("去和教练聊聊");
                 b.programButton.setVisibility(View.GONE);
+                return;
+            }
+            b.programButton.setVisibility(View.VISIBLE);
+            if (plan.trained()) {
+                // 今天的已经练完（完成超过一段时间后不再显示那次训练）
+                b.titleText.setText("今天已完成");
+                b.notesText.setText(plan.name + " 已经练完了，好好恢复。" + tomorrowText(plan));
+                b.startButton.setVisibility(View.GONE);
+                b.nextButton.setVisibility(View.VISIBLE);
+                b.nextButton.setText("还想加练（轻松有氧 + 核心）");
+            } else if (plan.isRest()) {
+                b.titleText.setText("今天休息");
+                b.notesText.setText(Format.isBlank(plan.focus) ? "好好恢复：拉伸、散步、睡够觉。" : plan.focus);
+                b.startButton.setVisibility(View.GONE);
+                b.nextButton.setVisibility(View.VISIBLE);
+                b.nextButton.setText("今天还是想练一会（轻松有氧）");
             } else {
-                b.dateText.setText("今天 · " + date + " · 下一次训练");
-                b.titleText.setText(today.nextDay.name);
-                b.notesText.setText("AI 会参考你之前的表现，安排今天每个动作的具体重量。");
-                b.startButton.setText("开始今天的训练");
-                b.programButton.setVisibility(View.VISIBLE);
+                b.titleText.setText(plan.name);
+                b.notesText.setText((Format.isBlank(plan.focus) ? "" : plan.focus + "\n")
+                        + "AI 会参考你最近几天的训练，安排今天每个动作的具体内容。");
+                b.startButton.setVisibility(View.VISIBLE);
+                b.startButton.setText(plan.isCardio() ? "开始今天的有氧" : "开始今天的训练");
             }
             return;
         }
 
         boolean active = s.isActive();
-        b.dateText.setText("今天 · " + date + (active ? "" : " · 已完成"));
+        String started = todayDate.equals(s.date) ? "今天 · " + Format.friendlyDate(s.date)
+                : Format.friendlyDate(s.date) + "开始";
+        b.dateText.setText(active ? started : started + " · 已完成");
         b.titleText.setText(s.title);
         b.notesText.setText(s.notes);
         b.notesText.setVisibility(Format.isBlank(s.notes) ? View.GONE : View.VISIBLE);
@@ -170,10 +243,50 @@ public class TodayFragment extends Fragment {
         b.activeActions.setVisibility(View.VISIBLE);
         b.finishButton.setVisibility(active ? View.VISIBLE : View.GONE);
         b.chatButton.setText(active ? "问教练" : "查看训练报告");
+        if (!active && plan != null) {
+            // 这次已经结束了。今天的计划练过了就只提供加练（不会重复同样的部位）；
+            // 夜里练过零点的，今天的计划还没练，可以开始今天的
+            b.nextButton.setVisibility(View.VISIBLE);
+            b.nextButton.setText(plan.trained() ? "还想加练（轻松有氧 + 核心）"
+                    : plan.isRest() ? "今天是休息日，还是想练一会" : "开始今天的训练：" + plan.name);
+            if (plan.trained() && Format.isBlank(s.notes)) {
+                b.notesText.setVisibility(View.VISIBLE);
+                b.notesText.setText(tomorrowText(plan).trim());
+            }
+        }
         b.sectionLabel.setVisibility(View.VISIBLE);
         renderProgress(s);
-        // 点了「完成训练」之后也能补记（例如力量练完才做的有氧），报告会按新记录重新生成
-        adapter.submit(s.exercises, true);
+        // 点了「完成」之后也能补记（例如力量练完才做的有氧），报告会按新记录重新生成
+        adapter.submit(s.exercises, true, active);
+    }
+
+    private String tomorrowText(Models.PlanDay plan) {
+        if (today.week == null || today.week.size() != 7) return "";
+        Models.PlanDay next = today.week.get((plan.index + 1) % 7);
+        return "\n明天：" + (next.isRest() ? "休息" : next.name);
+    }
+
+    /** 本周一到周日：今天高亮，练过的打勾 */
+    private void renderWeek() {
+        b.weekStrip.removeAllViews();
+        boolean show = today.week != null && today.week.size() == 7;
+        b.weekStrip.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        for (int i = 0; i < 7; i++) {
+            Models.PlanDay d = today.week.get(i);
+            ItemWeekDayBinding item = ItemWeekDayBinding.inflate(getLayoutInflater(), b.weekStrip, true);
+            item.weekday.setText(WEEK_SHORT[i]);
+            item.type.setText(d.isRest() ? "休" : d.isCardio() ? "有氧" : "力量");
+            item.type.setTextColor(ContextCompat.getColor(requireContext(),
+                    d.isRest() ? R.color.ink3 : d.isCardio() ? R.color.accent : R.color.ink));
+            item.mark.setText(d.trained() ? "✓" : d.isToday ? "今天" : "");
+            item.mark.setTextColor(ContextCompat.getColor(requireContext(), d.trained() ? R.color.accent : R.color.ink2));
+            if (d.isToday) {
+                item.getRoot().setBackgroundResource(R.drawable.bg_week_today);
+                item.weekday.setTypeface(null, Typeface.BOLD);
+                item.weekday.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink));
+            }
+        }
     }
 
     private void renderProgress(Models.Session s) {
@@ -188,17 +301,20 @@ public class TodayFragment extends Fragment {
     private void showSession(Models.Session updated) {
         today.session = updated;
         renderProgress(updated);
-        adapter.submit(updated.exercises, true);
+        adapter.submit(updated.exercises, true, updated.isActive());
     }
 
     private void start() {
         b.startButton.setEnabled(false);
+        b.nextButton.setEnabled(false);
         b.startButton.setText("AI 正在安排…");
+        b.nextButton.setText("AI 正在安排…");
         b.loading.setVisibility(View.VISIBLE);
         api().startToday().enqueue(new ApiCallback<Models.Session>(this) {
             @Override
             public void onFinally() {
                 b.startButton.setEnabled(true);
+                b.nextButton.setEnabled(true);
                 b.loading.setVisibility(View.GONE);
             }
 
@@ -210,7 +326,7 @@ public class TodayFragment extends Fragment {
             @Override
             public void onError(String message) {
                 super.onError(message);
-                b.startButton.setText("开始今天的训练");
+                render();
             }
         });
     }
@@ -223,13 +339,21 @@ public class TodayFragment extends Fragment {
                 if (!updated.isActive()) {
                     Toast.makeText(requireContext(), "已补记，训练报告会按新记录重新生成", Toast.LENGTH_SHORT).show();
                 } else if (allDone(updated)) {
-                    stopRestTimer();
+                    WorkoutTimer.get().skipRest(requireContext());
                     promptFinish(updated);
-                } else {
-                    startRestTimer(ex.restSec);
+                } else if (!Kinds.isTimed(ex) && ex.restSec > 0) {
+                    Models.SessionExercise current = find(updated, ex.id);
+                    WorkoutTimer.get().startRest(requireContext(), ex.restSec,
+                            current == null ? "" : WorkoutTimer.nextLabel(updated, current));
                 }
             }
         });
+    }
+
+    @Nullable
+    private static Models.SessionExercise find(Models.Session s, long id) {
+        for (Models.SessionExercise ex : s.exercises) if (ex.id == id) return ex;
+        return null;
     }
 
     /** 每个动作都做够了目标组数（热身、有氧记录过一次就算） */
@@ -241,22 +365,24 @@ public class TodayFragment extends Fragment {
         return true;
     }
 
-    /** 全部做完时主动提示，同一次训练只提示一次 */
+    /** 全部做完时主动提示完成这次训练，同一次训练只提示一次 */
     private void promptFinish(Models.Session s) {
         if (promptedFinishFor == s.id) return;
         promptedFinishFor = s.id;
         new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("今天的训练全部完成了")
-                .setMessage("完成训练后，教练会马上分析今天的数据并生成报告，拉伸完就能看。")
+                .setTitle("这次训练全部完成了")
+                .setMessage("点「完成本次训练」后，教练会马上分析这次的数据并生成报告，拉伸完就能看；和教练的对话也会清空，下次训练重新开始。")
                 .setNegativeButton("再练一会", null)
-                .setPositiveButton("完成训练", (d, which) -> confirmFinish())
+                .setPositiveButton("完成本次训练", (d, which) -> confirmFinish())
                 .show();
     }
 
     private void confirmDeleteSet(Models.SessionExercise ex, Models.SetLog set) {
+        String what = Kinds.isTimed(ex) ? set.reps + " 分钟"
+                : set.weight > 0 ? Format.num(set.weight) + " kg × " + set.reps : set.reps + (Kinds.isSeconds(ex) ? " 秒" : " 次");
         new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("删除这一组？")
-                .setMessage(ex.name + "：" + Format.num(set.weight) + " kg × " + set.reps + " 次")
+                .setTitle("删除这条记录？")
+                .setMessage(ex.name + "：" + what)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("删除", (dialog, which) ->
                         api().deleteSet(set.id).enqueue(new ApiCallback<Models.Session>(this) {
@@ -270,7 +396,7 @@ public class TodayFragment extends Fragment {
 
     private void confirmDeleteExercise(Models.SessionExercise ex) {
         new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("从今天的训练里删除这个动作？")
+                .setTitle("从这次训练里删除这个动作？")
                 .setMessage(ex.name + (ex.sets.isEmpty() ? "" : "，已记录的 " + ex.sets.size() + " 组也会一起删除。"))
                 .setNegativeButton("取消", null)
                 .setPositiveButton("删除", (dialog, which) ->
@@ -287,7 +413,7 @@ public class TodayFragment extends Fragment {
         Models.Session s = session();
         if (s == null) return;
         TextInputLayout layout = new TextInputLayout(requireContext());
-        layout.setHint("今天感觉如何？（可选）");
+        layout.setHint("这次感觉如何？（可选）");
         TextInputEditText notes = new TextInputEditText(layout.getContext());
         layout.addView(notes);
         int pad = (int) (24 * getResources().getDisplayMetrics().density);
@@ -298,13 +424,14 @@ public class TodayFragment extends Fragment {
         int done = Stats.doneSets(s);
         int target = Stats.targetSets(s);
         new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("完成今天的训练？")
+                .setTitle("完成本次训练？")
                 .setMessage((done < target ? "还有 " + (target - done) + " 组没做。" : "")
-                        + "写几句感受，教练会结合今天的数据生成训练报告。")
+                        + "完成后教练会生成训练报告，和教练的对话会清空。写几句感受，报告会参考。")
                 .setView(wrap)
                 .setNegativeButton("继续练", null)
                 .setPositiveButton("完成", (dialog, which) -> {
-                    stopRestTimer();
+                    WorkoutTimer.get().skipRest(requireContext());
+                    WorkoutTimer.get().cancelStopwatch(requireContext());
                     String text = notes.getText() == null ? "" : notes.getText().toString().trim();
                     api().finishSession(s.id, new Models.FinishRequest(text.isEmpty() ? null : text))
                             .enqueue(new ApiCallback<Models.Session>(this) {
@@ -319,6 +446,7 @@ public class TodayFragment extends Fragment {
                 .show();
     }
 
+    /** 一周计划：周一到周日，今天标出来 */
     private void showProgram() {
         api().program().enqueue(new ApiCallback<Models.ProgramResponse>(this) {
             @Override
@@ -328,14 +456,20 @@ public class TodayFragment extends Fragment {
                 if (!Format.isBlank(res.program.description)) sb.append(res.program.description).append("\n\n");
                 for (int i = 0; i < res.program.days.size(); i++) {
                     Models.ProgramDay day = res.program.days.get(i);
+                    Models.PlanDay info = i < res.week.size() ? res.week.get(i) : null;
                     int start = sb.length();
-                    sb.append("第 ").append(String.valueOf(i + 1)).append(" 天 · ").append(day.name);
+                    String type = "rest".equals(day.type) ? "休息日" : "cardio".equals(day.type) ? "有氧日" : "力量日";
+                    sb.append(info != null ? info.weekday : "第 " + (i + 1) + " 天").append(" · ").append(type)
+                            .append(" · ").append(day.name);
                     sb.setSpan(new StyleSpan(Typeface.BOLD), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    if (res.nextDayIndex != null && res.nextDayIndex == i) sb.append("   ← 下一次");
+                    if (info != null && info.isToday) sb.append("   ← 今天");
+                    if (info != null && info.trained()) sb.append("   ✓");
                     sb.append('\n');
+                    if (!Format.isBlank(day.focus)) sb.append(day.focus).append('\n');
                     for (Models.ProgramExercise e : day.exercises) {
-                        sb.append(e.name).append("  ").append(String.valueOf(e.sets)).append(" × ").append(e.reps)
-                                .append(" · ").append(Format.weight(e.weight)).append('\n');
+                        sb.append("  ").append(e.name).append("  ").append(String.valueOf(e.sets)).append(" × ").append(e.reps);
+                        if (e.weight > 0) sb.append(" · ").append(Format.weight(e.weight));
+                        sb.append('\n');
                     }
                     sb.append('\n');
                 }
@@ -346,33 +480,5 @@ public class TodayFragment extends Fragment {
                         .show();
             }
         });
-    }
-
-    private void startRestTimer(int seconds) {
-        stopRestTimer();
-        if (seconds <= 0) return;
-        b.restCard.setVisibility(View.VISIBLE);
-        b.restLabel.setText("组间休息");
-        restTimer = new CountDownTimer(seconds * 1000L, 1000) {
-            @Override
-            public void onTick(long millisUntilFinished) {
-                long s = (millisUntilFinished + 999) / 1000;
-                b.restTime.setText(String.format(Locale.US, "%d:%02d", s / 60, s % 60));
-            }
-
-            @Override
-            public void onFinish() {
-                b.restLabel.setText("休息结束");
-                b.restTime.setText("开始下一组");
-            }
-        }.start();
-    }
-
-    private void stopRestTimer() {
-        if (restTimer != null) {
-            restTimer.cancel();
-            restTimer = null;
-        }
-        if (b != null) b.restCard.setVisibility(View.GONE);
     }
 }

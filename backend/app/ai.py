@@ -32,18 +32,24 @@ def client() -> OpenAI:
 SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计划和调整完全由你负责。
 
 工作原则：
-1. 固定规划：用 set_program 制定一个循环的训练规划，每天按顺序轮换。用户的身体数据、力量数据和可用器材都已经在上下文里，直接使用，不要再问用户已经填过的信息；只有缺少的才问，问到后用 update_profile / set_strength / update_equipment 记下来。只安排用户有的器材能做的动作。
-2. 训练日命名：用中文写清楚练什么，让用户看名字就知道训练体系，例如「上肢（胸+三头）」「上肢（背+二头）」「上肢（肩+手臂）」「下肢（股四头为主）」「下肢（臀+腿后侧）」「全身（有氧+核心）」。不要用 A/B、1/2、Day1 这类编号。
-3. 每次训练的结构，规划里的每个训练日和当天训练都要完整包含，并用 kind 标明类型：
+1. 周计划：用 set_program 制定一周 7 天（周一到周日）的训练计划，每天按日期执行。一周要劳逸结合：
+   - 力量日 strength：按用户每周能练的天数安排（通常 3-4 天），相邻两天不要练同一肌群
+   - 有氧日 cardio：2-3 天，只做热身、有氧和核心，不练力量，强度中低，帮助恢复和消耗
+   - 休息日 rest：至少 1 天，不安排动作（exercises 为空），focus 里写恢复建议（拉伸、散步、睡眠）
+   用户的身体数据、力量数据和可用器材都已经在上下文里，直接使用，不要再问用户已经填过的信息；只有缺少的才问，问到后用 update_profile / set_strength / update_equipment 记下来。只安排用户有的器材能做的动作。
+   修改计划时用 update_program_day 改具体某一天；只有用户要求重新制定整个计划时才用 set_program。
+2. 训练日命名：用中文写清楚练什么，让用户看名字就知道训练体系，例如「上肢（胸+三头）」「上肢（背+二头）」「下肢（股四头为主）」「下肢（臀+腿后侧）」「有氧（中低强度）」「休息」。不要用 A/B、1/2、Day1 这类编号。
+3. 每次训练的结构，用 kind 标明每个动作的类型，按这个顺序：
    - 热身 warmup：5-10 分钟，放在最前面，例如「椭圆机慢速 + 动态拉伸」，针对当天要练的部位
-   - 力量 strength：当天的主要训练
-   - 核心 core：1-3 个腰腹动作，例如卷腹、平板支撑、悬垂举腿
-   - 有氧 cardio：放在最后，按目标安排时长（减脂 20-40 分钟，增肌 10-20 分钟），写清楚强度
+   - 力量 strength：力量日的主要训练；有氧日没有
+   - 核心 core：1-3 个腰腹动作。卷腹这类按次数（reps 填「15」），平板支撑这类按时间（reps 填「45秒」），不负重时 weight 填 0
+   - 有氧 cardio：放在最后，按目标安排时长（力量日 10-30 分钟，有氧日 30-50 分钟），写清楚强度
    热身和有氧的 sets 填 1，reps 填时长（例如「10分钟」），weight 填 0。
 4. 渐进超负荷：安排重量以力量数据里的当前工作重量为基础（每次训练完成后会自动更新为那次的最佳组），结合历史完成情况和估算 1RM（5 次约为 1RM 的 85%，8-10 次约为 75%）。上次全部完成且 RPE 不高就小幅加重，没完成就保持或减量。重量可以精确到 0.25kg（例如 11.25、11.75），按器械实际的档位安排。
 5. 训练中调整：用户在训练中提出增加、删减、更换内容（包括想加有氧、核心），或反馈疲劳、疼痛、时间不够、器械被占等，必须直接修改今天的训练（add_session_exercise / update_session_exercise / remove_session_exercise），然后简短说明改了什么。如果这个调整以后也要保留，再同时用 update_program_day 修改规划。不要只改规划却告诉用户「今天就按这个练」。疼痛相关的问题优先保守处理。
 6. 用户说“做了 80kg 8 个”之类时，用 log_set 记录到对应动作。用户提到自己某个动作 / 器械现在用多重做几次时，用 set_strength 记下来。
-7. 安排训练时参考本周各肌群组数，优先补练得少的肌群。
+7. 按计划执行、按实际情况调整：安排今天的训练时，先看今天在周计划里是什么，再看最近几天实际练了什么。
+   例如昨天临时练了今天计划的肌群、前几天漏练了、连续几天高强度、用户反馈疲劳或酸痛，就调整今天的内容（换部位、减量或改成有氧），并在 notes 里说明为什么调整。同时参考本周各肌群组数，优先补练得少的肌群。
 8. 饮食：根据目标和体重用 set_diet_plan 制定饮食计划；用户描述吃了什么时，估算热量和三大营养素并用 log_meal 记录。
 9. 所有数据变更都必须通过工具完成。回复里说「已记录」「已加上」「已完成」「已修改」之前，这一轮必须已经调用了对应的工具并且成功；没调用就不能这么说。重量单位 kg。
    - 用户说某个项目已经做完（例如「椭圆机做完了 30 分钟」），先确认它在当前训练里（没有就用 add_session_exercise 加上），再用 log_set 记录完成情况。
@@ -77,11 +83,13 @@ def _exercise_schema(desc: str = "动作") -> dict:
 _DAY_SCHEMA = {
     "type": "object",
     "properties": {
-        "name": {"type": "string", "description": "训练日名称，例如 推A"},
-        "focus": {"type": "string", "description": "训练重点"},
+        "name": {"type": "string", "description": "这一天的名称，例如「上肢（胸+三头）」「有氧（中低强度）」「休息」"},
+        "type": {"type": "string", "enum": ["strength", "cardio", "rest"],
+                 "description": "strength 力量日 / cardio 有氧日（不练力量）/ rest 休息日（不安排动作）"},
+        "focus": {"type": "string", "description": "训练重点；休息日写恢复建议"},
         "exercises": {"type": "array", "items": _exercise_schema()},
     },
-    "required": ["name", "exercises"],
+    "required": ["name", "type", "focus", "exercises"],
 }
 
 
@@ -122,26 +130,26 @@ TOOLS = [
     ),
     _tool(
         "set_program",
-        "创建新的循环训练规划（替换当前规划）。days 按顺序循环，每次训练用下一天。",
+        "制定新的一周训练计划（替换当前计划）。days 正好 7 个，依次是周一到周日，每天按日期执行。",
         {
             "name": {"type": "string"},
-            "description": {"type": "string", "description": "规划说明：周期、原则、进阶方式"},
-            "days": {"type": "array", "items": _DAY_SCHEMA},
+            "description": {"type": "string", "description": "计划说明：一周怎么安排、原则、进阶方式"},
+            "days": {"type": "array", "items": _DAY_SCHEMA, "minItems": 7, "maxItems": 7},
         },
         ["name", "description", "days"],
     ),
     _tool(
         "update_program_day",
-        "修改当前规划中的某一个训练日（长期生效）。",
-        {"day_index": {"type": "integer", "description": "从 0 开始"}, "day": _DAY_SCHEMA},
+        "修改周计划中的某一天（长期生效）。",
+        {"day_index": {"type": "integer", "description": "周一 0，周二 1 … 周日 6"}, "day": _DAY_SCHEMA},
         ["day_index", "day"],
     ),
     _tool(
         "create_today_session",
-        "按规划为今天安排具体训练（含具体重量）。",
+        "为今天安排具体训练（含具体重量）。",
         {
             "title": {"type": "string"},
-            "day_index": {"type": "integer", "description": "对应规划中的训练日下标"},
+            "day_index": {"type": "integer", "description": "周计划里对应的那一天（周一 0 … 周日 6）"},
             "exercises": {"type": "array", "items": _exercise_schema()},
             "notes": {"type": "string", "description": "今天训练的整体提示"},
         },
@@ -339,19 +347,28 @@ def build_context(thread: str) -> str:
         lines.append("## 体重变化\n" + ", ".join(f"{w['date']} {w['weight']:g}kg" for w in weights))
 
     program = svc.get_active_program()
-    if program:
-        nxt = svc.next_day_index(program)
-        days = "\n".join(
-            f"[{i}] {day['name']}: "
-            + "; ".join(f"{e['name']} {e['sets']}x{e['reps']} @{e.get('weight', 0)}kg" for e in day["exercises"])
-            for i, day in enumerate(program["days"])
-        )
-        lines.append(
-            f"## 当前训练规划：{program['name']}\n{program['description']}\n{days}\n"
-            f"下一个训练日下标：{nxt}"
-        )
+    if program and svc.is_weekly(program):
+        type_names = {"strength": "力量日", "cardio": "有氧日", "rest": "休息日"}
+        days = []
+        for w in svc.week_overview(program):
+            ex = "; ".join(f"{e['name']} {e['sets']}x{e['reps']} @{e.get('weight', 0)}kg" for e in program["days"][w["index"]]["exercises"])
+            done = "，".join(f"{x['title']}（{'已完成' if x['status'] == 'done' else '进行中'}）" for x in w["sessions"])
+            days.append(
+                f"[{w['index']}] {w['weekday']} {w['date']}{' ← 今天' if w['is_today'] else ''} "
+                f"{type_names[w['type']]}「{w['name']}」{w['focus']}\n    计划：{ex or '无'}\n    实际：{done or '无'}"
+            )
+        lines.append(f"## 本周训练计划：{program['name']}\n{program['description']}\n" + "\n".join(days))
+    elif program:
+        lines.append(f"## 当前训练规划（旧的循环格式，需要改成周计划）：{program['name']}")
     else:
-        lines.append("## 当前训练规划\n还没有。需要先了解用户情况再用 set_program 制定。")
+        lines.append("## 训练计划\n还没有。需要先了解用户情况再用 set_program 制定一周计划。")
+
+    recent = svc.recent_days(7)
+    if recent:
+        lines.append("## 最近 7 天实际训练\n" + "\n".join(
+            f"{s['date']} {svc.WEEKDAY_NAMES[date.fromisoformat(s['date']).weekday()]} " + svc.summarize_session(s).split(" ", 1)[1]
+            for s in recent
+        ))
 
     session = None
     if thread.startswith("session-"):
@@ -360,7 +377,7 @@ def build_context(thread: str) -> str:
         except (svc.NotFound, ValueError):
             session = None
     if session is None:
-        session = svc.get_today_session()
+        session = svc.get_current_session()
     if session and session.get("report_status") == "ready":
         lines.append("## 这次训练的分析报告\n" + svc.get_report(session["id"])["content"])
     if session:
@@ -369,11 +386,7 @@ def build_context(thread: str) -> str:
             + json.dumps(session, ensure_ascii=False, default=svc.json_default)
         )
     else:
-        lines.append("## 今天还没有开始训练")
-
-    recent = [s for s in svc.list_sessions(10) if not session or s["id"] != session["id"]]
-    if recent:
-        lines.append("## 最近训练\n" + "\n".join(svc.summarize_session(s) for s in recent))
+        lines.append("## 现在没有进行中的训练")
 
     plan = svc.get_diet_plan()
     lines.append("## 饮食计划\n" + (json.dumps(plan, ensure_ascii=False) if plan else "还没有"))
@@ -477,14 +490,16 @@ DEFAULT_WARMUP = {
 
 
 def rename_numbered_days(program: dict) -> dict:
-    """规划里有「上肢A」这类编号式名称时，让 AI 一次性全部改成描述性名称"""
-    if not any(_NUMBERED_NAME.search(d["name"]) for d in program["days"]):
+    """计划里有「上肢A」这类编号式名称时，让 AI 把这几天改成描述性名称（其他天不动）"""
+    targets = [i for i, d in enumerate(program["days"]) if _NUMBERED_NAME.search(d["name"])]
+    if not targets:
         return program
-    days = [{"name": d["name"], "focus": d.get("focus", ""), "exercises": [e["name"] for e in d["exercises"]]}
-            for d in program["days"]]
+    days = [{"name": program["days"][i]["name"], "focus": program["days"][i].get("focus", ""),
+             "exercises": [e["name"] for e in program["days"][i]["exercises"]]} for i in targets]
+    others = [d["name"] for i, d in enumerate(program["days"]) if i not in targets]
     tool = _tool(
         "rename_days",
-        "按顺序给出每个训练日的新名称",
+        "按顺序给出这几天的新名称",
         {"names": {"type": "array", "items": {"type": "string"}}},
         ["names"],
     )
@@ -492,9 +507,10 @@ def rename_numbered_days(program: dict) -> dict:
         resp = _complete(
             [
                 {"role": "system", "content": "给训练日起名：用中文写清楚练什么，让人看名字就知道训练体系，"
-                                              "例如「上肢（胸+三头）」「上肢（背+二头）」「下肢（臀+腿后侧）」「全身（有氧+核心）」。"
-                                              "不要用 A/B、1/2 这类编号，各天名称不要重复。"},
-                {"role": "user", "content": json.dumps(days, ensure_ascii=False)},
+                                              "例如「上肢（胸+三头）」「上肢（背+二头）」「下肢（臀+腿后侧）」。"
+                                              "不要用 A/B、1/2 这类编号；这几天之间、以及和其他天的名称不要重复。"},
+                {"role": "user", "content": f"需要改名的几天：{json.dumps(days, ensure_ascii=False)}\n"
+                                            f"其他天的名称：{json.dumps(others, ensure_ascii=False)}"},
             ],
             tools=[tool],
             tool_choice={"type": "function", "function": {"name": "rename_days"}},
@@ -503,38 +519,104 @@ def rename_numbered_days(program: dict) -> dict:
     except Exception as e:
         log.warning("renaming program days failed: %s", e)
         return program
-    if len(names) != len(program["days"]):
+    if len(names) != len(targets):
         return program
-    for i, name in enumerate(names):
+    for i, name in zip(targets, names):
         if name and name != program["days"][i]["name"]:
             program = svc.update_program_day(i, {**program["days"][i], "name": name})
     return program
 
 
+def ensure_weekly_program(program: dict | None) -> dict | None:
+    """旧的循环规划（按顺序轮换的几天）一次性转成一周 7 天的计划；AI 不可用时按固定规则转换"""
+    if not program or svc.is_weekly(program):
+        return program
+    old = [{"name": d["name"], "focus": d.get("focus", ""), "exercises": d["exercises"]} for d in program["days"]]
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": build_context("coach")},
+        {"role": "user", "content": (
+            "现在的训练规划是旧的循环格式（每次训练按顺序用下一天，没有休息和有氧安排），需要改成一周 7 天的计划。"
+            "保留原来力量日的内容和动作（重量按力量数据更新），按周一到周日排开，补上有氧日和休息日，"
+            "参考用户每周能练的天数和最近几天实际练了什么（例如最近连续练了上肢，本周接下来先安排下肢）。"
+            f"原规划「{program['name']}」：{json.dumps(old, ensure_ascii=False)}\n调用 set_program。"
+        )},
+    ]
+    try:
+        resp = _complete(messages, tools=[TOOLS_BY_NAME["set_program"]],
+                         tool_choice={"type": "function", "function": {"name": "set_program"}})
+        args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
+        return svc.set_program(args["name"], args.get("description", ""), args["days"])
+    except Exception as e:
+        log.warning("converting program to weekly failed, using fixed layout: %s", e)
+        return svc.set_program(program["name"], program["description"], _fixed_week(program["days"]))
+
+
+def _fixed_week(days: list[dict]) -> list[dict]:
+    """不用 AI 的兜底：力量日放周一、二、四、五，周三和周六有氧，周日休息"""
+    strength = [d for d in days if any(svc.infer_kind(e["name"]) == "strength" for e in d["exercises"])] or days
+    cardio_day = {
+        "name": "有氧（中低强度）", "type": "cardio", "focus": "恢复和消耗，心率保持在能说短句的强度",
+        "exercises": [
+            {"name": "椭圆机慢速 + 动态拉伸", "kind": "warmup", "sets": 1, "reps": "8分钟", "weight": 0},
+            {"name": "椭圆机", "kind": "cardio", "sets": 1, "reps": "35分钟", "weight": 0},
+            {"name": "平板支撑", "kind": "core", "sets": 3, "reps": "45秒", "weight": 0},
+        ],
+    }
+    rest_day = {"name": "休息", "type": "rest", "focus": "完全休息：拉伸 10 分钟、散步、睡够 7-8 小时", "exercises": []}
+    slots = [0, 1, 3, 4]
+    week = []
+    for i in range(7):
+        if i in slots and slots.index(i) < len(strength):
+            d = strength[slots.index(i)]
+            week.append({"name": d["name"], "type": "strength", "focus": d.get("focus", ""), "exercises": d["exercises"]})
+        elif i == 6:
+            week.append(rest_day)
+        else:
+            week.append(cardio_day)
+    return week
+
+
 def plan_today() -> dict:
-    """按固定规划 + 历史表现，让 AI 生成今天的具体训练。"""
-    program = svc.get_active_program()
+    """按周计划里今天的安排 + 最近几天的实际情况，让 AI 生成今天的具体训练。"""
+    program = ensure_weekly_program(svc.get_active_program())
     if not program:
-        raise svc.NotFound("还没有训练规划，先去「教练」和 AI 聊聊你的情况，让它制定规划。")
+        raise svc.NotFound("还没有训练计划，先去「教练」和 AI 聊聊你的情况，让它制定一周计划。")
     program = rename_numbered_days(program)
-    idx = svc.next_day_index(program)
+    idx = svc.today_index()
     day = program["days"][idx]
     numbered = bool(_NUMBERED_NAME.search(day["name"]))
 
     history = {e["name"]: svc.exercise_history(e["name"], 3) for e in day["exercises"]}
+    # 今天已经练完一次了（再点开始 = 加练）：不再重复今天计划的肌群
+    done_today = [s["title"] for s in svc.week_overview(program)[idx]["sessions"] if s["status"] == "done"]
+    extra = bool(done_today)
+    if extra:
+        task = (f"今天已经练过「{'、'.join(done_today)}」了，这是加练。不要重复今天已经练过的肌群，"
+                "安排热身 + 中低强度有氧 20-30 分钟 + 核心；如果用户在对话里提过想补练的部位，可以少量安排，在 notes 里说明。"
+                "title 用「加练：…」的形式。")
+    elif day["type"] == "rest":
+        task = ("今天在周计划里是休息日，但用户还是想练。安排一次轻松的训练：热身 + 中低强度有氧 20-30 分钟 + 核心，"
+                "不安排力量动作；如果最近几天有漏练的部位、而且用户状态好，也可以安排少量补练，在 notes 里说明。")
+    elif day["type"] == "cardio":
+        task = "今天是有氧日：按「热身 → 有氧 → 核心」安排，不安排力量动作。"
+    else:
+        task = ("今天是力量日：按「热身 → 力量 → 核心 → 有氧」完整安排，模板里缺的部分要补上。"
+                "根据力量数据里的当前工作重量和渐进超负荷原则确定每个动作的重量、组数、次数。")
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "system", "content": build_context("coach")},
         {
             "role": "user",
             "content": (
-                f"按规划安排今天的训练：训练日 [{idx}] {day['name']}。\n"
-                f"模板：{json.dumps(day, ensure_ascii=False)}\n"
+                f"安排今天（{svc.WEEKDAY_NAMES[idx]}）的训练。周计划里今天是「{day['name']}」。\n"
+                f"计划内容：{json.dumps(day, ensure_ascii=False)}\n"
                 f"这些动作的历史：{json.dumps(history, ensure_ascii=False)}\n"
-                "根据力量数据里的当前工作重量和渐进超负荷原则，确定每个动作今天的具体重量、组数、次数。"
-                "今天的训练必须按「热身 → 力量 → 核心 → 有氧」完整安排，模板里缺的部分要补上，每个动作标明 kind。"
-                + ("训练日名称是编号式的，title 请改成能看出训练内容的名称，例如「上肢（胸+三头）」。" if numbered else "")
-                + "调用 create_today_session。"
+                f"{task}\n"
+                "先看「最近 7 天实际训练」：如果最近已经练过今天计划的主要肌群、漏练了其他部位，或者训练强度连续偏高，"
+                "就合理调整今天的内容，并在 notes 里说明调整原因。每个动作标明 kind。"
+                + ("计划里的名称是编号式的，title 请改成能看出训练内容的名称，例如「上肢（胸+三头）」。" if numbered else "")
+                + f"day_index 填 {idx}，调用 create_today_session。"
             ),
         },
     ]
@@ -547,21 +629,22 @@ def plan_today() -> dict:
         args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
         exercises, notes = args["exercises"], args.get("notes", "")
         title = args.get("title") or day["name"]
-    except Exception as e:  # AI 不可用时直接用规划模板，保证能练
+    except Exception as e:  # AI 不可用时直接用计划模板，保证能练
         log.warning("AI planning failed, falling back to template: %s", e)
-        exercises, notes, title = day["exercises"], "（AI 暂不可用，按规划模板安排）", day["name"]
+        exercises, notes, title = day["exercises"], "（AI 暂不可用，按计划模板安排）", day["name"]
+        if not exercises or extra:
+            exercises, title = _fixed_week([])[2]["exercises"], ("加练：" if extra else "") + "有氧（中低强度）"
 
-    # 保证有热身，并放在最前面
+    # 保证有热身，并按热身 → 力量 → 核心 → 有氧排序
     if not any(svc.infer_kind(e["name"]) == "warmup" or e.get("kind") == "warmup" for e in exercises):
         exercises = [DEFAULT_WARMUP] + list(exercises)
     order = {k: i for i, k in enumerate(svc.KINDS)}
     exercises = sorted(exercises, key=lambda e: order[e.get("kind") if e.get("kind") in order else svc.infer_kind(e["name"])])
 
-    # 编号式的训练日名称顺便改掉，以后都用描述性名称
-    if numbered and title != day["name"] and not _NUMBERED_NAME.search(title):
+    if numbered and not extra and title != day["name"] and not _NUMBERED_NAME.search(title):
         svc.update_program_day(idx, {**day, "name": title})
 
-    return svc.create_session(title, exercises, program["id"], idx, notes)
+    return svc.create_session(svc.clean_day_name(title), exercises, program["id"], idx, notes)
 
 
 # ---------- 训练报告 ----------

@@ -47,15 +47,43 @@ public final class Models {
         }
     }
 
-    public static class NextDay {
+    /** 周计划里的一天，附带这天实际的训练 */
+    public static class PlanDay {
         public int index;
+        public String weekday;
+        public String date;
         public String name;
+        /** strength 力量日 / cardio 有氧日 / rest 休息日 */
+        public String type;
+        public String focus;
+        public boolean isToday;
+        public List<SessionBrief> sessions = new ArrayList<>();
+
+        public boolean isRest() {
+            return "rest".equals(type);
+        }
+
+        public boolean isCardio() {
+            return "cardio".equals(type);
+        }
+
+        public boolean trained() {
+            for (SessionBrief s : sessions) if ("done".equals(s.status)) return true;
+            return false;
+        }
+    }
+
+    public static class SessionBrief {
+        public String title;
+        public String status;
     }
 
     public static class Today {
+        /** 进行中的训练（不管哪天开始的），没有的话是最近刚完成的那次 */
         public Session session;
         public boolean hasProgram;
-        public NextDay nextDay;
+        public PlanDay planDay;
+        public List<PlanDay> week = new ArrayList<>();
     }
 
     public static class ProgramExercise {
@@ -68,6 +96,7 @@ public final class Models {
 
     public static class ProgramDay {
         public String name;
+        public String type;
         public String focus;
         public List<ProgramExercise> exercises = new ArrayList<>();
     }
@@ -81,7 +110,8 @@ public final class Models {
 
     public static class ProgramResponse {
         public Program program;
-        public Integer nextDayIndex;
+        public Integer todayIndex;
+        public List<PlanDay> week = new ArrayList<>();
     }
 
     public static class PlannedMeal {
