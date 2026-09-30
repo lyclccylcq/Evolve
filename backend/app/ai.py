@@ -463,8 +463,8 @@ def chat(thread: str, user_message: str) -> dict:
     return {"reply": reply, "changed": changed}
 
 
-# 「上肢A」「下肢B」「Day1」这类编号式名称
-_NUMBERED_NAME = re.compile(r"(?:[A-Za-z]|\d+|[一二三四五六七])\s*$|^day\s*\d", re.IGNORECASE)
+# 「上肢A」「上肢A（胸）」「下肢 2」「Day1」这类编号式名称
+_NUMBERED_NAME = re.compile(r"[\u4e00-\u9fff]\s*[A-Za-z0-9一二三四五六七]\s*(?:[（(]|$)|^day\s*\d", re.IGNORECASE)
 
 DEFAULT_WARMUP = {
     "name": "热身：低强度有氧 + 动态拉伸",

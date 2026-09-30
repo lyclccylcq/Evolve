@@ -1,5 +1,6 @@
 """业务逻辑。HTTP 接口和 AI 工具调用共用这一层，保证两边行为一致。"""
 import json
+import re
 from datetime import date, datetime
 from typing import Any
 
@@ -74,9 +75,43 @@ def get_active_program() -> dict | None:
     return program
 
 
+# 「上肢A（胸+三头）」「下肢 2」这类名称里跟在中文后面的字母 / 数字编号
+_DAY_CODE = re.compile(r"(?<=[\u4e00-\u9fff])\s*[A-Za-z0-9](?=\s*(?:[（(]|$))")
+
+
+def clean_day_name(name: str) -> str:
+    """去掉训练日名称里的 A/B、1/2 编号：「上肢A（胸+三头）」→「上肢（胸+三头）」"""
+    return _DAY_CODE.sub("", name).strip()
+
+
+def _clean_days(days: list[dict]) -> list[dict]:
+    cleaned = [clean_day_name(d["name"]) for d in days]
+    # 去掉编号后重名（例如「上肢A」「上肢B」都变成「上肢」）就先保留原名，开始训练前由 AI 改成描述性名称
+    if len(set(cleaned)) < len(cleaned):
+        return days
+    return [{**d, "name": n} for d, n in zip(days, cleaned)]
+
+
+def normalize_program_names() -> None:
+    """启动时把当前规划和进行中的训练里的编号式名称清理掉"""
+    program = get_active_program()
+    if program:
+        days = _clean_days(program["days"])
+        if days != program["days"]:
+            with connect() as conn:
+                conn.execute("UPDATE program SET days = ? WHERE id = ?",
+                             (json.dumps(days, ensure_ascii=False), program["id"]))
+    with connect() as conn:
+        for row in conn.execute("SELECT id, title FROM session WHERE status = 'active'").fetchall():
+            title = clean_day_name(row["title"])
+            if title != row["title"] and "（" in title:
+                conn.execute("UPDATE session SET title = ? WHERE id = ?", (title, row["id"]))
+
+
 def set_program(name: str, description: str, days: list[dict]) -> dict:
     if not days:
         raise ValueError("训练规划至少需要一天")
+    days = _clean_days(days)
     with connect() as conn:
         conn.execute("UPDATE program SET active = 0")
         conn.execute(
@@ -93,6 +128,7 @@ def update_program_day(day_index: int, day: dict) -> dict:
     if not 0 <= day_index < len(program["days"]):
         raise ValueError(f"day_index 超出范围 (0..{len(program['days']) - 1})")
     program["days"][day_index] = day
+    program["days"] = _clean_days(program["days"])
     with connect() as conn:
         conn.execute(
             "UPDATE program SET days = ? WHERE id = ?",

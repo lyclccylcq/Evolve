@@ -31,6 +31,7 @@ init_db()
 if "session_exercise.kind" in ADDED_COLUMNS:
     svc.backfill_kinds()
 svc.backfill_strength()
+svc.normalize_program_names()
 
 app = FastAPI(title="Evolve")
 api = FastAPI(dependencies=[Depends(require_token)])
