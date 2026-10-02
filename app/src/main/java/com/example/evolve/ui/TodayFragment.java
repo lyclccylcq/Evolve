@@ -1,5 +1,6 @@
 package com.example.evolve.ui;
 
+import android.content.Context;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -28,6 +29,9 @@ import com.example.evolve.data.Models;
 import com.example.evolve.data.Stats;
 import com.example.evolve.databinding.FragmentTodayBinding;
 import com.example.evolve.databinding.ItemWeekDayBinding;
+import com.example.evolve.data.Prefs;
+import com.example.evolve.timer.FloatingTimer;
+import com.example.evolve.timer.TimerService;
 import com.example.evolve.timer.WorkoutTimer;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
@@ -108,11 +112,19 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     public void onResume() {
         super.onResume();
         if (!isHidden()) refresh();
+        TimerService.setTrainingPageVisible(!isHidden());
+    }
+
+    @Override
+    public void onPause() {
+        TimerService.setTrainingPageVisible(false);
+        super.onPause();
     }
 
     @Override
     public void onHiddenChanged(boolean hidden) {
         if (!hidden && b != null) refresh();
+        if (isResumed()) TimerService.setTrainingPageVisible(!hidden);
     }
 
     @Override
@@ -345,9 +357,24 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
                     Models.SessionExercise current = find(updated, ex.id);
                     WorkoutTimer.get().startRest(requireContext(), ex.restSec,
                             current == null ? "" : WorkoutTimer.nextLabel(updated, current));
+                    offerFloatingTimer();
                 }
             }
         });
+    }
+
+    /** 第一次组间休息时问一次要不要开悬浮窗；之后在设置里开关 */
+    private void offerFloatingTimer() {
+        Context ctx = requireContext();
+        if (Prefs.floatingTimerAsked(ctx) || !Prefs.floatingTimer(ctx) || FloatingTimer.hasPermission(ctx)) return;
+        Prefs.setFloatingTimerAsked(ctx);
+        new MaterialAlertDialogBuilder(ctx)
+                .setTitle("开启悬浮窗倒计时？")
+                .setMessage("切到音乐、微信等其他 App 时，屏幕顶部会挂一个小倒计时，不用切回来看还剩多久。\n\n"
+                        + "需要在系统设置里允许 Evolve「显示在其他应用上层」。以后可以在「设置 → 训练计时」里开关。")
+                .setNegativeButton("不用了", (d, w) -> Prefs.setFloatingTimer(ctx, false))
+                .setPositiveButton("去开启", (d, w) -> FloatingTimer.openPermissionSettings(ctx))
+                .show();
     }
 
     @Nullable

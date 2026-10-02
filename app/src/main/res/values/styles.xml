@@ -206,4 +206,17 @@
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">28dp</item>
     </style>
+
+    <!-- 通知栏里的大号计时数字：走动的 Chronometer 和暂停时的固定时长共用 -->
+    <style name="Evolve.NotificationTimer" parent="">
+        <item name="android:textAppearance">@style/TextAppearance.Compat.Notification.Title</item>
+        <item name="android:textSize">30sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <style name="Evolve.NotificationTimer.Big">
+        <item name="android:textSize">46sp</item>
+    </style>
 </resources>

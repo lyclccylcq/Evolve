@@ -23,11 +23,13 @@ import com.example.evolve.data.Models;
 import com.example.evolve.data.Prefs;
 import com.example.evolve.databinding.ActivitySettingsBinding;
 import com.example.evolve.databinding.ItemMenuRowBinding;
+import com.example.evolve.timer.FloatingTimer;
+import com.example.evolve.timer.TimerService;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
-/** 设置：服务器、外观（日间 / 夜间）、数据管理。 */
+/** 设置：服务器、训练计时（悬浮窗）、外观（日间 / 夜间）、数据管理。 */
 public class SettingsActivity extends AppCompatActivity {
     /** 数据管理：标题、说明、删除范围 */
     private static final String[][] RESETS = {
@@ -60,6 +62,7 @@ public class SettingsActivity extends AppCompatActivity {
             finish();
         });
 
+        b.floatingRow.setOnClickListener(v -> toggleFloatingTimer());
         setupTheme();
         buildDataRows();
         ItemMenuRowBinding update = ItemMenuRowBinding.inflate(getLayoutInflater(), b.aboutContainer, true);
@@ -93,6 +96,36 @@ public class SettingsActivity extends AppCompatActivity {
                 Toast.makeText(SettingsActivity.this, "连接成功", Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 从系统授权页回来时刷新开关；正在休息的话悬浮窗马上出来
+        renderFloatingTimer();
+        TimerService.refreshFloating();
+    }
+
+    // ---------- 训练计时 ----------
+
+    private void toggleFloatingTimer() {
+        if (Prefs.floatingTimer(this) && FloatingTimer.hasPermission(this)) {
+            Prefs.setFloatingTimer(this, false);
+        } else {
+            Prefs.setFloatingTimer(this, true);
+            if (!FloatingTimer.hasPermission(this)) FloatingTimer.openPermissionSettings(this);
+        }
+        renderFloatingTimer();
+        TimerService.refreshFloating();
+    }
+
+    private void renderFloatingTimer() {
+        boolean wanted = Prefs.floatingTimer(this);
+        boolean permitted = FloatingTimer.hasPermission(this);
+        b.floatingSwitch.setChecked(wanted && permitted);
+        b.floatingSubtitle.setText(wanted && !permitted
+                ? "需要允许 Evolve「显示在其他应用上层」，点这里去开启"
+                : "休息和计时时，切到其他 App 也在屏幕顶部显示剩余时间；可以拖动，点一下回到 Evolve");
     }
 
     // ---------- 外观 ----------

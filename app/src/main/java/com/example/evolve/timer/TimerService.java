@@ -9,13 +9,16 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.text.format.DateUtils;
+import android.view.View;
+import android.widget.RemoteViews;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -28,10 +31,9 @@ import com.example.evolve.data.Kinds;
 import com.example.evolve.data.Models;
 import com.example.evolve.ui.MainActivity;
 
-import java.util.Locale;
-
 /**
  * 计时进行中时常驻通知栏（像音乐播放器一样），锁屏也能看到，可以直接跳过休息、暂停 / 完成计时。
+ * 通知里倒计时用大字显示；离开训练页时屏幕顶部还有悬浮窗倒计时（FloatingTimer）。
  * 休息结束、计时达到目标时轻微震动并弹出提醒。没有计时的时候服务自己停掉。
  */
 public class TimerService extends Service {
@@ -48,12 +50,26 @@ public class TimerService extends Service {
     private static final String ACTION_FINISH = "finish";
 
     private static boolean running;
+    @Nullable private static TimerService instance;
+    private static boolean pageVisible;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = this::tick;
+    private FloatingTimer floating;
 
     static boolean isRunning() {
         return running;
+    }
+
+    /** 训练页在前台时它自己显示着计时，悬浮窗收起；离开训练页（切到其他 App、其他标签页）再出来 */
+    public static void setTrainingPageVisible(boolean visible) {
+        pageVisible = visible;
+        refreshFloating();
+    }
+
+    /** 悬浮窗开关或授权变了 */
+    public static void refreshFloating() {
+        if (instance != null && running) instance.floating.update(pageVisible);
     }
 
     /** 计时状态变了：有计时就启动 / 更新通知，没有就停掉服务 */
@@ -76,6 +92,8 @@ public class TimerService extends Service {
     public void onCreate() {
         super.onCreate();
         createChannels(this);
+        floating = new FloatingTimer(this);
+        instance = this;
     }
 
     @Override
@@ -105,16 +123,18 @@ public class TimerService extends Service {
     private void update() {
         if (WorkoutTimer.get().mode() == WorkoutTimer.Mode.IDLE) {
             handler.removeCallbacks(tick);
+            floating.hide();
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
             running = false;
             stopSelf();
             return;
         }
-        // 开始新一轮休息时，上一次的「休息结束」提醒已经没用了
-        if (WorkoutTimer.get().mode() == WorkoutTimer.Mode.REST) NotificationManagerCompat.from(this).cancel(ID_ALERT);
+        // 开始休息、开始 / 暂停计时后，上一条提醒已经过时了；留着的话系统会把它和计时通知折叠成一组，看不到大字倒计时
+        NotificationManagerCompat.from(this).cancel(ID_ALERT);
         int type = Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0;
         ServiceCompat.startForeground(this, ID_TIMER, buildNotification(), type);
         running = true;
+        floating.update(pageVisible);
         handler.removeCallbacks(tick);
         handler.post(tick);
     }
@@ -124,14 +144,15 @@ public class TimerService extends Service {
         WorkoutTimer timer = WorkoutTimer.get();
         if (timer.mode() == WorkoutTimer.Mode.REST && timer.restRemainingMs() <= 0) {
             String next = timer.restNext();
-            alert("休息结束", next.isEmpty() ? "开始下一组" : "下一组：" + next);
+            alert("休息结束", next.isEmpty() ? "开始下一组" : "下一组：" + next, 60_000);
             timer.restEnded(this);
             return; // restEnded 会触发 sync → update
         }
         if (timer.shouldAlertTarget()) {
             Models.SessionExercise ex = timer.exercise();
             String target = ex == null ? "" : Kinds.isTimed(ex) ? ex.targetReps : timer.targetSec() + " 秒";
-            alert((ex == null ? "计时" : ex.name) + " 达到目标", "已经 " + target + "，可以点「完成」记录");
+            // 计时还在走，提醒只短暂挂一会儿，免得和计时通知折叠在一起太久
+            alert((ex == null ? "计时" : ex.name) + " 达到目标", "已经 " + target + "，可以点「完成」记录", 15_000);
             NotificationManagerCompat.from(this).notify(ID_TIMER, buildNotification());
         }
         handler.postDelayed(tick, 1000);
@@ -144,52 +165,68 @@ public class TimerService extends Service {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
+                .setShowWhen(false)
                 .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setStyle(new NotificationCompat.DecoratedCustomViewStyle())
                 .setContentIntent(openApp());
-        // Android 16 起支持的「实时活动」：状态栏显示计时胶囊，锁屏置顶（不支持的系统会忽略）
-        Bundle extras = new Bundle();
-        extras.putBoolean("android.requestPromotedOngoing", true);
-        nb.addExtras(extras);
-        long now = System.currentTimeMillis();
-
+        long now = SystemClock.elapsedRealtime();
+        // 自定义布局：倒计时用大字（系统模板里计时只是标题栏的一行小字）；标题和正文留给读屏和不显示自定义布局的系统
         if (timer.mode() == WorkoutTimer.Mode.REST) {
             String next = timer.restNext();
+            String label = next.isEmpty() ? "组间休息" : "组间休息 · 下一组：" + next;
             nb.setContentTitle("组间休息")
                     .setContentText(next.isEmpty() ? "休息结束后会震动提醒" : "下一组：" + next)
-                    .setUsesChronometer(true)
-                    .setChronometerCountDown(true)
-                    .setWhen(now + timer.restRemainingMs())
-                    .setShowWhen(true)
                     .addAction(0, "+30 秒", action(ACTION_ADD))
                     .addAction(0, "跳过", action(ACTION_SKIP));
+            setTimerViews(nb, label, timer.restEndAt(), true, null);
         } else {
             Models.SessionExercise ex = timer.exercise();
             String name = ex == null ? "计时" : ex.name;
             int target = timer.targetSec();
             String targetText = target <= 0 ? "" : target >= 60 && ex != null && Kinds.isTimed(ex)
                     ? "目标 " + target / 60 + " 分钟" : "目标 " + target + " 秒";
-            nb.setContentTitle(name);
-            if (timer.isRunning()) {
-                nb.setContentText(targetText.isEmpty() ? "计时中" : "计时中 · " + targetText)
-                        .setUsesChronometer(true)
-                        .setWhen(now - timer.elapsedMs())
-                        .setShowWhen(true)
-                        .addAction(0, "暂停", action(ACTION_TOGGLE));
-            } else {
-                long s = timer.elapsedMs() / 1000;
-                nb.setContentText(String.format(Locale.US, "已暂停 %d:%02d", s / 60, s % 60)
-                                + (targetText.isEmpty() ? "" : " · " + targetText))
-                        .setShowWhen(false)
-                        .addAction(0, "继续", action(ACTION_TOGGLE));
-            }
-            nb.addAction(0, "完成", action(ACTION_FINISH));
+            String state = timer.isRunning() ? "计时中" : "已暂停";
+            String label = name + " · " + state + (targetText.isEmpty() ? "" : " · " + targetText);
+            String elapsed = DateUtils.formatElapsedTime(timer.elapsedMs() / 1000);
+            nb.setContentTitle(name)
+                    .setContentText(timer.isRunning()
+                            ? (targetText.isEmpty() ? "计时中" : "计时中 · " + targetText)
+                            : "已暂停 " + elapsed + (targetText.isEmpty() ? "" : " · " + targetText))
+                    .addAction(0, timer.isRunning() ? "暂停" : "继续", action(ACTION_TOGGLE))
+                    .addAction(0, "完成", action(ACTION_FINISH));
+            setTimerViews(nb, label, now - timer.elapsedMs(), false, timer.isRunning() ? null : elapsed);
         }
         return nb.build();
     }
 
+    /**
+     * 收起和展开两种布局；base 是 elapsedRealtime 时间（倒计时是结束时刻，正向计时是开始时刻）。
+     * paused 不为空表示已暂停，用普通文字显示这个固定时长：停住的 Chronometer 每次被系统重新绘制都按当时的时间重算，越放越多。
+     */
+    private void setTimerViews(NotificationCompat.Builder nb, String label, long base, boolean countDown,
+                               @Nullable String paused) {
+        nb.setCustomContentView(timerView(R.layout.notification_timer, label, base, countDown, paused))
+                .setCustomBigContentView(timerView(R.layout.notification_timer_big, label, base, countDown, paused));
+    }
+
+    private RemoteViews timerView(int layout, String label, long base, boolean countDown, @Nullable String paused) {
+        RemoteViews v = new RemoteViews(getPackageName(), layout);
+        v.setTextViewText(R.id.timer_label, label);
+        if (paused != null) {
+            v.setViewVisibility(R.id.timer_time, View.GONE);
+            v.setViewVisibility(R.id.timer_paused, View.VISIBLE);
+            v.setTextViewText(R.id.timer_paused, paused);
+            return v;
+        }
+        // 先设倒计时方向再设起点，否则第一次显示的是负数
+        v.setChronometerCountDown(R.id.timer_time, countDown);
+        v.setChronometer(R.id.timer_time, base, null, true);
+        return v;
+    }
+
     /** 休息结束 / 达到目标：轻微震动两下 + 弹出提醒 */
-    private void alert(String title, String text) {
+    private void alert(String title, String text, long timeoutMs) {
         vibrate(this);
         Notification n = new NotificationCompat.Builder(this, CHANNEL_ALERT)
                 .setSmallIcon(R.drawable.ic_fitness)
@@ -199,7 +236,7 @@ public class TimerService extends Service {
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
-                .setTimeoutAfter(60_000)
+                .setTimeoutAfter(timeoutMs)
                 .setContentIntent(openApp())
                 .build();
         try {
@@ -253,6 +290,8 @@ public class TimerService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(tick);
+        floating.hide();
+        instance = null;
         running = false;
         super.onDestroy();
     }

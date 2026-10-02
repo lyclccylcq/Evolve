@@ -12,6 +12,10 @@ public final class Prefs {
     private static final String KEY_URL = "server_url";
     private static final String KEY_TOKEN = "token";
     private static final String KEY_NIGHT_MODE = "night_mode";
+    private static final String KEY_FLOATING_TIMER = "floating_timer";
+    private static final String KEY_FLOATING_ASKED = "floating_timer_asked";
+    private static final String KEY_FLOATING_X = "floating_x";
+    private static final String KEY_FLOATING_Y = "floating_y";
 
     private Prefs() {}
 
@@ -47,6 +51,34 @@ public final class Prefs {
     public static void setNightMode(Context context, int mode) {
         prefs(context).edit().putInt(KEY_NIGHT_MODE, mode).apply();
         AppCompatDelegate.setDefaultNightMode(mode);
+    }
+
+    /** 计时时在其他 App 上层显示悬浮窗倒计时（还要系统授权才会真正显示），默认开 */
+    public static boolean floatingTimer(Context context) {
+        return prefs(context).getBoolean(KEY_FLOATING_TIMER, true);
+    }
+
+    public static void setFloatingTimer(Context context, boolean on) {
+        prefs(context).edit().putBoolean(KEY_FLOATING_TIMER, on).apply();
+    }
+
+    /** 第一次组间休息时是否已经问过要不要开悬浮窗 */
+    public static boolean floatingTimerAsked(Context context) {
+        return prefs(context).getBoolean(KEY_FLOATING_ASKED, false);
+    }
+
+    public static void setFloatingTimerAsked(Context context) {
+        prefs(context).edit().putBoolean(KEY_FLOATING_ASKED, true).apply();
+    }
+
+    /** 悬浮窗拖到的位置 {x, y}：x 是相对屏幕中线的偏移，y 从状态栏下方算起；没拖过是顶部居中 */
+    public static int[] floatingPosition(Context context, int defaultY) {
+        SharedPreferences p = prefs(context);
+        return new int[]{p.getInt(KEY_FLOATING_X, 0), p.getInt(KEY_FLOATING_Y, defaultY)};
+    }
+
+    public static void setFloatingPosition(Context context, int x, int y) {
+        prefs(context).edit().putInt(KEY_FLOATING_X, x).putInt(KEY_FLOATING_Y, y).apply();
     }
 
     public static void save(Context context, String url, String token) {
