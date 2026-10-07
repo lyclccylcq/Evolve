@@ -21,7 +21,7 @@ SERVER_CODE=$(gcloud compute ssh "$VM" --zone "$ZONE" --command \
 CURRENT_CODE=$(sed -nE 's/^ *versionCode = ([0-9]+)$/\1/p' "$GRADLE_FILE")
 NEW_CODE=$(( (CURRENT_CODE > SERVER_CODE ? CURRENT_CODE : SERVER_CODE) + 1 ))
 
-echo "==> 版本 $VERSION（versionCode $NEW_CODE）"
+echo "==> 版本 ${VERSION}（versionCode ${NEW_CODE}）"
 sed -i '' -E "s/^( *versionCode = )[0-9]+$/\1$NEW_CODE/; s/^( *versionName = )\"[^\"]*\"$/\1\"$VERSION\"/" "$GRADLE_FILE"
 
 echo "==> 打包"
