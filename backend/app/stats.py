@@ -150,13 +150,24 @@ def bmr(profile: dict) -> dict:
 
 MACROS = ("calories", "protein_g", "carbs_g", "fat_g")
 
+# 日常活动系数：取久坐的 1.2，偏保守；训练消耗另外按每次训练的估算值加上，不算在系数里
+ACTIVITY_FACTOR = 1.2
+
+
+def daily_burn(profile: dict) -> dict:
+    """不训练时一天的消耗 = 基础代谢 × 活动系数"""
+    base = bmr(profile)
+    value = round(base["value"] * ACTIVITY_FACTOR) if base["value"] else None
+    return base | {"activity_factor": ACTIVITY_FACTOR, "daily": value}
+
 
 def diet_summary(period: str, offset: int, meals: list[dict], sessions: list[dict],
                  profile: dict, plan: dict | None) -> dict:
-    """饮食统计。热量缺口 = 基础代谢 + 训练消耗 − 摄入，只算有饮食记录的天（没记录的天不知道吃了多少）。"""
+    """饮食统计，按天算：每天的热量缺口 = 基础代谢 × 活动系数 + 训练消耗 − 摄入。
+    没有饮食记录的天不知道吃了多少，不算；多天只给出有记录那几天的缺口总量，不算日均。"""
     r = period_range(period, offset)
-    base = bmr(profile)
-    per_day = base["value"]
+    base = daily_burn(profile)
+    per_day = base["daily"]
 
     days: dict[date, dict] = {}
     for m in meals:
@@ -186,9 +197,6 @@ def diet_summary(period: str, offset: int, meals: list[dict], sessions: list[dic
         buckets.append({"label": label, **rounded(agg)})
 
     total = aggregate(sorted(days.items()))
-    n = total["days"]
-    averages = {f"avg_{k}": (total[k] / n if n and total[k] is not None else None)
-                for k in (*MACROS, "burned", "gap")}
     elapsed_end = min(r["end"], date.today())
     elapsed = (elapsed_end - r["start"]).days + 1 if elapsed_end >= r["start"] else 0
 
@@ -208,7 +216,7 @@ def diet_summary(period: str, offset: int, meals: list[dict], sessions: list[dic
         "bmr": base,
         "plan": {k: plan.get(k) for k in MACROS} if plan else None,
         "buckets": buckets,
-        "totals": rounded(total) | {"elapsed_days": elapsed} | rounded(averages),
+        "totals": rounded(total) | {"elapsed_days": elapsed},
         "days": day_rows,
         "meals": meals if period == "day" else [],
     }

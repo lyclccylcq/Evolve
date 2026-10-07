@@ -452,9 +452,13 @@ def build_context(thread: str) -> str:
         lines.append("## 最近 7 天饮食记录（修改 / 删除用 meal_id）\n" + "\n".join(blocks))
     else:
         lines.append("## 最近 7 天饮食记录\n没有")
-    base = stats.bmr(svc.get_profile())
+    base = stats.daily_burn(svc.get_profile())
     if base["value"]:
-        lines.append(f"## 基础代谢\n约 {base['value']} kcal/天（{base['method']}）")
+        lines.append(
+            f"## 基础代谢和日常消耗\n基础代谢约 {base['value']} kcal/天（{base['method']}）；"
+            f"不训练时一天约消耗 {base['daily']} kcal（× 活动系数 {base['activity_factor']:g}），训练日再加上训练消耗。"
+            "App 里的热量缺口按这个口径逐天计算，只算有饮食记录的天。"
+        )
     return "\n\n".join(lines)
 
 

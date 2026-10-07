@@ -293,68 +293,80 @@ public class StatsFragment extends Fragment {
 
     // ---------- 饮食 ----------
 
+    /**
+     * 只按天算：按日看这一天的摄入、消耗和缺口；按周 / 月 / 年只给出有饮食记录那几天的缺口总量，
+     * 不算日均（经常有漏记的天，平均出来不准）。
+     */
     private void renderDiet(Models.DietStats s) {
         ViewDietStatsBinding d = b.diet;
         b.rangeText.setText(s.subtitle);
         boolean day = "day".equals(s.period);
+        boolean yearly = "year".equals(s.period);
         Models.DietTotals t = s.totals;
-        Double bmr = s.bmr == null ? null : s.bmr.value;
+        Double daily = s.bmr == null ? null : s.bmr.daily;
         boolean logged = t.days > 0;
+        Double gap = t.gap;
 
-        // 一天看当天的数；多天看有记录的那几天的日均
-        double intake = day ? t.calories : orZero(t.avgCalories);
-        double burned = day ? t.burned : orZero(t.avgBurned);
-        Double gap = day ? t.gap : t.avgGap;
-
-        d.gapLabel.setText((day ? "" : "日均") + (gap != null && gap < 0 ? "热量盈余" : "热量缺口"));
-        if (bmr == null) {
-            d.gapValue.setText("—");
-            d.gapValue.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink3));
-            d.gapFormula.setText("在「我的 → 身体」填写" + String.join("、", s.bmr.missing) + "后，才能算基础代谢和热量缺口。");
+        d.gapLabel.setText((day ? "" : "有记录的") + (gap != null && gap < 0 ? "热量盈余" : "热量缺口") + (day ? "" : "总量"));
+        if (daily == null) {
+            setGapEmpty("在「我的 → 身体」填写" + String.join("、", s.bmr.missing) + "后，才能算基础代谢和热量缺口。");
         } else if (!logged || gap == null) {
-            d.gapValue.setText("—");
-            d.gapValue.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink3));
-            d.gapFormula.setText(day ? "这天没有饮食记录。" : "这段时间没有饮食记录。");
+            setGapEmpty(day ? "这天没有饮食记录。" : "这段时间没有饮食记录。");
         } else {
             d.gapValue.setText(Spans.withUnit(Format.num(Math.round(Math.abs(gap))), "kcal"));
             d.gapValue.setTextColor(ContextCompat.getColor(requireContext(), gap >= 0 ? R.color.fat : R.color.accent));
-            StringBuilder text = new StringBuilder()
-                    .append(day ? "" : "日均：")
-                    .append("基础代谢 ").append(Math.round(bmr))
-                    .append(" + 训练消耗 ").append(Math.round(burned))
-                    .append(" − 摄入 ").append(Math.round(intake));
-            if (!day && t.gap != null) {
-                text.append("\n这段时间").append(t.gap >= 0 ? "共缺口 " : "共盈余 ")
-                        .append(Math.round(Math.abs(t.gap))).append(" kcal，约等于 ")
-                        .append(Format.num(Math.round(Math.abs(t.gap) / KCAL_PER_KG_FAT * 100) / 100.0))
-                        .append(" kg 脂肪");
+            StringBuilder text = new StringBuilder();
+            if (day) {
+                text.append("日常消耗 ").append(Math.round(daily))
+                        .append(" + 训练消耗 ").append(Math.round(t.burned))
+                        .append(" − 摄入 ").append(Math.round(t.calories));
+                if (s.offset == 0) text.append("\n今天还没结束，之后吃的记上以后缺口会变小。");
+            } else {
+                text.append(t.days).append(" 天有饮食记录，把这几天每天的缺口相加，约等于 ")
+                        .append(Format.num(Math.round(Math.abs(gap) / KCAL_PER_KG_FAT * 100) / 100.0))
+                        .append(" kg 脂肪。没记录的天不计入。");
             }
-            if (day && s.offset == 0) text.append("\n今天还没结束，之后吃的记上以后缺口会变小。");
             d.gapFormula.setText(text);
         }
 
-        d.statIntake.label.setText(day ? "摄入" : "日均摄入");
-        d.statBurned.label.setText(day ? "训练消耗" : "日均训练消耗");
-        d.statIntake.value.setText(logged ? Spans.withUnit(String.valueOf(Math.round(intake)), "kcal") : "—");
-        d.statBmr.value.setText(bmr != null ? Spans.withUnit(String.valueOf(Math.round(bmr)), "kcal") : "—");
-        d.statBurned.value.setText(logged ? Spans.withUnit(String.valueOf(Math.round(burned)), "kcal") : "—");
+        if (day) {
+            d.statIntake.label.setText("摄入");
+            d.statBmr.label.setText("日常消耗");
+            d.statBurned.label.setText("训练消耗");
+            d.statIntake.value.setText(logged ? Spans.withUnit(String.valueOf(Math.round(t.calories)), "kcal") : "—");
+            d.statBmr.value.setText(daily != null ? Spans.withUnit(String.valueOf(Math.round(daily)), "kcal") : "—");
+            d.statBurned.value.setText(Spans.withUnit(String.valueOf(Math.round(t.burned)), "kcal"));
+        } else {
+            // 多天只数天数：有记录的天里，几天是缺口、几天是盈余
+            int deficit = 0;
+            int surplus = 0;
+            for (Models.DietDay row : s.days) {
+                if (row.gap == null) continue;
+                if (row.gap >= 0) deficit++;
+                else surplus++;
+            }
+            d.statIntake.label.setText("有记录");
+            d.statBmr.label.setText("缺口的天");
+            d.statBurned.label.setText("盈余的天");
+            d.statIntake.value.setText(Spans.withUnit(t.days + " / " + t.elapsedDays, "天"));
+            d.statBmr.value.setText(daily != null ? Spans.withUnit(String.valueOf(deficit), "天") : "—");
+            d.statBurned.value.setText(daily != null ? Spans.withUnit(String.valueOf(surplus), "天") : "—");
+        }
 
-        // 营养素：和饮食计划的每日目标比
+        // 营养素只在按日看时显示，和饮食计划的每日目标比
         Models.Totals plan = s.plan;
-        d.macroLabel.setText(day ? "营养素" : "营养素 · 日均");
-        macro(d.protein, day ? t.proteinG : orZero(t.avgProteinG), plan == null ? 0 : plan.proteinG);
-        macro(d.carbs, day ? t.carbsG : orZero(t.avgCarbsG), plan == null ? 0 : plan.carbsG);
-        macro(d.fat, day ? t.fatG : orZero(t.avgFatG), plan == null ? 0 : plan.fatG);
-        String target = plan != null && plan.calories > 0 ? "饮食计划每天 " + Math.round(plan.calories) + " kcal。" : "";
-        d.coverageText.setText(day ? target
-                : "记录了 " + t.days + " / " + t.elapsedDays + " 天，平均值只算有记录的天。" + target);
-        d.coverageText.setVisibility(d.coverageText.getText().length() > 0 ? View.VISIBLE : View.GONE);
+        d.macroSection.setVisibility(day ? View.VISIBLE : View.GONE);
+        macro(d.protein, t.proteinG, plan == null ? 0 : plan.proteinG);
+        macro(d.carbs, t.carbsG, plan == null ? 0 : plan.carbsG);
+        macro(d.fat, t.fatG, plan == null ? 0 : plan.fatG);
+        d.coverageText.setText(plan != null && plan.calories > 0 ? "饮食计划每天 " + Math.round(plan.calories) + " kcal。" : "");
+        d.coverageText.setVisibility(day && plan != null && plan.calories > 0 ? View.VISIBLE : View.GONE);
 
-        // 图表：每根柱子是那一天（按年看是那个月有记录的天的日均）
-        boolean yearly = "year".equals(s.period);
+        // 图表：按周 / 月每根柱子是一天；按年每根是那个月有记录的天的缺口总量，不画摄入
         d.charts.setVisibility(day ? View.GONE : View.VISIBLE);
-        d.intakeChartLabel.setText(yearly ? "摄入热量 · 每月日均" : "摄入热量");
-        d.gapChartLabel.setText(yearly ? "热量缺口 · 每月日均" : "热量缺口");
+        d.intakeChartLabel.setVisibility(yearly ? View.GONE : View.VISIBLE);
+        d.intakeChartCard.setVisibility(yearly ? View.GONE : View.VISIBLE);
+        d.gapChartLabel.setText(yearly ? "热量缺口 · 每月有记录的总量" : "热量缺口");
         int n = s.buckets.size();
         String[] labels = new String[n];
         float[] intakeValues = new float[n];
@@ -362,20 +374,28 @@ public class StatsFragment extends Fragment {
         for (int i = 0; i < n; i++) {
             Models.DietBucket bucket = s.buckets.get(i);
             labels[i] = bucket.label;
-            if (bucket.days == 0) continue;
-            intakeValues[i] = (float) (bucket.calories / bucket.days);
-            if (bucket.gap != null) gapValues[i] = (float) (bucket.gap / bucket.days);
+            intakeValues[i] = (float) bucket.calories;
+            if (bucket.gap != null) gapValues[i] = bucket.gap.floatValue();
         }
         int current = s.currentIndex == null ? -1 : s.currentIndex;
         d.intakeChart.setData(labels, intakeValues, current);
         d.gapChart.setData(labels, gapValues, current);
-        d.gapChartLabel.setVisibility(bmr == null ? View.GONE : View.VISIBLE);
-        d.gapChartCard.setVisibility(bmr == null ? View.GONE : View.VISIBLE);
+        d.gapChartLabel.setVisibility(daily == null ? View.GONE : View.VISIBLE);
+        d.gapChartCard.setVisibility(daily == null ? View.GONE : View.VISIBLE);
 
         renderDietRecords(s, day, yearly);
 
-        d.bmrHint.setText((bmr != null ? "基础代谢约 " + Math.round(bmr) + " kcal/天，" + s.bmr.method + "，资料在「我的 → 身体」修改。" : "")
-                + "热量缺口 = 基础代谢 + 训练消耗 − 摄入，只算有饮食记录的天；不含日常走动等活动的消耗，实际缺口通常更大。训练消耗由 AI 估算。");
+        d.bmrHint.setText((daily != null
+                ? "日常消耗 = 基础代谢约 " + Math.round(s.bmr.value) + " kcal × 活动系数 " + Format.num(s.bmr.activityFactor)
+                  + "（按久坐保守估计，不含训练）。基础代谢" + s.bmr.method + "，资料在「我的 → 身体」修改。"
+                : "")
+                + "热量缺口 = 日常消耗 + 训练消耗 − 摄入，逐天计算，只算有饮食记录的天。训练消耗由 AI 估算。");
+    }
+
+    private void setGapEmpty(String message) {
+        b.diet.gapValue.setText("—");
+        b.diet.gapValue.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink3));
+        b.diet.gapFormula.setText(message);
     }
 
     /** 按日看列出这天吃的每一餐；按周 / 月看每天一行，点开看那一天；按年不列 */
@@ -422,10 +442,6 @@ public class StatsFragment extends Fragment {
         m.value.setText(goal > 0 ? Format.num(Math.round(value)) + " / " + Format.num(goal) + " g"
                 : Format.num(Math.round(value)) + " g");
         m.bar.setProgressCompat(goal > 0 ? (int) Math.min(100, Math.round(value * 100 / goal)) : 0, true);
-    }
-
-    private static double orZero(Double value) {
-        return value == null ? 0 : value;
     }
 
     private View divider() {

@@ -265,14 +265,16 @@ public final class Models {
         public List<Session> sessions = new ArrayList<>();
     }
 
-    /** 基础代谢；资料不够时 value 为空，missing 列出缺的项目 */
+    /** 基础代谢；资料不够时 value 为空，missing 列出缺的项目。daily = 基础代谢 × 活动系数，不训练时一天的消耗 */
     public static class Bmr {
         public Double value;
         public String method;
         public List<String> missing = new ArrayList<>();
+        public double activityFactor;
+        public Double daily;
     }
 
-    /** 饮食统计的一段：只算有饮食记录的天；gap = 基础代谢 + 训练消耗 − 摄入，没有基础代谢时为空 */
+    /** 饮食统计的一段：只算有饮食记录的天；gap = 日常消耗 + 训练消耗 − 摄入（逐天相加），没有基础代谢时为空 */
     public static class DietBucket {
         public String label;
         public int days;
@@ -286,12 +288,6 @@ public final class Models {
 
     public static class DietTotals extends DietBucket {
         public int elapsedDays;
-        public Double avgCalories;
-        public Double avgProteinG;
-        public Double avgCarbsG;
-        public Double avgFatG;
-        public Double avgBurned;
-        public Double avgGap;
     }
 
     public static class DietDay {

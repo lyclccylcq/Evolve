@@ -90,50 +90,57 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <TextView
-        android:id="@+id/macro_label"
-        style="@style/Evolve.SectionLabel"
-        android:text="营养素" />
-
-    <com.google.android.material.card.MaterialCardView
+    <!-- 营养素：只在按日看时显示 -->
+    <LinearLayout
+        android:id="@+id/macro_section"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="20dp">
+        android:orientation="vertical">
 
-        <LinearLayout
+        <TextView
+            style="@style/Evolve.SectionLabel"
+            android:text="营养素" />
+
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="18dp">
+            android:layout_marginHorizontal="20dp">
 
-            <include
-                android:id="@+id/protein"
-                layout="@layout/view_macro" />
-
-            <include
-                android:id="@+id/carbs"
-                layout="@layout/view_macro"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp" />
+                android:orientation="vertical"
+                android:padding="18dp">
 
-            <include
-                android:id="@+id/fat"
-                layout="@layout/view_macro"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp" />
-        </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
+                <include
+                    android:id="@+id/protein"
+                    layout="@layout/view_macro" />
 
-    <TextView
-        android:id="@+id/coverage_text"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="20dp"
-        android:layout_marginTop="8dp"
-        android:lineSpacingExtra="3dp"
-        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+                <include
+                    android:id="@+id/carbs"
+                    layout="@layout/view_macro"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp" />
+
+                <include
+                    android:id="@+id/fat"
+                    layout="@layout/view_macro"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView
+            android:id="@+id/coverage_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="20dp"
+            android:layout_marginTop="8dp"
+            android:lineSpacingExtra="3dp"
+            android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+    </LinearLayout>
 
     <!-- 按日看只有一根柱子，不显示图表 -->
     <LinearLayout
@@ -148,6 +155,7 @@
             android:text="摄入热量" />
 
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/intake_chart_card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="20dp">
