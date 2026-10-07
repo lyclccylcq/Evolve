@@ -16,9 +16,12 @@ import androidx.core.content.ContextCompat;
 
 import com.example.evolve.R;
 
+import java.util.Arrays;
+
 /**
  * 简洁的柱状图：当前时间段（今天 / 本月）的柱子用实色，其余用浅色。
  * 点一根柱子会在上方显示数值；默认显示最高的那根。
+ * 有负数时（例如热量盈余）画一条零线，负数的柱子往下画，可以用另一种颜色。
  */
 public class BarChartView extends View {
     public interface Formatter {
@@ -40,6 +43,7 @@ public class BarChartView extends View {
     private final float[] radii = new float[8];
     private final float dp;
     private int barColor;
+    private Integer negativeColor;
     private final int inkColor;
     private final int mutedColor;
 
@@ -67,6 +71,11 @@ public class BarChartView extends View {
         invalidate();
     }
 
+    public void setNegativeColor(@ColorInt int color) {
+        negativeColor = color;
+        invalidate();
+    }
+
     public void setFormatter(Formatter formatter) {
         this.formatter = formatter;
         invalidate();
@@ -90,48 +99,59 @@ public class BarChartView extends View {
         if (n == 0) return;
 
         float max = 0;
+        float min = 0;
         int maxIndex = -1;
         for (int i = 0; i < n; i++) {
-            if (values[i] > max) {
-                max = values[i];
-                maxIndex = i;
-            }
+            max = Math.max(max, values[i]);
+            min = Math.min(min, values[i]);
+            if (values[i] != 0 && (maxIndex < 0 || Math.abs(values[i]) > Math.abs(values[maxIndex]))) maxIndex = i;
         }
-        if (max <= 0) {
+        if (maxIndex < 0) {
             labelPaint.setColor(mutedColor);
             canvas.drawText("暂无数据", width / 2, (top + bottom) / 2, labelPaint);
             drawLabels(canvas, n, width, bottom);
             return;
         }
 
+        float span = max - min;
+        float zero = top + max / span * (bottom - top);
+        if (min < 0) canvas.drawLine(0, zero, width, zero, linePaint);
         float slot = width / n;
         float barWidth = Math.min(slot * 0.56f, 22 * dp);
         float radius = Math.min(barWidth / 2, 6 * dp);
-        // 默认显示当前这一天 / 这个月；那里没数据就显示最高的
+        // 默认显示当前这一天 / 这个月；那里没数据就显示绝对值最大的
         int shown = selected >= 0 ? selected
-                : highlight >= 0 && highlight < n && values[highlight] > 0 ? highlight : maxIndex;
-        int muted = (barColor & 0x00FFFFFF) | 0x4D000000; // 30% 不透明度
+                : highlight >= 0 && highlight < n && values[highlight] != 0 ? highlight : maxIndex;
 
         for (int i = 0; i < n; i++) {
-            if (values[i] <= 0) continue;
+            if (values[i] == 0) continue;
             float cx = slot * (i + 0.5f);
-            float h = Math.max(values[i] / max * (bottom - top), 3 * dp);
-            rect.set(cx - barWidth / 2, bottom - h, cx + barWidth / 2, bottom);
-            barPaint.setColor(i == shown ? barColor : muted);
-            // 顶部圆角、底部方角，用一个路径画，避免半透明颜色叠加出深色条
+            float h = Math.max(Math.abs(values[i]) / span * (bottom - top), 3 * dp);
+            boolean negative = values[i] < 0;
+            if (negative) rect.set(cx - barWidth / 2, zero, cx + barWidth / 2, zero + h);
+            else rect.set(cx - barWidth / 2, zero - h, cx + barWidth / 2, zero);
+            int color = negative && negativeColor != null ? negativeColor : barColor;
+            int muted = (color & 0x00FFFFFF) | 0x4D000000; // 30% 不透明度
+            barPaint.setColor(i == shown ? color : muted);
+            // 远离零线的一端圆角、靠零线的一端方角，用一个路径画，避免半透明颜色叠加出深色条
             float r = Math.min(radius, h);
-            radii[0] = radii[1] = radii[2] = radii[3] = r;
+            Arrays.fill(radii, 0);
+            int from = negative ? 4 : 0;
+            for (int k = from; k < from + 4; k++) radii[k] = r;
             path.reset();
             path.addRoundRect(rect, radii, Path.Direction.CW);
             canvas.drawPath(path, barPaint);
         }
 
         float cx = slot * (shown + 0.5f);
-        float barTop = bottom - Math.max(values[shown] / max * (bottom - top), 3 * dp);
+        // 正数写在柱顶上方，负数写在零线上方，不会和底部的标签挤在一起
+        float textY = values[shown] > 0
+                ? zero - Math.max(values[shown] / span * (bottom - top), 3 * dp) - 6 * dp
+                : zero - 6 * dp;
         String text = formatter.format(values[shown]);
         float half = valuePaint.measureText(text) / 2;
         cx = Math.max(half, Math.min(width - half, cx));
-        canvas.drawText(text, cx, barTop - 6 * dp, valuePaint);
+        canvas.drawText(text, cx, textY, valuePaint);
 
         drawLabels(canvas, n, width, bottom);
     }
@@ -154,7 +174,7 @@ public class BarChartView extends View {
         if (event.getAction() == MotionEvent.ACTION_DOWN) {
             int index = (int) (event.getX() / (getWidth() / (float) values.length));
             index = Math.max(0, Math.min(values.length - 1, index));
-            if (values[index] > 0 && index != selected) {
+            if (values[index] != 0 && index != selected) {
                 selected = index;
                 invalidate();
             }

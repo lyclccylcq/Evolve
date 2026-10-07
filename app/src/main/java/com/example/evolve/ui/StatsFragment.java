@@ -20,16 +20,29 @@ import com.example.evolve.data.Models;
 import com.example.evolve.databinding.FragmentStatsBinding;
 import com.example.evolve.databinding.ItemMenuRowBinding;
 import com.example.evolve.databinding.ItemMuscleBinding;
+import com.example.evolve.databinding.ViewDietStatsBinding;
+import com.example.evolve.databinding.ViewMacroBinding;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import java.util.Calendar;
 import java.util.List;
 
-/** 周 / 月 / 年的训练统计，下面是这段时间的训练记录。 */
+/**
+ * 日 / 周 / 月 / 年的统计，顶部切换「训练」和「饮食」：
+ * 训练看次数、容量、消耗热量、肌群组数和训练记录；饮食看摄入、基础代谢、热量缺口、营养素和饮食记录。
+ */
 public class StatsFragment extends Fragment {
+    /** 1 kg 脂肪约 7700 kcal */
+    private static final double KCAL_PER_KG_FAT = 7700;
+
     private FragmentStatsBinding b;
     private HistoryAdapter adapter;
+    private MealAdapter mealAdapter;
+    private boolean dietMode;
     private String period = "week";
     private int offset;
+    /** 从饮食记录点进某一天时，切到「日」后要用的 offset */
+    private int pendingOffset;
 
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -73,12 +86,36 @@ public class StatsFragment extends Fragment {
         b.caloriesChart.setFormatter(v -> Math.round(v) + " kcal");
         b.caloriesChart.setBarColor(ContextCompat.getColor(requireContext(), R.color.accent));
 
+        ViewDietStatsBinding d = b.diet;
+        d.statIntake.label.setText("摄入");
+        d.statBmr.label.setText("基础代谢");
+        d.statBurned.label.setText("训练消耗");
+        d.protein.name.setText("蛋白质");
+        d.carbs.name.setText("碳水");
+        d.fat.name.setText("脂肪");
+        d.protein.bar.setIndicatorColor(ContextCompat.getColor(requireContext(), R.color.accent));
+        d.carbs.bar.setIndicatorColor(ContextCompat.getColor(requireContext(), R.color.carbs));
+        d.fat.bar.setIndicatorColor(ContextCompat.getColor(requireContext(), R.color.fat));
+        d.intakeChart.setFormatter(v -> Math.round(v) + " kcal");
+        d.intakeChart.setBarColor(ContextCompat.getColor(requireContext(), R.color.accent));
+        d.gapChart.setFormatter(v -> (v >= 0 ? "缺口 " : "盈余 ") + Math.round(Math.abs(v)) + " kcal");
+        d.gapChart.setBarColor(ContextCompat.getColor(requireContext(), R.color.fat));
+        d.gapChart.setNegativeColor(ContextCompat.getColor(requireContext(), R.color.accent));
+        mealAdapter = new MealAdapter(meal -> { });
+        d.mealList.setLayoutManager(new LinearLayoutManager(requireContext()));
+        d.mealList.setAdapter(mealAdapter);
+
+        b.tabTraining.setOnClickListener(v -> setDietMode(false));
+        b.tabDiet.setOnClickListener(v -> setDietMode(true));
+        styleTabs();
+
         b.periodGroup.check(R.id.chip_week);
         b.periodGroup.setOnCheckedStateChangeListener((group, ids) -> {
             if (ids.isEmpty()) return;
             int id = ids.get(0);
-            period = id == R.id.chip_month ? "month" : id == R.id.chip_year ? "year" : "week";
-            offset = 0;
+            period = id == R.id.chip_day ? "day" : id == R.id.chip_month ? "month" : id == R.id.chip_year ? "year" : "week";
+            offset = pendingOffset;
+            pendingOffset = 0;
             refresh();
         });
         b.prevButton.setOnClickListener(v -> {
@@ -113,11 +150,45 @@ public class StatsFragment extends Fragment {
         return ApiClient.get(requireContext());
     }
 
+    private void setDietMode(boolean diet) {
+        if (dietMode == diet) return;
+        dietMode = diet;
+        styleTabs();
+        refresh();
+    }
+
+    /** 选中的标签用主文字颜色，另一个用浅色 */
+    private void styleTabs() {
+        int on = ContextCompat.getColor(requireContext(), R.color.ink);
+        int off = ContextCompat.getColor(requireContext(), R.color.ink3);
+        b.tabTraining.setTextColor(dietMode ? off : on);
+        b.tabDiet.setTextColor(dietMode ? on : off);
+        b.tabTraining.setSelected(!dietMode);
+        b.tabDiet.setSelected(dietMode);
+        b.trainingContent.setVisibility(dietMode ? View.GONE : View.VISIBLE);
+        b.diet.getRoot().setVisibility(dietMode ? View.VISIBLE : View.GONE);
+    }
+
     private void refresh() {
         if (!ApiClient.isConfigured(requireContext())) return;
         b.nextButton.setEnabled(offset < 0);
         b.nextButton.setAlpha(offset < 0 ? 1f : 0.3f);
         b.swipe.setRefreshing(true);
+        if (dietMode) {
+            api().dietStats(period, offset).enqueue(new ApiCallback<Models.DietStats>(this) {
+                @Override
+                public void onFinally() {
+                    b.swipe.setRefreshing(false);
+                }
+
+                @Override
+                public void onSuccess(Models.DietStats stats) {
+                    // 切换得快时，丢掉不是当前这段时间的旧结果
+                    if (dietMode && stats.period.equals(period) && stats.offset == offset) renderDiet(stats);
+                }
+            });
+            return;
+        }
         api().stats(period, offset).enqueue(new ApiCallback<Models.Stats>(this) {
             @Override
             public void onFinally() {
@@ -126,7 +197,7 @@ public class StatsFragment extends Fragment {
 
             @Override
             public void onSuccess(Models.Stats stats) {
-                render(stats);
+                if (!dietMode && stats.period.equals(period) && stats.offset == offset) render(stats);
             }
         });
         api().reports(3).enqueue(new ApiCallback<List<Models.Report>>(this) {
@@ -146,16 +217,7 @@ public class StatsFragment extends Fragment {
         if (!any) return;
         for (int i = 0; i < reports.size(); i++) {
             Models.Report r = reports.get(i);
-            if (i > 0) {
-                View line = new View(requireContext());
-                int inset = (int) (18 * getResources().getDisplayMetrics().density);
-                ViewGroup.MarginLayoutParams lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
-                lp.setMarginStart(inset);
-                lp.setMarginEnd(inset);
-                line.setLayoutParams(lp);
-                line.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.line));
-                b.reportContainer.addView(line);
-            }
+            if (i > 0) b.reportContainer.addView(divider());
             ItemMenuRowBinding row = ItemMenuRowBinding.inflate(getLayoutInflater(), b.reportContainer, true);
             row.title.setText(Format.friendlyDate(r.date) + " · " + r.title);
             row.subtitle.setText("ready".equals(r.status) ? summaryOf(r.content)
@@ -178,8 +240,7 @@ public class StatsFragment extends Fragment {
     }
 
     private void render(Models.Stats s) {
-        b.periodTitle.setText(s.title);
-        b.rangeText.setText("统计 · " + s.subtitle);
+        b.rangeText.setText(s.subtitle);
 
         Models.StatsTotals t = s.totals;
         b.statSessions.value.setText(Spans.withUnit(String.valueOf(t.sessions), "次"));
@@ -202,16 +263,19 @@ public class StatsFragment extends Fragment {
         int current = s.currentIndex == null ? -1 : s.currentIndex;
         b.volumeChart.setData(labels, volume, current);
         b.caloriesChart.setData(labels, calories, current);
+        b.trainingCharts.setVisibility("day".equals(s.period) ? View.GONE : View.VISIBLE);
 
         renderMuscles(s);
         adapter.submit(s.sessions);
+        b.emptyText.setText("day".equals(s.period) ? "这天没有训练记录。" : "这段时间没有训练记录。");
         b.emptyText.setVisibility(s.sessions.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
     /** 每个肌群一行：按周看显示组数，按月 / 年看显示每周平均组数；标出每周 10–20 组的建议区间 */
     private void renderMuscles(Models.Stats s) {
-        boolean weekly = "week".equals(s.period);
-        b.muscleLabel.setText(weekly ? "肌群训练量 · 本周组数" : "肌群训练量 · 每周平均组数");
+        boolean day = "day".equals(s.period);
+        boolean weekly = day || "week".equals(s.period);
+        b.muscleLabel.setText(day ? "肌群训练量 · 当天组数" : weekly ? "肌群训练量 · 这周组数" : "肌群训练量 · 每周平均组数");
         b.muscleHint.setText("横条中间标出的区间是增肌建议的每周 10–20 组。每组训练给主要发力肌群计 1 组、辅助肌群计 0.5 组。"
                 + (weekly ? "" : "按这段时间已经过去的 " + Format.num(Math.round(s.weeks * 10) / 10.0) + " 周折算。"));
 
@@ -225,6 +289,154 @@ public class StatsFragment extends Fragment {
             row.bar.setValue((float) value);
             row.value.setText(value > 0 ? Format.num(value) + " 组" : "—");
         }
+    }
+
+    // ---------- 饮食 ----------
+
+    private void renderDiet(Models.DietStats s) {
+        ViewDietStatsBinding d = b.diet;
+        b.rangeText.setText(s.subtitle);
+        boolean day = "day".equals(s.period);
+        Models.DietTotals t = s.totals;
+        Double bmr = s.bmr == null ? null : s.bmr.value;
+        boolean logged = t.days > 0;
+
+        // 一天看当天的数；多天看有记录的那几天的日均
+        double intake = day ? t.calories : orZero(t.avgCalories);
+        double burned = day ? t.burned : orZero(t.avgBurned);
+        Double gap = day ? t.gap : t.avgGap;
+
+        d.gapLabel.setText((day ? "" : "日均") + (gap != null && gap < 0 ? "热量盈余" : "热量缺口"));
+        if (bmr == null) {
+            d.gapValue.setText("—");
+            d.gapValue.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink3));
+            d.gapFormula.setText("在「我的 → 身体」填写" + String.join("、", s.bmr.missing) + "后，才能算基础代谢和热量缺口。");
+        } else if (!logged || gap == null) {
+            d.gapValue.setText("—");
+            d.gapValue.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink3));
+            d.gapFormula.setText(day ? "这天没有饮食记录。" : "这段时间没有饮食记录。");
+        } else {
+            d.gapValue.setText(Spans.withUnit(Format.num(Math.round(Math.abs(gap))), "kcal"));
+            d.gapValue.setTextColor(ContextCompat.getColor(requireContext(), gap >= 0 ? R.color.fat : R.color.accent));
+            StringBuilder text = new StringBuilder()
+                    .append(day ? "" : "日均：")
+                    .append("基础代谢 ").append(Math.round(bmr))
+                    .append(" + 训练消耗 ").append(Math.round(burned))
+                    .append(" − 摄入 ").append(Math.round(intake));
+            if (!day && t.gap != null) {
+                text.append("\n这段时间").append(t.gap >= 0 ? "共缺口 " : "共盈余 ")
+                        .append(Math.round(Math.abs(t.gap))).append(" kcal，约等于 ")
+                        .append(Format.num(Math.round(Math.abs(t.gap) / KCAL_PER_KG_FAT * 100) / 100.0))
+                        .append(" kg 脂肪");
+            }
+            if (day && s.offset == 0) text.append("\n今天还没结束，之后吃的记上以后缺口会变小。");
+            d.gapFormula.setText(text);
+        }
+
+        d.statIntake.label.setText(day ? "摄入" : "日均摄入");
+        d.statBurned.label.setText(day ? "训练消耗" : "日均训练消耗");
+        d.statIntake.value.setText(logged ? Spans.withUnit(String.valueOf(Math.round(intake)), "kcal") : "—");
+        d.statBmr.value.setText(bmr != null ? Spans.withUnit(String.valueOf(Math.round(bmr)), "kcal") : "—");
+        d.statBurned.value.setText(logged ? Spans.withUnit(String.valueOf(Math.round(burned)), "kcal") : "—");
+
+        // 营养素：和饮食计划的每日目标比
+        Models.Totals plan = s.plan;
+        d.macroLabel.setText(day ? "营养素" : "营养素 · 日均");
+        macro(d.protein, day ? t.proteinG : orZero(t.avgProteinG), plan == null ? 0 : plan.proteinG);
+        macro(d.carbs, day ? t.carbsG : orZero(t.avgCarbsG), plan == null ? 0 : plan.carbsG);
+        macro(d.fat, day ? t.fatG : orZero(t.avgFatG), plan == null ? 0 : plan.fatG);
+        String target = plan != null && plan.calories > 0 ? "饮食计划每天 " + Math.round(plan.calories) + " kcal。" : "";
+        d.coverageText.setText(day ? target
+                : "记录了 " + t.days + " / " + t.elapsedDays + " 天，平均值只算有记录的天。" + target);
+        d.coverageText.setVisibility(d.coverageText.getText().length() > 0 ? View.VISIBLE : View.GONE);
+
+        // 图表：每根柱子是那一天（按年看是那个月有记录的天的日均）
+        boolean yearly = "year".equals(s.period);
+        d.charts.setVisibility(day ? View.GONE : View.VISIBLE);
+        d.intakeChartLabel.setText(yearly ? "摄入热量 · 每月日均" : "摄入热量");
+        d.gapChartLabel.setText(yearly ? "热量缺口 · 每月日均" : "热量缺口");
+        int n = s.buckets.size();
+        String[] labels = new String[n];
+        float[] intakeValues = new float[n];
+        float[] gapValues = new float[n];
+        for (int i = 0; i < n; i++) {
+            Models.DietBucket bucket = s.buckets.get(i);
+            labels[i] = bucket.label;
+            if (bucket.days == 0) continue;
+            intakeValues[i] = (float) (bucket.calories / bucket.days);
+            if (bucket.gap != null) gapValues[i] = (float) (bucket.gap / bucket.days);
+        }
+        int current = s.currentIndex == null ? -1 : s.currentIndex;
+        d.intakeChart.setData(labels, intakeValues, current);
+        d.gapChart.setData(labels, gapValues, current);
+        d.gapChartLabel.setVisibility(bmr == null ? View.GONE : View.VISIBLE);
+        d.gapChartCard.setVisibility(bmr == null ? View.GONE : View.VISIBLE);
+
+        renderDietRecords(s, day, yearly);
+
+        d.bmrHint.setText((bmr != null ? "基础代谢约 " + Math.round(bmr) + " kcal/天，" + s.bmr.method + "，资料在「我的 → 身体」修改。" : "")
+                + "热量缺口 = 基础代谢 + 训练消耗 − 摄入，只算有饮食记录的天；不含日常走动等活动的消耗，实际缺口通常更大。训练消耗由 AI 估算。");
+    }
+
+    /** 按日看列出这天吃的每一餐；按周 / 月看每天一行，点开看那一天；按年不列 */
+    private void renderDietRecords(Models.DietStats s, boolean day, boolean yearly) {
+        ViewDietStatsBinding d = b.diet;
+        d.recordsLabel.setVisibility(yearly ? View.GONE : View.VISIBLE);
+        d.recordsCard.setVisibility(yearly ? View.GONE : View.VISIBLE);
+        mealAdapter.submit(day ? s.meals : null);
+        d.mealList.setVisibility(day ? View.VISIBLE : View.GONE);
+        d.dayContainer.removeAllViews();
+        d.dayContainer.setVisibility(day ? View.GONE : View.VISIBLE);
+        boolean empty = day ? s.meals.isEmpty() : s.days.isEmpty();
+        d.recordsEmpty.setText(day ? "这天没有饮食记录。" : "这段时间没有饮食记录。");
+        d.recordsEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+        if (day || yearly) return;
+        for (int i = 0; i < s.days.size(); i++) {
+            Models.DietDay row = s.days.get(i);
+            if (i > 0) d.dayContainer.addView(divider());
+            ItemMenuRowBinding item = ItemMenuRowBinding.inflate(getLayoutInflater(), d.dayContainer, true);
+            item.title.setText(Format.friendlyDate(row.date) + (row.isToday ? " · 今天" : ""));
+            String gap = row.gap == null ? ""
+                    : (row.gap >= 0 ? " · 缺口 " : " · 盈余 ") + Math.round(Math.abs(row.gap)) + " kcal";
+            item.subtitle.setText("摄入 " + Math.round(row.calories) + " kcal · " + row.meals + " 餐" + gap);
+            item.getRoot().setOnClickListener(v -> openDay(row.date));
+        }
+    }
+
+    /** 切到「日」看某一天 */
+    private void openDay(String iso) {
+        Calendar today = Calendar.getInstance();
+        Calendar target = Format.parseDate(iso);
+        for (Calendar c : new Calendar[]{today, target}) {
+            c.set(Calendar.HOUR_OF_DAY, 12);
+            c.set(Calendar.MINUTE, 0);
+            c.set(Calendar.SECOND, 0);
+            c.set(Calendar.MILLISECOND, 0);
+        }
+        int days = (int) Math.round((target.getTimeInMillis() - today.getTimeInMillis()) / 86_400_000.0);
+        pendingOffset = Math.min(0, days);
+        b.periodGroup.check(R.id.chip_day);
+    }
+
+    private void macro(ViewMacroBinding m, double value, double goal) {
+        m.value.setText(goal > 0 ? Format.num(Math.round(value)) + " / " + Format.num(goal) + " g"
+                : Format.num(Math.round(value)) + " g");
+        m.bar.setProgressCompat(goal > 0 ? (int) Math.min(100, Math.round(value * 100 / goal)) : 0, true);
+    }
+
+    private static double orZero(Double value) {
+        return value == null ? 0 : value;
+    }
+
+    private View divider() {
+        View line = new View(requireContext());
+        int inset = (int) (18 * getResources().getDisplayMetrics().density);
+        ViewGroup.MarginLayoutParams lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        lp.setMarginStart(inset);
+        lp.setMarginEnd(inset);
+        line.setLayoutParams(lp);
+        line.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.line));
+        return line;
     }
 
     private void confirmDelete(Models.Session s) {

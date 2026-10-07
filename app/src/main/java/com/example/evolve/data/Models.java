@@ -265,6 +265,58 @@ public final class Models {
         public List<Session> sessions = new ArrayList<>();
     }
 
+    /** 基础代谢；资料不够时 value 为空，missing 列出缺的项目 */
+    public static class Bmr {
+        public Double value;
+        public String method;
+        public List<String> missing = new ArrayList<>();
+    }
+
+    /** 饮食统计的一段：只算有饮食记录的天；gap = 基础代谢 + 训练消耗 − 摄入，没有基础代谢时为空 */
+    public static class DietBucket {
+        public String label;
+        public int days;
+        public double calories;
+        public double proteinG;
+        public double carbsG;
+        public double fatG;
+        public double burned;
+        public Double gap;
+    }
+
+    public static class DietTotals extends DietBucket {
+        public int elapsedDays;
+        public Double avgCalories;
+        public Double avgProteinG;
+        public Double avgCarbsG;
+        public Double avgFatG;
+        public Double avgBurned;
+        public Double avgGap;
+    }
+
+    public static class DietDay {
+        public String date;
+        public int meals;
+        public double calories;
+        public double burned;
+        public Double gap;
+        public boolean isToday;
+    }
+
+    public static class DietStats {
+        public String period;
+        public int offset;
+        public String title;
+        public String subtitle;
+        public Integer currentIndex;
+        public Bmr bmr;
+        public Totals plan;
+        public List<DietBucket> buckets = new ArrayList<>();
+        public DietTotals totals;
+        public List<DietDay> days = new ArrayList<>();
+        public List<Meal> meals = new ArrayList<>();
+    }
+
     /** 动作指导：中文做法 + 真人示意图（images 是 "<数据集动作 id>/<序号>"，0 起始姿势、1 结束姿势） */
     public static class ExerciseGuide {
         public String name;

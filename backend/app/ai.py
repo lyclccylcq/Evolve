@@ -7,7 +7,7 @@ import json
 import logging
 import os
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from openai import OpenAI
 
@@ -51,6 +51,9 @@ SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计�
 7. 按计划执行、按实际情况调整：安排今天的训练时，先看今天在周计划里是什么，再看最近几天实际练了什么。
    例如昨天临时练了今天计划的肌群、前几天漏练了、连续几天高强度、用户反馈疲劳或酸痛，就调整今天的内容（换部位、减量或改成有氧），并在 notes 里说明为什么调整。同时参考本周各肌群组数，优先补练得少的肌群。
 8. 饮食：根据目标和体重用 set_diet_plan 制定饮食计划；用户描述吃了什么时，估算热量和三大营养素并用 log_meal 记录。
+   - 记哪天的：用户说「昨天」「前天」「周一」时，按上下文里今天的日期换算，log_meal 的 date 填那一天；不填就是今天。
+   - 修改 / 删除已有记录：上下文的「最近 7 天饮食记录」里每条都有 meal_id，用 update_meal 改（改内容、热量、营养素，或者挪到另一天）、用 delete_meal 删。更早的记录先用 get_meals 查出 meal_id。不要用 log_meal 新增一条来代替修改，那样原来的记录还在，数据会重复。
+   - 改完以工具返回的结果为准：工具报错就如实告诉用户没改成功。
 9. 所有数据变更都必须通过工具完成。回复里说「已记录」「已加上」「已完成」「已修改」之前，这一轮必须已经调用了对应的工具并且成功；没调用就不能这么说。重量单位 kg。
    - 用户说某个项目已经做完（例如「椭圆机做完了 30 分钟」），先确认它在当前训练里（没有就用 add_session_exercise 加上），再用 log_set 记录完成情况。
    - 已经点了「完成训练」的训练也可以继续加动作、补记，训练报告会根据新记录自动重新生成。你不能直接编辑报告，也不要说「报告已更新」，可以说「报告会按新记录重新生成」。
@@ -263,12 +266,42 @@ TOOLS = [
         },
         ["meal", "description", "calories", "protein_g", "carbs_g", "fat_g"],
     ),
+    _tool(
+        "update_meal",
+        "修改一条已有的饮食记录，只传需要改的字段。可以改 date 把记录挪到另一天。",
+        {
+            "meal_id": {"type": "integer"},
+            "meal": {"type": "string", "description": "早餐/午餐/晚餐/加餐"},
+            "description": {"type": "string"},
+            "calories": {"type": "number"},
+            "protein_g": {"type": "number"},
+            "carbs_g": {"type": "number"},
+            "fat_g": {"type": "number"},
+            "date": {"type": "string", "description": "YYYY-MM-DD"},
+        },
+        ["meal_id"],
+    ),
+    _tool(
+        "delete_meal",
+        "删除一条饮食记录。",
+        {"meal_id": {"type": "integer"}},
+        ["meal_id"],
+    ),
+    _tool(
+        "get_meals",
+        "查询某几天的饮食记录（含 meal_id），用于修改或删除 7 天以前的记录。",
+        {
+            "start": {"type": "string", "description": "YYYY-MM-DD"},
+            "end": {"type": "string", "description": "YYYY-MM-DD，默认和 start 相同"},
+        },
+        ["start"],
+    ),
 ]
 
 TOOLS_BY_NAME = {t["function"]["name"]: t for t in TOOLS}
 
 # 只读工具，调用它们不算“数据有变化”
-READ_ONLY_TOOLS = {"get_exercise_history"}
+READ_ONLY_TOOLS = {"get_exercise_history", "get_meals"}
 
 
 def _run_tool(name: str, args: dict) -> object:
@@ -308,6 +341,14 @@ def _run_tool(name: str, args: dict) -> object:
         return svc.set_diet_plan(args)
     if name == "log_meal":
         return svc.add_meal(args)
+    if name == "update_meal":
+        fields = {k: v for k, v in args.items() if k != "meal_id"}
+        return svc.update_meal(args["meal_id"], fields)
+    if name == "delete_meal":
+        svc.delete_meal(args["meal_id"])
+        return {"ok": True, "deleted_meal_id": args["meal_id"]}
+    if name == "get_meals":
+        return svc.meals_between(args["start"], args.get("end") or args["start"])
     raise ValueError(f"未知工具 {name}")
 
 
@@ -390,13 +431,30 @@ def build_context(thread: str) -> str:
 
     plan = svc.get_diet_plan()
     lines.append("## 饮食计划\n" + (json.dumps(plan, ensure_ascii=False) if plan else "还没有"))
-    meals = svc.list_meals(d.isoformat())
+    since = d - timedelta(days=6)
+    meals = svc.meals_between(since.isoformat(), d.isoformat())
     if meals:
-        lines.append(
-            "## 今天已吃\n"
-            + "\n".join(f"{m['meal']}: {m['description']} ({m['calories']:g}kcal)" for m in meals)
-            + f"\n合计 {json.dumps(svc.meal_totals(meals))}"
-        )
+        by_day: dict[str, list[dict]] = {}
+        for m in meals:
+            by_day.setdefault(m["date"], []).append(m)
+        blocks = []
+        for day, items in sorted(by_day.items(), reverse=True):
+            label = {d.isoformat(): "今天", (d - timedelta(days=1)).isoformat(): "昨天"}.get(day, "")
+            blocks.append(
+                f"{day} 星期{WEEKDAYS[date.fromisoformat(day).weekday()]}{f'（{label}）' if label else ''}"
+                f" 合计 {json.dumps(svc.meal_totals(items))}\n"
+                + "\n".join(
+                    f"  [meal_id={m['id']}] {m['meal']}: {m['description']} "
+                    f"({m['calories']:g}kcal, 蛋白{m['protein_g']:g}g 碳水{m['carbs_g']:g}g 脂肪{m['fat_g']:g}g)"
+                    for m in items
+                )
+            )
+        lines.append("## 最近 7 天饮食记录（修改 / 删除用 meal_id）\n" + "\n".join(blocks))
+    else:
+        lines.append("## 最近 7 天饮食记录\n没有")
+    base = stats.bmr(svc.get_profile())
+    if base["value"]:
+        lines.append(f"## 基础代谢\n约 {base['value']} kcal/天（{base['method']}）")
     return "\n\n".join(lines)
 
 

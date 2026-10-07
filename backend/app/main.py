@@ -312,6 +312,16 @@ def get_stats(period: str = "week", offset: int = 0) -> dict:
     return stats.summarize(period, offset, sessions)
 
 
+@api.get("/stats/diet")
+def get_diet_stats(period: str = "week", offset: int = 0) -> dict:
+    if offset > 0:
+        raise ValueError("不能查看未来")
+    sessions = stats.sessions_in(period, offset)
+    ai.ensure_calories(sessions)
+    return stats.diet_summary(period, offset, stats.meals_in(period, offset), sessions,
+                              svc.get_profile(), svc.get_diet_plan())
+
+
 # ---------- 删除数据 ----------
 
 @api.delete("/data/{scope}")

@@ -1,5 +1,6 @@
-"""统计：按周 / 月 / 年汇总训练次数、容量、消耗热量。"""
+"""统计：按日 / 周 / 月 / 年汇总训练（次数、容量、消耗热量）和饮食（摄入、基础代谢、热量缺口）。"""
 import calendar
+import re
 from datetime import date, timedelta
 
 from . import muscles, services as svc
@@ -10,7 +11,14 @@ WEEKDAYS = "一二三四五六日"
 def period_range(period: str, offset: int, today: date | None = None) -> dict:
     """返回时间段的起止日期、标题，以及图表每根柱子对应的日期区间。"""
     today = today or date.today()
-    if period == "week":
+    if period == "day":
+        start = end = today + timedelta(days=offset)
+        buckets = [(start, end)]
+        labels = [f"{start.month}月{start.day}日"]
+        title = {0: "今天", -1: "昨天"}.get(offset, f"{start.month}月{start.day}日")
+        subtitle = f"{start.month}月{start.day}日 周{WEEKDAYS[start.weekday()]}" + (
+            f" · {title}" if offset in (0, -1) else "")
+    elif period == "week":
         start = today - timedelta(days=today.weekday()) + timedelta(weeks=offset)
         end = start + timedelta(days=6)
         buckets = [(start + timedelta(days=i),) * 2 for i in range(7)]
@@ -103,3 +111,109 @@ def summarize(period: str, offset: int, sessions: list[dict]) -> dict:
 def sessions_in(period: str, offset: int) -> list[dict]:
     r = period_range(period, offset)
     return svc.sessions_between(r["start"].isoformat(), r["end"].isoformat())
+
+
+# ---------- 饮食 ----------
+
+def _number(value) -> float | None:
+    """资料里的「28岁」「175cm」「18%」→ 数字"""
+    m = re.search(r"\d+(?:\.\d+)?", str(value or ""))
+    return float(m.group()) if m else None
+
+
+def _sex(value) -> str | None:
+    text = str(value or "").strip().lower()
+    if text in ("男", "男性", "male", "m", "man"):
+        return "male"
+    if text in ("女", "女性", "female", "f", "woman"):
+        return "female"
+    return None
+
+
+def bmr(profile: dict) -> dict:
+    """基础代谢（kcal/天）：填了体脂率用 Katch-McArdle，否则用 Mifflin-St Jeor；资料不够时列出缺什么。"""
+    weight = _number(profile.get("weight_kg"))
+    height = _number(profile.get("height_cm"))
+    age = _number(profile.get("age"))
+    fat = _number(profile.get("body_fat_pct"))
+    sex = _sex(profile.get("sex"))
+    if weight and fat and 3 <= fat <= 60:
+        lean = weight * (1 - fat / 100)
+        return {"value": round(370 + 21.6 * lean), "method": "按体重和体脂率（Katch-McArdle 公式）", "missing": []}
+    missing = [label for label, v in (("体重", weight), ("身高", height), ("年龄", age)) if not v]
+    if missing:
+        return {"value": None, "method": None, "missing": missing}
+    value = 10 * weight + 6.25 * height - 5 * age + {"male": 5, "female": -161}.get(sex, -78)
+    method = "按体重、身高、年龄和性别（Mifflin-St Jeor 公式）" if sex else "按体重、身高和年龄（Mifflin-St Jeor 公式，没填性别取男女平均）"
+    return {"value": round(value), "method": method, "missing": []}
+
+
+MACROS = ("calories", "protein_g", "carbs_g", "fat_g")
+
+
+def diet_summary(period: str, offset: int, meals: list[dict], sessions: list[dict],
+                 profile: dict, plan: dict | None) -> dict:
+    """饮食统计。热量缺口 = 基础代谢 + 训练消耗 − 摄入，只算有饮食记录的天（没记录的天不知道吃了多少）。"""
+    r = period_range(period, offset)
+    base = bmr(profile)
+    per_day = base["value"]
+
+    days: dict[date, dict] = {}
+    for m in meals:
+        row = days.setdefault(date.fromisoformat(m["date"]), {k: 0.0 for k in MACROS} | {"meals": 0})
+        row["meals"] += 1
+        for k in MACROS:
+            row[k] += m[k] or 0
+    burned: dict[date, float] = {}
+    for s in sessions:
+        d = date.fromisoformat(s["date"])
+        burned[d] = burned.get(d, 0) + (s.get("calories") or 0)
+
+    def aggregate(rows: list[tuple[date, dict]]) -> dict:
+        out = {k: sum(row[k] for _, row in rows) for k in MACROS}
+        out["days"] = len(rows)
+        out["burned"] = sum(burned.get(d, 0) for d, _ in rows)
+        out["gap"] = per_day * len(rows) + out["burned"] - out["calories"] if per_day else None
+        return out
+
+    def rounded(agg: dict) -> dict:
+        return {k: (round(v) if k in ("calories", "burned", "gap") else round(v, 1)) if v is not None else None
+                for k, v in agg.items()}
+
+    buckets = []
+    for (a, b), label in zip(r["buckets"], r["labels"]):
+        agg = aggregate([(d, row) for d, row in days.items() if a <= d <= b])
+        buckets.append({"label": label, **rounded(agg)})
+
+    total = aggregate(sorted(days.items()))
+    n = total["days"]
+    averages = {f"avg_{k}": (total[k] / n if n and total[k] is not None else None)
+                for k in (*MACROS, "burned", "gap")}
+    elapsed_end = min(r["end"], date.today())
+    elapsed = (elapsed_end - r["start"]).days + 1 if elapsed_end >= r["start"] else 0
+
+    day_rows = [
+        {"date": d.isoformat(), "meals": row["meals"], "calories": round(row["calories"]),
+         "burned": round(burned.get(d, 0)),
+         "gap": round(per_day + burned.get(d, 0) - row["calories"]) if per_day else None,
+         "is_today": d == date.today()}
+        for d, row in sorted(days.items(), reverse=True)
+    ]
+    return {
+        "period": period,
+        "offset": offset,
+        "title": r["title"],
+        "subtitle": r["subtitle"],
+        "current_index": r["current"],
+        "bmr": base,
+        "plan": {k: plan.get(k) for k in MACROS} if plan else None,
+        "buckets": buckets,
+        "totals": rounded(total) | {"elapsed_days": elapsed} | rounded(averages),
+        "days": day_rows,
+        "meals": meals if period == "day" else [],
+    }
+
+
+def meals_in(period: str, offset: int) -> list[dict]:
+    r = period_range(period, offset)
+    return svc.meals_between(r["start"].isoformat(), r["end"].isoformat())

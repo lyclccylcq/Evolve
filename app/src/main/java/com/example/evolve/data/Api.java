@@ -79,6 +79,9 @@ public interface Api {
     @GET("stats")
     Call<Models.Stats> stats(@Query("period") String period, @Query("offset") int offset);
 
+    @GET("stats/diet")
+    Call<Models.DietStats> dietStats(@Query("period") String period, @Query("offset") int offset);
+
     /** scope: sessions / meals / chat / plans / strength / profile / all */
     @DELETE("data/{scope}")
     Call<Models.Ok> resetData(@Path("scope") String scope);

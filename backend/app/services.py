@@ -712,7 +712,7 @@ def add_meal(meal: dict) -> dict:
             "INSERT INTO meal_log (date, meal, description, calories, protein_g, carbs_g, fat_g) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
-                meal.get("date") or today(),
+                date.fromisoformat(meal["date"]).isoformat() if meal.get("date") else today(),
                 meal["meal"],
                 meal["description"],
                 float(meal.get("calories") or 0),
@@ -725,9 +725,42 @@ def add_meal(meal: dict) -> dict:
     return dict(row)
 
 
+def meals_between(start: str, end: str) -> list[dict]:
+    with connect() as conn:
+        return [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM meal_log WHERE date BETWEEN ? AND ? ORDER BY date, id", (start, end)
+            )
+        ]
+
+
+MEAL_FIELDS = ("date", "meal", "description", "calories", "protein_g", "carbs_g", "fat_g")
+
+
+def update_meal(meal_id: int, fields: dict) -> dict:
+    """修改一条已有的饮食记录（可以改日期），只改传入的字段。"""
+    fields = {k: v for k, v in fields.items() if k in MEAL_FIELDS and v is not None}
+    if "date" in fields:
+        fields["date"] = date.fromisoformat(fields["date"]).isoformat()
+    for k in ("calories", "protein_g", "carbs_g", "fat_g"):
+        if k in fields:
+            fields[k] = float(fields[k])
+    with connect() as conn:
+        if fields:
+            sets = ", ".join(f"{k} = ?" for k in fields)
+            conn.execute(f"UPDATE meal_log SET {sets} WHERE id = ?", (*fields.values(), meal_id))
+        row = conn.execute("SELECT * FROM meal_log WHERE id = ?", (meal_id,)).fetchone()
+    if row is None:
+        raise NotFound(f"饮食记录 {meal_id} 不存在")
+    return dict(row)
+
+
 def delete_meal(meal_id: int) -> None:
     with connect() as conn:
-        conn.execute("DELETE FROM meal_log WHERE id = ?", (meal_id,))
+        cur = conn.execute("DELETE FROM meal_log WHERE id = ?", (meal_id,))
+    if cur.rowcount == 0:
+        raise NotFound(f"饮食记录 {meal_id} 不存在")
 
 
 def meal_totals(meals: list[dict]) -> dict[str, float]:

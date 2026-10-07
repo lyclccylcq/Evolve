@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 统计页的「饮食」：热量缺口、营养素、摄入和缺口图表、饮食记录 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!-- 热量缺口 -->
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginTop="4dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingVertical="18dp">
+
+            <TextView
+                android:id="@+id/gap_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:textAppearance="@style/TextAppearance.Evolve.Label" />
+
+            <TextView
+                android:id="@+id/gap_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="4dp"
+                android:fallbackLineSpacing="false"
+                android:textAppearance="@style/TextAppearance.Evolve.Number"
+                android:textSize="34sp"
+                tools:targetApi="28" />
+
+            <TextView
+                android:id="@+id/gap_formula"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="3dp"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+
+            <View
+                style="@style/Evolve.Divider"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginVertical="16dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <include
+                    android:id="@+id/stat_intake"
+                    layout="@layout/view_stat"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1" />
+
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="match_parent"
+                    android:background="@color/line" />
+
+                <include
+                    android:id="@+id/stat_bmr"
+                    layout="@layout/view_stat"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1" />
+
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="match_parent"
+                    android:background="@color/line" />
+
+                <include
+                    android:id="@+id/stat_burned"
+                    layout="@layout/view_stat"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1" />
+            </LinearLayout>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <TextView
+        android:id="@+id/macro_label"
+        style="@style/Evolve.SectionLabel"
+        android:text="营养素" />
+
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <include
+                android:id="@+id/protein"
+                layout="@layout/view_macro" />
+
+            <include
+                android:id="@+id/carbs"
+                layout="@layout/view_macro"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp" />
+
+            <include
+                android:id="@+id/fat"
+                layout="@layout/view_macro"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <TextView
+        android:id="@+id/coverage_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginTop="8dp"
+        android:lineSpacingExtra="3dp"
+        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+
+    <!-- 按日看只有一根柱子，不显示图表 -->
+    <LinearLayout
+        android:id="@+id/charts"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/intake_chart_label"
+            style="@style/Evolve.SectionLabel"
+            android:text="摄入热量" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="20dp">
+
+            <com.example.evolve.ui.BarChartView
+                android:id="@+id/intake_chart"
+                android:layout_width="match_parent"
+                android:layout_height="180dp"
+                android:layout_margin="16dp" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView
+            android:id="@+id/gap_chart_label"
+            style="@style/Evolve.SectionLabel"
+            android:text="热量缺口" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/gap_chart_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="20dp">
+
+            <com.example.evolve.ui.BarChartView
+                android:id="@+id/gap_chart"
+                android:layout_width="match_parent"
+                android:layout_height="180dp"
+                android:layout_margin="16dp" />
+        </com.google.android.material.card.MaterialCardView>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/records_label"
+        style="@style/Evolve.SectionLabel"
+        android:text="饮食记录" />
+
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/records_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/meal_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:nestedScrollingEnabled="false" />
+
+            <LinearLayout
+                android:id="@+id/day_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <TextView
+                android:id="@+id/records_empty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="20dp"
+                android:text="这段时间没有饮食记录。"
+                android:textAppearance="@style/TextAppearance.Evolve.Secondary"
+                android:visibility="gone" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <TextView
+        android:id="@+id/bmr_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginTop="8dp"
+        android:lineSpacingExtra="3dp"
+        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+</LinearLayout>

@@ -16,44 +16,25 @@
             android:orientation="vertical"
             android:paddingBottom="24dp">
 
+            <!-- 训练 / 饮食 切换 -->
             <LinearLayout style="@style/Evolve.Header">
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/range_text"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="统计"
-                        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
-
-                    <TextView
-                        android:id="@+id/period_title"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textAppearance="@style/TextAppearance.Evolve.Display" />
-                </LinearLayout>
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/prev_button"
-                    style="@style/Widget.Evolve.IconButton"
+                <TextView
+                    android:id="@+id/tab_training"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:contentDescription="上一段"
-                    app:icon="@drawable/ic_chevron_left" />
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:paddingEnd="18dp"
+                    android:text="训练"
+                    android:textAppearance="@style/TextAppearance.Evolve.Display" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/next_button"
-                    style="@style/Widget.Evolve.IconButton"
+                <TextView
+                    android:id="@+id/tab_diet"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:contentDescription="下一段"
-                    app:icon="@drawable/ic_chevron_right" />
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:text="饮食"
+                    android:textAppearance="@style/TextAppearance.Evolve.Display" />
             </LinearLayout>
 
             <com.google.android.material.chip.ChipGroup
@@ -65,6 +46,14 @@
                 app:chipSpacingHorizontal="8dp"
                 app:selectionRequired="true"
                 app:singleSelection="true">
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chip_day"
+                    style="@style/Widget.Evolve.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="64dp"
+                    android:text="日" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chip_week"
@@ -91,193 +80,250 @@
                     android:text="年" />
             </com.google.android.material.chip.ChipGroup>
 
-            <!-- 概览 -->
-            <com.google.android.material.card.MaterialCardView
+            <!-- 统计的时间范围 -->
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="16dp">
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="12dp">
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/range_text"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textAppearance="@style/TextAppearance.Evolve.Title" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/prev_button"
+                    style="@style/Widget.Evolve.IconButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="上一段"
+                    app:icon="@drawable/ic_chevron_left" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/next_button"
+                    style="@style/Widget.Evolve.IconButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="下一段"
+                    app:icon="@drawable/ic_chevron_right" />
+            </LinearLayout>
+
+            <!-- ========== 训练 ========== -->
+            <LinearLayout
+                android:id="@+id/training_content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- 概览 -->
+                <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingVertical="18dp">
+                    android:layout_marginHorizontal="20dp"
+                    android:layout_marginTop="4dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal">
+                        android:orientation="vertical"
+                        android:paddingVertical="18dp">
 
-                        <include
-                            android:id="@+id/stat_sessions"
-                            layout="@layout/view_stat"
-                            android:layout_width="0dp"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1" />
+                            android:orientation="horizontal">
+
+                            <include
+                                android:id="@+id/stat_sessions"
+                                layout="@layout/view_stat"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1" />
+
+                            <View
+                                android:layout_width="1dp"
+                                android:layout_height="match_parent"
+                                android:background="@color/line" />
+
+                            <include
+                                android:id="@+id/stat_minutes"
+                                layout="@layout/view_stat"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1" />
+                        </LinearLayout>
 
                         <View
-                            android:layout_width="1dp"
-                            android:layout_height="match_parent"
-                            android:background="@color/line" />
+                            style="@style/Evolve.Divider"
+                            android:layout_marginHorizontal="20dp"
+                            android:layout_marginVertical="16dp" />
 
-                        <include
-                            android:id="@+id/stat_minutes"
-                            layout="@layout/view_stat"
-                            android:layout_width="0dp"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1" />
-                    </LinearLayout>
+                            android:orientation="horizontal">
 
-                    <View
-                        style="@style/Evolve.Divider"
+                            <include
+                                android:id="@+id/stat_volume"
+                                layout="@layout/view_stat"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1" />
+
+                            <View
+                                android:layout_width="1dp"
+                                android:layout_height="match_parent"
+                                android:background="@color/line" />
+
+                            <include
+                                android:id="@+id/stat_calories"
+                                layout="@layout/view_stat"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <TextView
+                    android:id="@+id/report_label"
+                    style="@style/Evolve.SectionLabel"
+                    android:text="训练报告"
+                    android:visibility="gone" />
+
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/report_card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="20dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/report_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- 按日看只有一根柱子，不显示图表 -->
+                <LinearLayout
+                    android:id="@+id/training_charts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Evolve.SectionLabel"
+                        android:text="训练容量" />
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="20dp">
+
+                        <com.example.evolve.ui.BarChartView
+                            android:id="@+id/volume_chart"
+                            android:layout_width="match_parent"
+                            android:layout_height="180dp"
+                            android:layout_margin="16dp" />
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <TextView
+                        style="@style/Evolve.SectionLabel"
+                        android:text="消耗热量" />
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="20dp">
+
+                        <com.example.evolve.ui.BarChartView
+                            android:id="@+id/calories_chart"
+                            android:layout_width="match_parent"
+                            android:layout_height="180dp"
+                            android:layout_margin="16dp" />
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
                         android:layout_marginHorizontal="20dp"
-                        android:layout_marginVertical="16dp" />
+                        android:layout_marginTop="8dp"
+                        android:text="热量由 AI 根据动作、组数、重量、训练时长和你的体重估算，训练完成后自动计算。点柱子可以看具体数值。"
+                        android:lineSpacingExtra="3dp"
+                        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/muscle_label"
+                    style="@style/Evolve.SectionLabel"
+                    android:text="肌群训练量" />
+
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="20dp">
 
                     <LinearLayout
+                        android:id="@+id/muscle_container"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal">
+                        android:orientation="vertical"
+                        android:paddingHorizontal="18dp"
+                        android:paddingVertical="12dp" />
+                </com.google.android.material.card.MaterialCardView>
 
-                        <include
-                            android:id="@+id/stat_volume"
-                            layout="@layout/view_stat"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1" />
-
-                        <View
-                            android:layout_width="1dp"
-                            android:layout_height="match_parent"
-                            android:background="@color/line" />
-
-                        <include
-                            android:id="@+id/stat_calories"
-                            layout="@layout/view_stat"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1" />
-                    </LinearLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <TextView
-                android:id="@+id/report_label"
-                style="@style/Evolve.SectionLabel"
-                android:text="训练报告"
-                android:visibility="gone" />
-
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/report_card"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:id="@+id/report_container"
+                <TextView
+                    android:id="@+id/muscle_hint"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical" />
-            </com.google.android.material.card.MaterialCardView>
+                    android:layout_marginHorizontal="20dp"
+                    android:layout_marginTop="8dp"
+                    android:lineSpacingExtra="3dp"
+                    android:textAppearance="@style/TextAppearance.Evolve.Caption" />
 
-            <TextView
-                style="@style/Evolve.SectionLabel"
-                android:text="训练容量" />
+                <TextView
+                    style="@style/Evolve.SectionLabel"
+                    android:text="训练记录" />
 
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp">
-
-                <com.example.evolve.ui.BarChartView
-                    android:id="@+id/volume_chart"
-                    android:layout_width="match_parent"
-                    android:layout_height="180dp"
-                    android:layout_margin="16dp" />
-            </com.google.android.material.card.MaterialCardView>
-
-            <TextView
-                style="@style/Evolve.SectionLabel"
-                android:text="消耗热量" />
-
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp">
-
-                <com.example.evolve.ui.BarChartView
-                    android:id="@+id/calories_chart"
-                    android:layout_width="match_parent"
-                    android:layout_height="180dp"
-                    android:layout_margin="16dp" />
-            </com.google.android.material.card.MaterialCardView>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="8dp"
-                android:text="热量由 AI 根据动作、组数、重量、训练时长和你的体重估算，训练完成后自动计算。点柱子可以看具体数值。"
-                android:lineSpacingExtra="3dp"
-                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
-
-            <TextView
-                android:id="@+id/muscle_label"
-                style="@style/Evolve.SectionLabel"
-                android:text="肌群训练量" />
-
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp">
-
-                <LinearLayout
-                    android:id="@+id/muscle_container"
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/list"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="18dp"
-                    android:paddingVertical="12dp" />
-            </com.google.android.material.card.MaterialCardView>
+                    android:clipToPadding="false"
+                    android:nestedScrollingEnabled="false"
+                    android:paddingHorizontal="20dp" />
 
-            <TextView
-                android:id="@+id/muscle_hint"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="8dp"
-                android:lineSpacingExtra="3dp"
-                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+                <TextView
+                    android:id="@+id/empty_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="20dp"
+                    android:text="这段时间没有训练记录。"
+                    android:textAppearance="@style/TextAppearance.Evolve.Secondary"
+                    android:visibility="gone" />
 
-            <TextView
-                style="@style/Evolve.SectionLabel"
-                android:text="训练记录" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="20dp"
+                    android:layout_marginTop="4dp"
+                    android:text="点一条记录查看详情，长按可以删除。"
+                    android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+            </LinearLayout>
 
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/list"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clipToPadding="false"
-                android:nestedScrollingEnabled="false"
-                android:paddingHorizontal="20dp" />
-
-            <TextView
-                android:id="@+id/empty_text"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp"
-                android:text="这段时间没有训练记录。"
-                android:textAppearance="@style/TextAppearance.Evolve.Secondary"
+            <!-- ========== 饮食 ========== -->
+            <include
+                android:id="@+id/diet"
+                layout="@layout/view_diet_stats"
                 android:visibility="gone" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="4dp"
-                android:text="点一条记录查看详情，长按可以删除。"
-                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
