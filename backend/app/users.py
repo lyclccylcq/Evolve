@@ -1,15 +1,21 @@
-"""用户和口令。每个用户一个口令、一个独立的数据库文件。
+"""用户、口令和邀请码。每个用户一个口令、一个独立的数据库文件。
 
 - EVOLVE_TOKEN 对应主数据库 EVOLVE_DB（自己用的那份，也是升级前的全部数据）
-- 其他用户记在数据目录的 users.json 里，只存口令的 SHA-256；数据库是 users/<名字>.db
+- 其他用户记在数据目录的 users.json 里，只存口令的 SHA-256；数据库是 users/<编号>.db
 - 两者都没配置时不校验口令，所有请求用主数据库（本地开发）
+- 邀请码记在 invites.json：一个码可以给几个人用，到期或人数满了就失效。
+  朋友在 App 里填邀请码和名字，服务器建好用户、把口令直接发给 App
 
-管理用户（在后端目录运行，服务器上用 deploy/user.sh）：
-    python -m app.users add <名字>      新建用户，输出口令（只显示这一次）
-    python -m app.users rotate <名字>   换一个新口令，旧口令立即失效
-    python -m app.users remove <名字>   删除用户（数据库文件保留）
-    python -m app.users list            所有用户和今天的 AI 次数
+管理（在后端目录运行，服务器上用 deploy/user.sh）：
+    python -m app.users invite [天数] [人数]  生成邀请码，默认 7 天内有效、最多 10 人
+    python -m app.users invites               所有邀请码和使用情况
+    python -m app.users revoke <邀请码>       提前作废邀请码（已经加入的人不受影响）
+    python -m app.users add <编号>            直接新建用户，输出口令（只显示这一次）
+    python -m app.users rotate <编号>         换一个新口令，旧口令立即失效（用户重装 App 丢了口令时用）
+    python -m app.users remove <编号>         删除用户（数据库文件保留）
+    python -m app.users list                  所有用户和今天的 AI 次数
 """
+import fcntl
 import hashlib
 import hmac
 import json
@@ -19,7 +25,8 @@ import secrets
 import sqlite3
 import sys
 import threading
-from datetime import date
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -30,13 +37,22 @@ from .db import DB_PATH  # noqa: E402
 
 DATA_DIR = Path(DB_PATH).resolve().parent
 USERS_FILE = Path(os.environ.get("EVOLVE_USERS", DATA_DIR / "users.json"))
+INVITES_FILE = DATA_DIR / "invites.json"
+LOCK_FILE = DATA_DIR / ".users.lock"
 USERS_DIR = DATA_DIR / "users"
 OWNER_TOKEN = os.environ.get("EVOLVE_TOKEN", "")
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+# 邀请码去掉了容易看错的 0 O 1 I L，8 位约 40 bit，在线猜不出来
+_CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+_TIME = "%Y-%m-%d %H:%M"
 
 _lock = threading.Lock()
 _cache: tuple[float, dict[str, dict]] = (-1.0, {})
+
+
+class InviteError(ValueError):
+    pass
 
 
 def _hash(token: str) -> str:
@@ -74,23 +90,94 @@ def resolve(token: str) -> str | None:
     return None
 
 
-# ---------- 命令行 ----------
+# ---------- 读写（后端和命令行可能同时改，用文件锁） ----------
 
-def _save(users: dict[str, dict]) -> None:
-    USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = USERS_FILE.with_suffix(".tmp")
+@contextmanager
+def _locked():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with open(LOCK_FILE, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _read(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def _write(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(users, f, ensure_ascii=False, indent=2)
-    tmp.replace(USERS_FILE)
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    tmp.replace(path)
 
 
-def _new_token(users: dict[str, dict], name: str) -> str:
+def _set_token(users: dict[str, dict], name: str, **extra) -> str:
     token = secrets.token_urlsafe(24)
-    users[name] = {"token_sha256": _hash(token), "created": users.get(name, {}).get("created", date.today().isoformat())}
-    _save(users)
+    old = users.get(name, {})
+    users[name] = {**old, **extra, "token_sha256": _hash(token), "created": old.get("created", date.today().isoformat())}
+    _write(USERS_FILE, users)
     return token
 
+
+# ---------- 邀请码 ----------
+
+def normalize_code(code: str) -> str:
+    raw = re.sub(r"[\s-]", "", code).upper()
+    return f"{raw[:4]}-{raw[4:]}" if len(raw) == 8 else raw
+
+
+def create_invite(days: int, uses: int) -> dict:
+    with _locked():
+        invites = _read(INVITES_FILE)
+        while True:
+            code = normalize_code("".join(secrets.choice(_CODE_CHARS) for _ in range(8)))
+            if code not in invites:
+                break
+        invites[code] = {
+            "expires": (datetime.now() + timedelta(days=days)).strftime(_TIME),
+            "max_uses": uses,
+            "used": 0,
+            "created": datetime.now().strftime(_TIME),
+        }
+        _write(INVITES_FILE, invites)
+    return {"code": code, **invites[code]}
+
+
+def join(code: str, label: str) -> str:
+    """用邀请码新建用户，返回口令。邀请码不对、过期或人数满了抛 InviteError"""
+    code = normalize_code(code)
+    label = re.sub(r"[\x00-\x1f\x7f]", "", label).strip()
+    if not label or len(label) > 20:
+        raise ValueError("名字要填，最多 20 个字")
+    with _locked():
+        invites = _read(INVITES_FILE)
+        invite = invites.get(code)
+        if not invite:
+            raise InviteError("邀请码不对")
+        if datetime.now().strftime(_TIME) >= invite["expires"]:
+            raise InviteError("邀请码已过期，找管理员要个新的")
+        if invite["used"] >= invite["max_uses"]:
+            raise InviteError("这个邀请码的名额用完了，找管理员要个新的")
+        users = _read(USERS_FILE)
+        while True:
+            name = "u-" + secrets.token_hex(3)
+            if name not in users:
+                break
+        token = _set_token(users, name, label=label, invite=code)
+        invite["used"] += 1
+        _write(INVITES_FILE, invites)
+    return token
+
+
+# ---------- 命令行 ----------
 
 def _calls_today(path: str) -> int:
     try:
@@ -101,36 +188,68 @@ def _calls_today(path: str) -> int:
     return row[0] if row else 0
 
 
+def _int(value: str | None, default: int, label: str) -> int:
+    if value is None:
+        return default
+    if not value.isdigit() or int(value) <= 0:
+        raise SystemExit(f"{label}要是正整数")
+    return int(value)
+
+
 def main(argv: list[str]) -> int:
-    cmd, name = (argv + [None, None])[:2]
-    users = dict(load())
+    cmd, arg, arg2 = (argv + [None, None, None])[:3]
     if cmd == "list":
         print(f"（主用户）\t今天 AI {_calls_today(DB_PATH)} 次")
-        for n, info in sorted(users.items()):
-            print(f"{n}\t今天 AI {_calls_today(db_path(n))} 次\t创建于 {info.get('created', '?')}")
+        for n, info in sorted(load().items(), key=lambda x: x[1].get("created", "")):
+            via = f"\t邀请码 {info['invite']}" if info.get("invite") else ""
+            print(f"{n}\t{info.get('label', '')}\t今天 AI {_calls_today(db_path(n))} 次\t创建于 {info.get('created', '?')}{via}")
         return 0
-    if cmd not in ("add", "rotate", "remove") or not name:
+    if cmd == "invite":
+        inv = create_invite(_int(arg, 7, "天数"), _int(arg2, 10, "人数"))
+        print(f"邀请码：{inv['code']}\n有效期到 {inv['expires']}，最多 {inv['max_uses']} 人使用")
+        return 0
+    if cmd == "invites":
+        now = datetime.now().strftime(_TIME)
+        for code, inv in sorted(_read(INVITES_FILE).items(), key=lambda x: x[1]["created"]):
+            state = "已过期" if now >= inv["expires"] else ("名额已满" if inv["used"] >= inv["max_uses"] else "有效")
+            print(f"{code}\t{state}\t已用 {inv['used']}/{inv['max_uses']}\t到 {inv['expires']}")
+        return 0
+    if cmd == "revoke" and arg:
+        code = normalize_code(arg)
+        with _locked():
+            invites = _read(INVITES_FILE)
+            if code not in invites:
+                print(f"没有邀请码 {code}")
+                return 1
+            invites[code]["expires"] = datetime.now().strftime(_TIME)
+            _write(INVITES_FILE, invites)
+        print(f"已作废 {code}（已经加入的人不受影响）")
+        return 0
+    if cmd not in ("add", "rotate", "remove") or not arg:
         print(__doc__)
         return 2
+    name = arg
     if not _NAME.match(name):
-        print("名字只能用小写字母、数字、- 和 _，最长 32 个字符")
+        print("编号只能用小写字母、数字、- 和 _，最长 32 个字符")
         return 2
-    if cmd == "add":
-        if name in users:
-            print(f"{name} 已经存在；要换口令用 rotate")
-            return 1
-        print(_new_token(users, name))
-    elif cmd == "rotate":
-        if name not in users:
-            print(f"没有用户 {name}")
-            return 1
-        print(_new_token(users, name))
-    else:
-        if users.pop(name, None) is None:
-            print(f"没有用户 {name}")
-            return 1
-        _save(users)
-        print(f"已删除 {name}，数据保留在 {db_path(name)}")
+    with _locked():
+        users = _read(USERS_FILE)
+        if cmd == "add":
+            if name in users:
+                print(f"{name} 已经存在；要换口令用 rotate")
+                return 1
+            print(_set_token(users, name))
+        elif cmd == "rotate":
+            if name not in users:
+                print(f"没有用户 {name}")
+                return 1
+            print(_set_token(users, name))
+        else:
+            if users.pop(name, None) is None:
+                print(f"没有用户 {name}")
+                return 1
+            _write(USERS_FILE, users)
+            print(f"已删除 {name}，数据保留在 {db_path(name)}")
     return 0
 
 

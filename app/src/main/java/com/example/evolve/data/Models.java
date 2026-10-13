@@ -336,7 +336,21 @@ public final class Models {
         public String sha256;
     }
 
+    public static class JoinResult {
+        public String token;
+    }
+
     // ---------- 请求体 ----------
+
+    public static class JoinRequest {
+        public final String code;
+        public final String name;
+
+        public JoinRequest(String code, String name) {
+            this.code = code;
+            this.name = name;
+        }
+    }
 
     public static class StrengthRequest {
         public final String exercise;

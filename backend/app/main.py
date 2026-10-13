@@ -2,6 +2,8 @@ import json
 import logging
 import os
 import threading
+import time
+from collections import deque
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -390,6 +392,39 @@ def add_meal(body: MealBody) -> dict:
 def delete_meal(meal_id: int) -> dict:
     svc.delete_meal(meal_id)
     return {"ok": True}
+
+
+# ---------- 邀请码加入 ----------
+# 不需要口令。猜邀请码的请求太多时暂停一会（后端在 Caddy 后面拿不到真实 IP，所以按总数算）
+
+_join_failures: deque[float] = deque()
+_join_lock = threading.Lock()
+JOIN_MAX_FAILURES = 20
+JOIN_WINDOW_SEC = 600
+
+
+class JoinBody(BaseModel):
+    code: str
+    name: str
+
+
+@app.post("/api/join")
+def join(body: JoinBody) -> dict:
+    with _join_lock:
+        now = time.monotonic()
+        while _join_failures and now - _join_failures[0] > JOIN_WINDOW_SEC:
+            _join_failures.popleft()
+        if len(_join_failures) >= JOIN_MAX_FAILURES:
+            raise HTTPException(429, "尝试次数太多，过十分钟再试")
+    try:
+        token = users.join(body.code, body.name)
+    except users.InviteError as e:
+        with _join_lock:
+            _join_failures.append(time.monotonic())
+        raise HTTPException(400, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"token": token}
 
 
 # ---------- App 更新 ----------

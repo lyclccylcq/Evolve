@@ -178,12 +178,12 @@ backend/                    后端
   app/guides.py               动作指导：匹配动作、生成说明、缓存示意图
   app/data/exercise_db.json   动作数据集（free-exercise-db，公共领域）
   app/db.py                   SQLite 表结构和迁移
-  app/users.py                用户和口令（口令 → 数据库文件）、用户管理命令
+  app/users.py                用户、口令（口令 → 数据库文件）、邀请码、用户管理命令
 deploy/                     部署和发布脚本
   create-vm.sh                创建虚拟机、防火墙、静态 IP、服务账号、密钥
   deploy.sh                   发布后端
   release.sh                  发布新版本 App
-  user.sh                     给其他人开账号、换口令
+  user.sh                     生成邀请码、管理用户
   server/                     服务器上的安装脚本、systemd 服务、密钥读取、备份
 tools/
   gen_equipment_icons.py      生成器材图标
@@ -263,14 +263,19 @@ gcloud compute ssh evolve --zone us-west1-b --command "sudo systemctl restart ev
 
 **用户**
 
-你自己用 `evolve-token` 这个口令，数据是原来的 `evolve.db`。给其他人开账号：
+你自己用 `evolve-token` 这个口令，数据是原来的 `evolve.db`。邀请朋友用邀请码：
 
 ```bash
-./deploy/user.sh add alice      # 输出口令，发给对方填进 App 的「设置 → 服务器 → 访问口令」
-./deploy/user.sh rotate alice   # 换口令，旧口令立即失效
-./deploy/user.sh remove alice   # 删除账号，数据文件保留在服务器上
-./deploy/user.sh list
+./deploy/user.sh invite 7 5     # 生成邀请码：7 天内有效、最多 5 人用（默认 7 天、10 人）
+./deploy/user.sh invites        # 所有邀请码和使用情况
+./deploy/user.sh revoke K7P2-9XQM   # 提前作废（已经加入的人不受影响）
+./deploy/user.sh list           # 所有用户：编号、名字、今天的 AI 次数、用哪个邀请码加入的
 ```
+
+- **朋友那边**：在 App「设置 → 用邀请码加入」填邀请码和名字，服务器自动建账号，口令直接存进 App，不经过聊天记录。邀请码不分大小写，横杠可以不写。
+- **防猜码**：邀请码 8 位（约 40 bit），10 分钟内失败 20 次就暂停接受加入请求。
+- **重装 / 换手机**：口令不随备份迁移，丢了就用 `./deploy/user.sh rotate <编号>` 换一个新口令发给他，填进「访问口令」即可，数据还在。
+- **不用邀请码**：`./deploy/user.sh add <编号>` 直接建用户并输出口令；`remove <编号>` 删除账号（数据文件保留在服务器上）。
 
 加人、换口令不用重启后端。所有人共用一个 OpenAI Key，费用算在你这边。
 
@@ -299,7 +304,7 @@ sudo nano /opt/evolve/.env && sudo systemctl restart evolve  # 修改模型等�
 **手机端**：打开 App 会提示新版本，点「更新」下载，确认安装即可。第一次更新时需要在系统设置里允许 Evolve「安装未知应用」。
 
 - **不需要口令**：检查和下载更新不校验口令，没填口令、口令被换掉的手机也能更新。1.9 以前的安装包里内置了口令，服务器上的最新版本还是这些旧版本时，下载仍然要口令。
-- **新用户安装**：把 `https://<服务器地址>/api/app/download` 发给对方，手机浏览器打开就能下载安装，再把 `./deploy/user.sh add` 生成的口令发过去。
+- **新用户安装**：把 `https://<服务器地址>/api/app/download` 和邀请码一起发给对方，手机浏览器打开就能下载安装。
 
 **签名**：签名文件是项目根目录的 `release.jks` 和 `keystore.properties`，不提交到 git，**请自行备份**。丢失后新版本无法覆盖安装旧版本，只能卸载重装；数据都在服务器上，不会丢。
 

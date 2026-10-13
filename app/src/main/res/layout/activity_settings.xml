@@ -93,7 +93,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:lineSpacingExtra="4dp"
-                    android:text="填入你拿到的访问口令，每个口令对应一份独立的数据。服务器地址已内置，一般不需要修改；清空后保存会恢复成内置的地址。"
+                    android:text="第一次使用时点下面的「用邀请码加入」，或者直接填管理员发的访问口令；每个口令对应一份独立的数据。服务器地址已内置，一般不需要修改，清空后保存会恢复成内置的地址。"
                     android:textAppearance="@style/TextAppearance.Evolve.Caption" />
 
                 <LinearLayout
@@ -119,6 +119,14 @@
                         android:layout_weight="1"
                         android:text="保存" />
                 </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/join_button"
+                    style="@style/Widget.Evolve.Button.Soft"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="用邀请码加入" />
             </LinearLayout>
 
             <TextView

@@ -22,6 +22,7 @@ import com.example.evolve.data.ApiClient;
 import com.example.evolve.data.Models;
 import com.example.evolve.data.Prefs;
 import com.example.evolve.databinding.ActivitySettingsBinding;
+import com.example.evolve.databinding.DialogJoinBinding;
 import com.example.evolve.databinding.ItemMenuRowBinding;
 import com.example.evolve.timer.FloatingTimer;
 import com.example.evolve.timer.TimerService;
@@ -55,6 +56,7 @@ public class SettingsActivity extends AppCompatActivity {
         b.urlInput.setText(Prefs.serverUrl(this));
         b.tokenInput.setText(Prefs.token(this));
         b.testButton.setOnClickListener(v -> test());
+        b.joinButton.setOnClickListener(v -> showJoin());
         b.saveButton.setOnClickListener(v -> {
             if (baseUrl() == null) return;
             Prefs.save(this, text(b.urlInput.getText()), text(b.tokenInput.getText()));
@@ -95,6 +97,47 @@ public class SettingsActivity extends AppCompatActivity {
             public void onSuccess(Models.Today body) {
                 Toast.makeText(SettingsActivity.this, "连接成功", Toast.LENGTH_SHORT).show();
             }
+        });
+    }
+
+    /** 用邀请码加入：服务器新建账号并返回口令，直接保存，用户不用看到口令 */
+    private void showJoin() {
+        String url = baseUrl();
+        if (url == null) return;
+        DialogJoinBinding j = DialogJoinBinding.inflate(getLayoutInflater());
+        if (!text(b.tokenInput.getText()).isEmpty()) {
+            j.note.setText("已经填了访问口令。用邀请码加入会换成一个新账号，原来账号的数据还在服务器上，但这台手机就看不到了。");
+        }
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle("用邀请码加入")
+                .setView(j.getRoot())
+                .setNegativeButton("取消", null)
+                .setPositiveButton("加入", null)
+                .show();
+        Button join = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        // 自己处理点击，填错时对话框不关
+        join.setOnClickListener(v -> {
+            String code = text(j.codeInput.getText());
+            String name = text(j.nameInput.getText());
+            if (code.isEmpty() || name.isEmpty()) {
+                Toast.makeText(this, "邀请码和名字都要填", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            join.setEnabled(false);
+            ApiClient.build(url, "").join(new Models.JoinRequest(code, name)).enqueue(new ApiCallback<Models.JoinResult>(this) {
+                @Override
+                public void onFinally() {
+                    join.setEnabled(true);
+                }
+
+                @Override
+                public void onSuccess(Models.JoinResult body) {
+                    Prefs.save(SettingsActivity.this, text(b.urlInput.getText()), body.token);
+                    dialog.dismiss();
+                    Toast.makeText(SettingsActivity.this, "加入成功，欢迎 " + name, Toast.LENGTH_SHORT).show();
+                    finish();
+                }
+            });
         });
     }
 

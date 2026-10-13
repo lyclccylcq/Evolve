@@ -93,6 +93,10 @@ public interface Api {
     @GET("exercise-images/{path}")
     Call<ResponseBody> exerciseImage(@Path(value = "path", encoded = true) String path);
 
+    /** 用邀请码新建账号，返回口令（不需要口令） */
+    @POST("join")
+    Call<Models.JoinResult> join(@Body Models.JoinRequest body);
+
     @GET("app/latest")
     Call<Models.AppUpdate> appLatest();
 
