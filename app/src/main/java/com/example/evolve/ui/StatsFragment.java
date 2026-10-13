@@ -25,11 +25,14 @@ import com.example.evolve.databinding.ViewMacroBinding;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.Calendar;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 日 / 周 / 月 / 年的统计，顶部切换「训练」和「饮食」：
- * 训练看次数、容量、消耗热量、肌群组数和训练记录；饮食看摄入、基础代谢、热量缺口、营养素和饮食记录。
+ * 训练看近一年的打卡图（和选的时间段无关）、次数、容量、消耗热量、肌群图和组数、训练记录；
+ * 饮食看摄入、基础代谢、热量缺口、营养素和饮食记录。
  */
 public class StatsFragment extends Fragment {
     /** 1 kg 脂肪约 7700 kcal */
@@ -38,6 +41,7 @@ public class StatsFragment extends Fragment {
     private FragmentStatsBinding b;
     private HistoryAdapter adapter;
     private MealAdapter mealAdapter;
+    private SessionSheet.Listener sheetListener;
     private boolean dietMode;
     private String period = "week";
     private int offset;
@@ -52,7 +56,7 @@ public class StatsFragment extends Fragment {
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
-        SessionSheet.Listener sheetListener = new SessionSheet.Listener() {
+        sheetListener = new SessionSheet.Listener() {
             @Override
             public void onReview(Models.Session s) {
                 startActivity(ReportActivity.intent(requireContext(), s.id));
@@ -76,6 +80,8 @@ public class StatsFragment extends Fragment {
         });
         b.list.setLayoutManager(new LinearLayoutManager(requireContext()));
         b.list.setAdapter(adapter);
+        b.activityMap.setListener(this::openDay);
+        b.activityWeekdays.setWeekdayLabels(true);
 
         b.statSessions.label.setText("训练次数");
         b.statMinutes.label.setText("训练时长");
@@ -200,10 +206,42 @@ public class StatsFragment extends Fragment {
                 if (!dietMode && stats.period.equals(period) && stats.offset == offset) render(stats);
             }
         });
+        api().activity().enqueue(new ApiCallback<Models.Activity>(this) {
+            @Override
+            public void onSuccess(Models.Activity activity) {
+                renderActivity(activity);
+            }
+        });
         api().reports(3).enqueue(new ApiCallback<List<Models.Report>>(this) {
             @Override
             public void onSuccess(List<Models.Report> reports) {
                 renderReports(reports);
+            }
+        });
+    }
+
+    // ---------- 训练打卡 ----------
+
+    private void renderActivity(Models.Activity a) {
+        String summary = a.trainedDays == 0 ? "近一年还没有训练记录"
+                : "近一年练了 " + a.trainedDays + " 天" + (a.streakWeeks > 1 ? " · 已经连续 " + a.streakWeeks + " 周" : "");
+        b.activitySummary.setText(summary);
+        b.activityMap.setContentDescription("训练打卡，" + summary);
+        b.activityMap.setData(a);
+        // 默认看最近几周
+        b.activityScroll.post(() -> {
+            if (b != null) b.activityScroll.fullScroll(View.FOCUS_RIGHT);
+        });
+    }
+
+    /** 点打卡图上练过的一天：打开那天的训练（一天练了几次就打开最后一次） */
+    private void openDay(Models.ActivityDay day) {
+        if (day.sessionIds.isEmpty()) return;
+        long id = day.sessionIds.get(day.sessionIds.size() - 1);
+        api().session(id).enqueue(new ApiCallback<Models.Session>(this) {
+            @Override
+            public void onSuccess(Models.Session s) {
+                SessionSheet.show(requireContext(), s, sheetListener);
             }
         });
     }
@@ -277,18 +315,47 @@ public class StatsFragment extends Fragment {
         boolean weekly = day || "week".equals(s.period);
         b.muscleLabel.setText(day ? "肌群训练量 · 当天组数" : weekly ? "肌群训练量 · 这周组数" : "肌群训练量 · 每周平均组数");
         b.muscleHint.setText("横条中间标出的区间是增肌建议的每周 10–20 组。每组训练给主要发力肌群计 1 组、辅助肌群计 0.5 组。"
-                + (weekly ? "" : "按这段时间已经过去的 " + Format.num(Math.round(s.weeks * 10) / 10.0) + " 周折算。"));
+                + (weekly ? "" : "按这段时间已经过去的 " + Format.num(Math.round(s.weeks * 10) / 10.0) + " 周折算。")
+                + (day ? "人体图颜色由浅到深：当天 1–2、3–5、6–9、10 组以上。"
+                : "人体图颜色由浅到深：每周 1–4、5–9、10–14、15 组以上。"));
 
         b.muscleContainer.removeAllViews();
         LayoutInflater inflater = getLayoutInflater();
+        Map<String, Integer> levels = new HashMap<>();
         for (Models.MuscleStat m : s.muscles) {
             double value = weekly ? m.sets : m.weeklySets;
+            levels.put(m.name, muscleLevel(value, day));
             ItemMuscleBinding row = ItemMuscleBinding.inflate(inflater, b.muscleContainer, true);
             row.name.setText(m.name);
             row.bar.setRange(10, 20, 25);
             row.bar.setValue((float) value);
             row.value.setText(value > 0 ? Format.num(value) + " 组" : "—");
         }
+        b.bodyMap.setData(s.body, levels);
+        b.bodyMap.setContentDescription("肌群图：" + trainedMuscles(s, weekly));
+    }
+
+    /**
+     * 肌群图的深浅：按周 / 月 / 年看是每周组数，1–4、5–9、10–14、15 组以上（增肌建议每周 10–20 组，第 3、4 档就是够了）；
+     * 按日看是当天组数，1–2、3–5、6–9、10 组以上
+     */
+    private static int muscleLevel(double sets, boolean day) {
+        if (sets <= 0) return 0;
+        double[] steps = day ? new double[]{3, 6, 10} : new double[]{5, 10, 15};
+        int level = 1;
+        for (double step : steps) if (sets >= step) level++;
+        return level;
+    }
+
+    private static String trainedMuscles(Models.Stats s, boolean weekly) {
+        StringBuilder sb = new StringBuilder();
+        for (Models.MuscleStat m : s.muscles) {
+            double value = weekly ? m.sets : m.weeklySets;
+            if (value <= 0) continue;
+            if (sb.length() > 0) sb.append("，");
+            sb.append(m.name).append(" ").append(Format.num(value)).append(" 组");
+        }
+        return sb.length() == 0 ? "这段时间没有练到" : sb.toString();
     }
 
     // ---------- 饮食 ----------

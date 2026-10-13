@@ -113,6 +113,60 @@ def sessions_in(period: str, offset: int) -> list[dict]:
     return svc.sessions_between(r["start"].isoformat(), r["end"].isoformat())
 
 
+# ---------- 训练打卡（近一年每天练了没有、练了多久） ----------
+
+ACTIVITY_WEEKS = 53
+
+
+def activity(today: date | None = None) -> dict:
+    """GitHub 式打卡图：从 52 周前的周一到今天，每个练过的日子的次数、时长、容量和颜色深浅。
+    深浅按自己练过的日子里时长的四分位分 1–4 档，所以练得比平时多就是深色，和别人比没有意义。
+    至少记了一组才算练过（点了开始但什么都没记的不算）"""
+    today = today or date.today()
+    start = today - timedelta(days=today.weekday()) - timedelta(weeks=ACTIVITY_WEEKS - 1)
+    days: dict[str, dict] = {}
+    for s in svc.sessions_between(start.isoformat(), today.isoformat()):
+        sets = sum(len(ex["sets"]) for ex in s["exercises"])
+        if not sets:
+            continue
+        d = days.setdefault(s["date"], {"date": s["date"], "sessions": 0, "minutes": 0, "sets": 0,
+                                        "volume": 0.0, "session_ids": []})
+        d["sessions"] += 1
+        d["minutes"] += s.get("minutes") or 0
+        d["sets"] += sets
+        d["volume"] += sum(st["weight"] * st["reps"] for ex in s["exercises"] for st in ex["sets"])
+        d["session_ids"].append(s["id"])
+
+    minutes = sorted(d["minutes"] for d in days.values() if d["minutes"] > 0)
+
+    def quartile(p: float) -> int:
+        return minutes[min(len(minutes) - 1, int(p * len(minutes)))] if minutes else 0
+
+    q1, q2, q3 = quartile(0.25), quartile(0.5), quartile(0.75)
+    for d in days.values():
+        m = d["minutes"]
+        d["level"] = 4 if m and m >= q3 else 3 if m and m >= q2 else 2 if m and m >= q1 else 1
+        d["volume"] = round(d["volume"])
+
+    # 连续几周都练过：本周还没练不算断，从上周往前数
+    trained_weeks = {date.fromisoformat(k) - timedelta(days=date.fromisoformat(k).weekday()) for k in days}
+    week = today - timedelta(days=today.weekday())
+    if week not in trained_weeks:
+        week -= timedelta(weeks=1)
+    streak = 0
+    while week in trained_weeks:
+        streak += 1
+        week -= timedelta(weeks=1)
+
+    return {
+        "start": start.isoformat(),
+        "end": today.isoformat(),
+        "days": sorted(days.values(), key=lambda d: d["date"]),
+        "trained_days": len(days),
+        "streak_weeks": streak,
+    }
+
+
 # ---------- 饮食 ----------
 
 def _number(value) -> float | None:
@@ -128,6 +182,11 @@ def _sex(value) -> str | None:
     if text in ("女", "女性", "female", "f", "woman"):
         return "female"
     return None
+
+
+def body_type(profile: dict) -> str:
+    """肌群图画男体还是女体；没填性别时画男体"""
+    return "female" if _sex(profile.get("sex")) == "female" else "male"
 
 
 def bmr(profile: dict) -> dict:

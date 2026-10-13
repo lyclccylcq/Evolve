@@ -84,7 +84,7 @@ Android 客户端（Java）+ 自建后端（Python FastAPI + SQLite）+ OpenAI f
 | **训练** | 本周一到周日的计划概览；这次训练按四部分分组显示；每组一个格子；有氧 / 热身 / 平板支撑卡片计时；底部浮动的组间休息倒计时；动作指导；问教练；完成后查看训练报告 |
 | **饮食** | 热量圆环和三大营养素进度，AI 制定的饮食计划，手动记录一餐或直接告诉教练吃了什么 |
 | **教练** | 和 AI 教练对话：制定 / 调整一周训练计划和饮食计划、记录数据；每次训练完成后自动清空 |
-| **统计** | 顶部切换**训练** / **饮食**，按日 / 周 / 月 / 年查看。训练：次数、时长、容量、AI 估算的消耗热量，每个肌群的每周组数（标出增肌建议的 10–20 组区间），最近的训练报告和训练记录。饮食：**热量缺口**逐天计算（日常消耗 + 训练消耗 − 摄入，日常消耗 = 按身体资料算出的基础代谢 × 活动系数 1.2，偏保守）；按日看当天的摄入、消耗、营养素和每一餐，按周 / 月 / 年只看有饮食记录那几天的缺口总量和每天的柱状图，不算日均（经常有漏记的天） |
+| **统计** | 顶部切换**训练** / **饮食**，按日 / 周 / 月 / 年查看。训练：**训练打卡图**（GitHub 同款绿色格子，近一年每天练没练、练了多久，点格子看那天的训练）、次数、时长、容量、AI 估算的消耗热量，**人体肌群图**（正面 + 背面，按组数由浅到深）和每个肌群的每周组数（标出增肌建议的 10–20 组区间），最近的训练报告和训练记录。饮食：**热量缺口**逐天计算（日常消耗 + 训练消耗 − 摄入，日常消耗 = 按身体资料算出的基础代谢 × 活动系数 1.2，偏保守）；按日看当天的摄入、消耗、营养素和每一餐，按周 / 月 / 年只看有饮食记录那几天的缺口总量和每天的柱状图，不算日均（经常有漏记的天） |
 | **我的** | 训练资料分三类：**身体**（身高、体重、体脂率、静息心率、BMI、目标、伤病…）、**力量**（每个动作 / 器械的当前工作重量，完成训练后自动更新）、**器材**（49 种器材的图片卡片选择，含一键预设） |
 | **设置** | 服务器、外观（跟随系统 / 日间 / 黑紫夜间）、数据管理（按类别删除数据）、检查更新 |
 
@@ -168,8 +168,9 @@ app/                        Android 客户端
   src/main/java/.../data/     Retrofit 接口、数据模型、设置、动作类型
   src/main/java/.../timer/    训练计时：组间休息和正向计时（WorkoutTimer）、通知栏常驻服务（TimerService）、悬浮窗（FloatingTimer）
   src/main/java/.../ui/       页面和底部面板（训练、饮食、教练、统计、我的、设置、训练报告、动作指导）、
-                              自绘图表（BarChartView、RangeBarView）、图片加载、App 更新（Updater）
+                              自绘图表（BarChartView、RangeBarView、肌群图 BodyMapView、打卡图 ActivityHeatmapView）、图片加载、App 更新（Updater）
   src/main/res/               布局、主题（values / values-night）、图标（eq_*.xml 为器材图标）
+  src/main/assets/            人体肌群图的轮廓（body_paths.json，来自 MuscleMap）
 backend/                    后端
   app/main.py                 HTTP 接口
   app/ai.py                   AI 教练：上下文、工具、训练规划、训练报告、热量估算、肌群分类、动作指导
@@ -192,6 +193,7 @@ tools/
   gen_equipment_icons.py      生成器材图标
   update_exercise_db.py       更新动作数据集（free-exercise-db）
   update_exercises_dataset.py 更新动作文字数据（exercises-dataset）
+  gen_body_paths.py           生成人体肌群图的轮廓（MuscleMap）
 docs/screenshots/           README 截图
 ```
 
@@ -326,6 +328,12 @@ python3 tools/update_exercise_db.py
 python3 tools/update_exercises_dataset.py
 ```
 
+**人体肌群图**：轮廓来自 [MuscleMap](https://github.com/melihcolpan/MuscleMap)（MIT），转成 `app/src/main/assets/body_paths.json`，许可声明随 App 打包在 `assets/body_paths_LICENSE.txt`。界面参考了 [openGym](https://github.com/DuarteSantos8/openGym) 的肌群图和打卡图（它是 AGPL，只参考了设计，没有用它的代码）。重新生成：
+
+```bash
+python3 tools/gen_body_paths.py
+```
+
 **器材图标**：器材目录在 `backend/app/equipment.py`，每种器材对应一个线条图标 `app/src/main/res/drawable/eq_<id>.xml`，由脚本生成：
 
 ```bash
@@ -351,7 +359,8 @@ python3 tools/gen_equipment_icons.py preview.html   # 生成全部图标，并�
 | `GET/PUT /profile` | 身体和健康数据 |
 | `GET/PUT/DELETE /strength` | 各动作 / 器械的当前工作重量 |
 | `GET/PUT /equipment` | 器材目录、预设和已选器材 |
-| `GET /stats?period=day\|week\|month\|year&offset=` | 训练统计、消耗热量、各肌群组数 |
+| `GET /stats?period=day\|week\|month\|year&offset=` | 训练统计、消耗热量、各肌群组数、肌群图画男体还是女体 |
+| `GET /stats/activity` | 训练打卡图：近一年每个练过的日子的时长、容量、深浅档位，连续训练周数 |
 | `GET /stats/diet?period=day\|week\|month\|year&offset=` | 饮食统计：摄入、营养素、基础代谢、热量缺口 |
 | `GET /app/latest` · `GET /app/download` | App 最新版本信息和安装包下载 |
 | `DELETE /data/{scope}` | 删除数据：`sessions` / `meals` / `chat` / `plans` / `strength` / `profile` / `all` |
@@ -373,3 +382,4 @@ python3 tools/gen_equipment_icons.py preview.html   # 生成全部图标，并�
 | 1.9 | 多人使用：每人一个访问口令、数据互相独立；每人每天 AI 次数上限；正式包不再内置口令；检查更新不需要口令；口令不随手机备份 |
 | 1.10 | 邀请码加入：一个邀请码可以给几个人用，按时间和人数作废 |
 | 1.11 | 悬浮窗计时对齐整秒，不再跳秒；设置里加「锁屏显示计时」「后台保持计时」，解决锁屏看不到计时、切到其他 App 时悬浮窗卡住 |
+| 1.12 | 统计页加训练打卡图（GitHub 同款绿色，近一年）和人体肌群图（正面 + 背面，按组数上色）；动作指导参考 exercises-dataset，器械类动作匹配更准 |

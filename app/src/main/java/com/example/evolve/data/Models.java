@@ -263,6 +263,28 @@ public final class Models {
         public double weeks;
         public List<MuscleStat> muscles = new ArrayList<>();
         public List<Session> sessions = new ArrayList<>();
+        /** 肌群图画男体还是女体："male" / "female" */
+        public String body;
+    }
+
+    /** 训练打卡图：近一年（从 start 那个周一到 end 今天）每个练过的日子 */
+    public static class Activity {
+        public String start;
+        public String end;
+        public List<ActivityDay> days = new ArrayList<>();
+        public int trainedDays;
+        public int streakWeeks;
+    }
+
+    public static class ActivityDay {
+        public String date;
+        public int sessions;
+        public int minutes;
+        public int sets;
+        public double volume;
+        public List<Long> sessionIds = new ArrayList<>();
+        /** 1–4，按自己练过的日子里时长的四分位 */
+        public int level;
     }
 
     /** 基础代谢；资料不够时 value 为空，missing 列出缺的项目。daily = 基础代谢 × 活动系数，不训练时一天的消耗 */

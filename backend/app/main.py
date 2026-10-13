@@ -338,7 +338,13 @@ def get_stats(period: str = "week", offset: int = 0) -> dict:
         raise ValueError("不能查看未来")
     sessions = stats.sessions_in(period, offset)
     ai.ensure_calories(sessions)
-    return stats.summarize(period, offset, sessions)
+    return stats.summarize(period, offset, sessions) | {"body": stats.body_type(svc.get_profile())}
+
+
+@api.get("/stats/activity")
+def get_activity() -> dict:
+    """训练打卡图：近一年每天的训练情况"""
+    return stats.activity()
 
 
 @api.get("/stats/diet")

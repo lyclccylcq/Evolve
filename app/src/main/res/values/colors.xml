@@ -23,4 +23,14 @@
     <color name="nav_active">#FF1A1917</color>
     <color name="nav_indicator">#FFEEECE7</color>
     <color name="bubble">#FFEEECE7</color>
+
+    <!-- 训练打卡图和肌群图：GitHub 同款的绿色，0 是没练，1–4 越深练得越多 -->
+    <color name="heat_0">#FFEBEDF0</color>
+    <color name="heat_1">#FF9BE9A8</color>
+    <color name="heat_2">#FF40C463</color>
+    <color name="heat_3">#FF30A14E</color>
+    <color name="heat_4">#FF216E39</color>
+    <!-- 肌群图：不计入统计的部位（前臂、小腿前侧）和头、手、脚等轮廓 -->
+    <color name="body_muscle">#FFE4E1DB</color>
+    <color name="body_inert">#FFD3CFC7</color>
 </resources>

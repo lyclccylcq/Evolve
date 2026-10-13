@@ -219,4 +219,11 @@
     <style name="Evolve.NotificationTimer.Big">
         <item name="android:textSize">46sp</item>
     </style>
+
+    <!-- 训练打卡图的图例小方块 -->
+    <style name="Evolve.HeatSwatch" parent="">
+        <item name="android:layout_width">10dp</item>
+        <item name="android:layout_height">10dp</item>
+        <item name="android:layout_marginStart">3dp</item>
+    </style>
 </resources>

@@ -18,4 +18,13 @@
     <color name="nav_active">#FFC4B5FD</color>
     <color name="nav_indicator">#FF2C1F40</color>
     <color name="bubble">#FF2C2240</color>
+
+    <!-- GitHub 深色主题的绿色 -->
+    <color name="heat_0">#FF221E2C</color>
+    <color name="heat_1">#FF0E4429</color>
+    <color name="heat_2">#FF006D32</color>
+    <color name="heat_3">#FF26A641</color>
+    <color name="heat_4">#FF39D353</color>
+    <color name="body_muscle">#FF2E2939</color>
+    <color name="body_inert">#FF3D3749</color>
 </resources>
