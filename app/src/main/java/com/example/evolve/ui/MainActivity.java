@@ -17,8 +17,7 @@ import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
 
 import com.example.evolve.R;
-import com.example.evolve.data.Format;
-import com.example.evolve.data.Prefs;
+import com.example.evolve.data.ApiClient;
 import com.example.evolve.databinding.ActivityMainBinding;
 import com.example.evolve.timer.WorkoutTimer;
 
@@ -71,7 +70,7 @@ public class MainActivity extends AppCompatActivity {
             return true;
         });
 
-        if (Format.isBlank(Prefs.serverUrl(this))) {
+        if (!ApiClient.isConfigured(this)) {
             startActivity(new Intent(this, SettingsActivity.class));
         } else {
             Updater.checkOnLaunch(this);

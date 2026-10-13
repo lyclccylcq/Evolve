@@ -155,8 +155,8 @@ Android App ──HTTPS──▶ Caddy（自动证书）──▶ FastAPI ──
                                                └──▶ GitHub（首次用到时下载动作示意图并缓存）
 ```
 
-- **单用户**：所有接口用一个访问口令（Bearer token）保护。
-- **数据存储**：数据在虚拟机磁盘上的 SQLite，每天自动备份一次，保留 14 天；升级时自动迁移表结构。
+- **多用户（小范围）**：每个人一个访问口令（Bearer token），每个口令对应一个独立的 SQLite 文件，数据互不可见。适合自己和几个朋友用，没有注册页。
+- **数据存储**：数据在虚拟机磁盘上的 SQLite，每天自动备份全部用户的数据，保留 14 天；升级时自动迁移表结构。
 - **时区**：服务器时区和部署用的电脑一致，「今天」和手机上一致。
 
 ## 目录结构
@@ -178,10 +178,12 @@ backend/                    后端
   app/guides.py               动作指导：匹配动作、生成说明、缓存示意图
   app/data/exercise_db.json   动作数据集（free-exercise-db，公共领域）
   app/db.py                   SQLite 表结构和迁移
+  app/users.py                用户和口令（口令 → 数据库文件）、用户管理命令
 deploy/                     部署和发布脚本
   create-vm.sh                创建虚拟机、防火墙、静态 IP、服务账号、密钥
   deploy.sh                   发布后端
   release.sh                  发布新版本 App
+  user.sh                     给其他人开账号、换口令
   server/                     服务器上的安装脚本、systemd 服务、密钥读取、备份
 tools/
   gen_equipment_icons.py      生成器材图标
@@ -201,20 +203,36 @@ cp .env.example .env    # 填入 OPENAI_API_KEY 和 EVOLVE_TOKEN
 .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-数据默认存在 `backend/evolve.db`（用 `EVOLVE_DB` 修改路径），动作示意图缓存在同一目录的 `exercise_images/`。
+数据默认存在 `backend/evolve.db`（用 `EVOLVE_DB` 修改路径），动作示意图缓存在同一目录的 `exercise_images/`。没有设置 `EVOLVE_TOKEN` 也没有其他用户时不校验口令。
+
+其他用户的口令记在同一目录的 `users.json`（只存哈希），数据在 `users/<名字>.db`：
+
+```bash
+.venv/bin/python -m app.users add alice    # 输出 alice 的口令（只显示这一次）
+.venv/bin/python -m app.users list
+```
 
 **App**
 
 用 Android Studio 打开项目根目录，运行 `app`。
 
-- **默认服务器**：打包时读取项目根目录的 `server.properties`（不提交到 git），内置为默认服务器：
+服务器地址不写在代码里，打包时读取项目根目录的 `server.properties`（不提交到 git）：
 
-  ```
-  evolve.serverUrl=https://<服务器地址>
-  evolve.token=<访问口令>
-  ```
+```
+# 正式包内置的服务器，必须是 https；没有设置时打正式包会直接报错
+evolve.serverUrl=https://<服务器地址>
+# 可选：调试包用的服务器和口令。不填时用 serverUrl，再没有就是 http://10.0.2.2:8000
+evolve.debugServerUrl=http://10.0.2.2:8000
+evolve.debugToken=<本地后端的口令>
+```
 
-- **本地调试**：在 App 的「设置 → 服务器」里改成本地后端。模拟器访问电脑用 `http://10.0.2.2:8000`，真机用电脑的局域网 IP。
+| | 调试包（debug） | 正式包（release） |
+|---|---|---|
+| 服务器 | `debugServerUrl` → `serverUrl` → `10.0.2.2:8000` | `serverUrl` |
+| 口令 | 内置 `debugToken`，方便调试 | **不内置**，第一次打开时让用户填自己的口令 |
+| 明文 HTTP | 允许（连本地后端） | 禁止 |
+
+- **本地调试**：模拟器访问电脑用 `http://10.0.2.2:8000`，真机用电脑的局域网 IP；也可以在 App 的「设置 → 服务器」里临时修改。
 
 ## 部署到 Google Cloud
 
@@ -242,6 +260,22 @@ gcloud secrets versions access latest --secret evolve-token                     
 printf '%s' '新的key' | gcloud secrets versions add evolve-openai-api-key --data-file=-   # 更换 OpenAI key
 gcloud compute ssh evolve --zone us-west1-b --command "sudo systemctl restart evolve"    # 重启后生效
 ```
+
+**用户**
+
+你自己用 `evolve-token` 这个口令，数据是原来的 `evolve.db`。给其他人开账号：
+
+```bash
+./deploy/user.sh add alice      # 输出口令，发给对方填进 App 的「设置 → 服务器 → 访问口令」
+./deploy/user.sh rotate alice   # 换口令，旧口令立即失效
+./deploy/user.sh remove alice   # 删除账号，数据文件保留在服务器上
+./deploy/user.sh list
+```
+
+加人、换口令不用重启后端。所有人共用一个 OpenAI Key，费用算在你这边。
+
+- **每日上限**：每个用户（包括你自己）每天最多调用 100 次 AI，到了接口返回 429，App 提示「明天再来」；开始训练时 AI 次数用完会直接按计划模板安排，照样能练。每次请求 OpenAI 算一次：一条教练消息通常 1 次，用到工具（记录、改计划）时 2–3 次。「删除数据」不会清掉计数。`./deploy/user.sh list` 可以看每个人今天用了多少次。修改上限：在服务器的 `/opt/evolve/.env` 里加 `EVOLVE_AI_DAILY_LIMIT=200`（0 表示不限）后重启。
+- **口令只存在手机上**：App 把口令单独存放，不进 Google 云备份、也不随换机迁移，换手机后重新填一次。
 
 **常用运维**
 

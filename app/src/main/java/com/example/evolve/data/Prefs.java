@@ -9,6 +9,8 @@ import com.example.evolve.BuildConfig;
 
 public final class Prefs {
     private static final String NAME = "evolve";
+    /** 口令单独存一个文件，不参与云备份和换机迁移（见 backup_rules / data_extraction_rules） */
+    private static final String AUTH_NAME = "evolve_auth";
     private static final String KEY_URL = "server_url";
     private static final String KEY_TOKEN = "token";
     private static final String KEY_NIGHT_MODE = "night_mode";
@@ -29,8 +31,21 @@ public final class Prefs {
         return saved.trim().isEmpty() ? BuildConfig.DEFAULT_SERVER_URL : saved;
     }
 
+    private static SharedPreferences auth(Context context) {
+        return context.getApplicationContext().getSharedPreferences(AUTH_NAME, Context.MODE_PRIVATE);
+    }
+
     public static String token(Context context) {
-        String saved = prefs(context).getString(KEY_TOKEN, "");
+        String saved = auth(context).getString(KEY_TOKEN, "");
+        if (saved.trim().isEmpty()) {
+            // 旧版本把口令和其他设置存在一起（会被备份），搬过来
+            String old = prefs(context).getString(KEY_TOKEN, "");
+            if (!old.trim().isEmpty()) {
+                auth(context).edit().putString(KEY_TOKEN, old).apply();
+                prefs(context).edit().remove(KEY_TOKEN).apply();
+                saved = old;
+            }
+        }
         return saved.trim().isEmpty() ? BuildConfig.DEFAULT_TOKEN : saved;
     }
 
@@ -81,7 +96,11 @@ public final class Prefs {
         prefs(context).edit().putInt(KEY_FLOATING_X, x).putInt(KEY_FLOATING_Y, y).apply();
     }
 
+    /** 地址和内置的一样时不保存，这样以后安装包换了内置服务器也会跟着换 */
     public static void save(Context context, String url, String token) {
-        prefs(context).edit().putString(KEY_URL, url.trim()).putString(KEY_TOKEN, token.trim()).apply();
+        String u = url.trim();
+        if (u.equals(BuildConfig.DEFAULT_SERVER_URL)) u = "";
+        prefs(context).edit().putString(KEY_URL, u).remove(KEY_TOKEN).apply();
+        auth(context).edit().putString(KEY_TOKEN, token.trim()).apply();
     }
 }

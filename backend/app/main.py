@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -9,32 +10,53 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request  # noqa: E402
+from fastapi.concurrency import run_in_threadpool  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from . import ai, equipment, guides, services as svc, stats  # noqa: E402
-from .db import ADDED_COLUMNS, DB_PATH, init_db  # noqa: E402
+from . import ai, db, equipment, guides, services as svc, stats, users  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 
-API_TOKEN = os.environ.get("EVOLVE_TOKEN", "")
 # App 安装包：release.sh 上传最新版本的 APK 和 latest.json 到这里
-RELEASES_DIR = Path(os.environ.get("EVOLVE_RELEASES", Path(DB_PATH).resolve().parent / "releases"))
+RELEASES_DIR = Path(os.environ.get("EVOLVE_RELEASES", users.DATA_DIR / "releases"))
+
+_ready: set[str] = set()
+_ready_lock = threading.Lock()
 
 
-def require_token(authorization: str = Header(default="")) -> None:
-    if API_TOKEN and authorization != f"Bearer {API_TOKEN}":
+def _prepare(path: str) -> None:
+    """每个数据库在这次启动后第一次用到时：建表、升级、回填"""
+    if path in _ready:
+        return
+    with _ready_lock:
+        if path in _ready:
+            return
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        added = db.init_db()
+        if "session_exercise.kind" in added:
+            svc.backfill_kinds()
+        svc.backfill_strength()
+        svc.normalize_program_names()
+        _ready.add(path)
+
+
+async def require_user(authorization: str = Header(default="")) -> None:
+    """按口令选择这个用户的数据库。用 async 依赖是为了在请求本身的上下文里设置，
+    之后在线程池里跑的接口和后台任务都能继承到"""
+    token = authorization.removeprefix("Bearer ").strip()
+    path = users.resolve(token)
+    if path is None:
         raise HTTPException(401, "token 错误")
+    db.use(path)
+    await run_in_threadpool(_prepare, path)
 
 
-init_db()
-if "session_exercise.kind" in ADDED_COLUMNS:
-    svc.backfill_kinds()
-svc.backfill_strength()
-svc.normalize_program_names()
+db.use(db.DB_PATH)
+_prepare(db.DB_PATH)
 
 app = FastAPI(title="Evolve")
-api = FastAPI(dependencies=[Depends(require_token)])
+api = FastAPI(dependencies=[Depends(require_user)])
 
 
 @app.get("/health")
@@ -45,6 +67,11 @@ def health() -> dict:
 @api.exception_handler(svc.NotFound)
 def _not_found(_: Request, e: svc.NotFound):
     return JSONResponse({"detail": str(e)}, status_code=404)
+
+
+@api.exception_handler(ai.QuotaExceeded)
+def _quota(_: Request, e: ai.QuotaExceeded):
+    return JSONResponse({"detail": str(e)}, status_code=429)
 
 
 @api.exception_handler(ValueError)
@@ -238,7 +265,7 @@ def exercise_guide(name: str, refresh: bool = False) -> dict:
     """第一次查询某个动作时由 AI 生成（十几秒），之后直接返回缓存"""
     try:
         return guides.get_guide(name, refresh)
-    except ValueError:
+    except (ValueError, ai.QuotaExceeded):
         raise
     except Exception as e:
         logging.exception("guide generation failed")
@@ -412,6 +439,8 @@ class ChatBody(BaseModel):
 def post_chat(thread: str, body: ChatBody) -> dict:
     try:
         return ai.chat(thread, body.message)
+    except ai.QuotaExceeded:
+        raise
     except Exception as e:
         logging.exception("chat failed")
         raise HTTPException(502, f"AI 调用失败：{e}")

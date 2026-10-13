@@ -160,7 +160,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void confirmReset(String title, String detail, String scope) {
         if (!ApiClient.isConfigured(this)) {
-            Toast.makeText(this, "先填好服务器地址", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "先填好服务器地址和访问口令", Toast.LENGTH_SHORT).show();
             return;
         }
         boolean all = scope.equals("all");

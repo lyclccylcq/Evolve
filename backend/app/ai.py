@@ -17,6 +17,8 @@ log = logging.getLogger("evolve.ai")
 
 MODEL = os.environ.get("OPENAI_MODEL", "gpt-5.4-mini")
 MAX_TOOL_ROUNDS = 8
+# 每个用户每天最多调用几次 AI（每次请求 OpenAI 算一次），0 表示不限
+DAILY_LIMIT = int(os.environ.get("EVOLVE_AI_DAILY_LIMIT", "100"))
 WEEKDAYS = "一二三四五六日"
 
 _client: OpenAI | None = None
@@ -479,7 +481,14 @@ def _execute_tool_calls(tool_calls, messages: list) -> bool:
     return changed
 
 
+class QuotaExceeded(Exception):
+    """今天的 AI 次数用完了"""
+
+
 def _complete(messages: list, **kwargs):
+    # 所有 AI 请求都经过这里，在这里计数；口令泄露时损失最多是一天的额度
+    if DAILY_LIMIT > 0 and not svc.take_ai_call(DAILY_LIMIT):
+        raise QuotaExceeded(f"今天的 {DAILY_LIMIT} 次 AI 调用已经用完，明天再来")
     return client().chat.completions.create(model=MODEL, messages=messages, **kwargs)
 
 
@@ -693,7 +702,8 @@ def plan_today() -> dict:
         title = args.get("title") or day["name"]
     except Exception as e:  # AI 不可用时直接用计划模板，保证能练
         log.warning("AI planning failed, falling back to template: %s", e)
-        exercises, notes, title = day["exercises"], "（AI 暂不可用，按计划模板安排）", day["name"]
+        reason = "今天的 AI 次数已用完" if isinstance(e, QuotaExceeded) else "AI 暂不可用"
+        exercises, notes, title = day["exercises"], f"（{reason}，按计划模板安排）", day["name"]
         if not exercises or extra:
             exercises, title = _fixed_week([])[2]["exercises"], ("加练：" if extra else "") + "有氧（中低强度）"
 

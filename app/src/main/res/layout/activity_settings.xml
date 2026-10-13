@@ -93,7 +93,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:lineSpacingExtra="4dp"
-                    android:text="已内置你的服务器，一般不需要修改。换了服务器时在这里填新的地址和口令；清空后保存会恢复成内置的服务器。"
+                    android:text="填入你拿到的访问口令，每个口令对应一份独立的数据。服务器地址已内置，一般不需要修改；清空后保存会恢复成内置的地址。"
                     android:textAppearance="@style/TextAppearance.Evolve.Caption" />
 
                 <LinearLayout

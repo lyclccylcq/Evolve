@@ -1,11 +1,23 @@
-"""SQLite 存储层。单用户应用，所以不需要 user 表。"""
+"""SQLite 存储层。每个用户一个独立的数据库文件，所以表里不需要 user_id。
+
+当前请求用哪个文件由 use() 设置（main.py 按口令选择），connect() 都连到它。
+"""
 import os
 import sqlite3
 from contextlib import contextmanager
+from contextvars import ContextVar
 
+# 主数据库：EVOLVE_TOKEN 对应的用户（也是升级前唯一的那份数据），也用来定位数据目录
 DB_PATH = os.environ.get(
     "EVOLVE_DB", os.path.join(os.path.dirname(os.path.dirname(__file__)), "evolve.db")
 )
+
+_current: ContextVar[str] = ContextVar("evolve_db", default=DB_PATH)
+
+
+def use(path: str) -> None:
+    """之后这个请求（包括它的后台任务）里的 connect() 都连到 path"""
+    _current.set(path)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profile (
@@ -133,6 +145,12 @@ CREATE TABLE IF NOT EXISTS exercise_guide (
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
+-- 每天调用 AI 的次数，用于每日上限；「删除数据」不会清掉它
+CREATE TABLE IF NOT EXISTS ai_usage (
+    date  TEXT PRIMARY KEY,
+    calls INTEGER NOT NULL DEFAULT 0
+);
+
 -- 体重变化，每天一条
 CREATE TABLE IF NOT EXISTS body_weight (
     date   TEXT PRIMARY KEY,
@@ -153,11 +171,9 @@ MIGRATIONS = {
 }
 
 
-# 这次启动新加的列，用于只执行一次的数据回填
-ADDED_COLUMNS: set[str] = set()
-
-
-def init_db() -> None:
+def init_db() -> set[str]:
+    """建表并补列，返回这次新加的列（"表.列"），用于只执行一次的数据回填"""
+    added: set[str] = set()
     with connect() as conn:
         conn.executescript(SCHEMA)
         for table, columns in MIGRATIONS.items():
@@ -165,18 +181,19 @@ def init_db() -> None:
             for name, decl in columns.items():
                 if name not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
-                    ADDED_COLUMNS.add(f"{table}.{name}")
+                    added.add(f"{table}.{name}")
         # 旧版手动录入的 1RM 转成力量数据（按 1 次记）
         conn.execute(
             "INSERT OR IGNORE INTO strength (exercise, weight, reps, source, date, note) "
             "SELECT exercise, one_rm, 1, 'manual', substr(updated_at, 1, 10), note FROM lift_record"
         )
         conn.execute("DELETE FROM lift_record")
+    return added
 
 
 @contextmanager
 def connect():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(_current.get())
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     try:

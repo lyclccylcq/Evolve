@@ -655,6 +655,19 @@ def update_equipment(add: list[str], remove: list[str]) -> list[str]:
     return set_equipment(sorted((current | set(add)) - set(remove)))
 
 
+# ---------- AI 次数 ----------
+
+def take_ai_call(limit: int) -> bool:
+    """今天的 AI 次数加 1；已经到上限时不加，返回 False。一条语句完成，并发请求也不会超"""
+    with connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO ai_usage (date, calls) VALUES (?, 1) "
+            "ON CONFLICT(date) DO UPDATE SET calls = calls + 1 WHERE calls < ?",
+            (today(), limit),
+        )
+        return cur.rowcount > 0
+
+
 # ---------- 删除数据 ----------
 
 RESET_SCOPES = {
