@@ -87,7 +87,7 @@ public final class Updater {
 
     /** 打开 App 时静默检查，有新版本才弹窗 */
     static void checkOnLaunch(AppCompatActivity activity) {
-        if (checkedThisLaunch || !ApiClient.isConfigured(activity)) return;
+        if (checkedThisLaunch || !ApiClient.hasServer(activity)) return;
         checkedThisLaunch = true;
         ApiClient.get(activity).appLatest().enqueue(new Callback<Models.AppUpdate>() {
             @Override

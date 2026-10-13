@@ -28,10 +28,15 @@ public final class ApiClient {
 
     private ApiClient() {}
 
+    /** 有可用的服务器地址；检查和下载更新不需要口令 */
+    public static boolean hasServer(Context context) {
+        return baseUrl(Prefs.serverUrl(context)) != null;
+    }
+
     /** 还没填好服务器地址和口令时，页面不发请求，避免首次打开就弹连接失败。
      *  调试包允许不填口令（本地后端可以不设口令） */
     public static boolean isConfigured(Context context) {
-        return baseUrl(Prefs.serverUrl(context)) != null
+        return hasServer(context)
                 && (BuildConfig.DEBUG || !Prefs.token(context).trim().isEmpty());
     }
 

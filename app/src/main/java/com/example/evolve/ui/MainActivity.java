@@ -70,10 +70,10 @@ public class MainActivity extends AppCompatActivity {
             return true;
         });
 
+        // 还没填口令也检查更新（不需要口令），这样换了口令、重装的手机也能拿到新版本
+        Updater.checkOnLaunch(this);
         if (!ApiClient.isConfigured(this)) {
             startActivity(new Intent(this, SettingsActivity.class));
-        } else {
-            Updater.checkOnLaunch(this);
         }
         requestNotificationPermission();
         WorkoutTimer.get().restore(this);

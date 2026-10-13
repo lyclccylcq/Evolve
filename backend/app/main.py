@@ -393,29 +393,38 @@ def delete_meal(meal_id: int) -> dict:
 
 
 # ---------- App 更新 ----------
+# 不需要口令：没填口令、口令被换掉的手机也能更新，也可以把下载地址直接发给新用户。
+# 1.9（versionCode 11）以前的安装包里内置了口令，这些版本仍然要口令才能下载。
 
-def _latest_release() -> dict | None:
+PUBLIC_RELEASE_MIN_CODE = 11
+
+
+def _latest_release(authorization: str) -> dict | None:
     meta = RELEASES_DIR / "latest.json"
     if not meta.exists():
         return None
     info = json.loads(meta.read_text(encoding="utf-8"))
-    return info if (RELEASES_DIR / info["file"]).exists() else None
+    if not (RELEASES_DIR / info["file"]).exists():
+        return None
+    if info["version_code"] < PUBLIC_RELEASE_MIN_CODE and users.resolve(authorization.removeprefix("Bearer ").strip()) is None:
+        raise HTTPException(401, "token 错误")
+    return info
 
 
-@api.get("/app/latest")
-def app_latest() -> dict:
+@app.get("/api/app/latest")
+def app_latest(authorization: str = Header(default="")) -> dict:
     """最新版本信息；还没有上传过安装包时 version_code 为 0"""
-    info = _latest_release()
+    info = _latest_release(authorization)
     if not info:
         return {"version_code": 0}
     return {k: info[k] for k in ("version_code", "version_name", "notes", "size", "sha256")}
 
 
-@api.get("/app/download")
-def app_download() -> FileResponse:
-    info = _latest_release()
+@app.get("/api/app/download")
+def app_download(authorization: str = Header(default="")) -> FileResponse:
+    info = _latest_release(authorization)
     if not info:
-        raise svc.NotFound("还没有可下载的安装包")
+        raise HTTPException(404, "还没有可下载的安装包")
     return FileResponse(
         RELEASES_DIR / info["file"],
         media_type="application/vnd.android.package-archive",
