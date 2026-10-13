@@ -80,5 +80,5 @@ echo
 echo "部署完成 ✓"
 echo "  App 里的服务器地址： https://$DOMAIN"
 echo "  你自己的访问口令：   在本机运行 gcloud secrets versions access latest --secret evolve-token"
-echo "  给其他人开账号：     ./deploy/user.sh add <名字>"
+echo "  邀请朋友：           ./deploy/user.sh invite [天数] [人数]"
 echo "（第一次访问时 Caddy 需要几十秒申请 HTTPS 证书）"
