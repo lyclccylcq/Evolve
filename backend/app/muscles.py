@@ -1,4 +1,5 @@
 """动作 → 肌群。先用关键词规则判断，规则认不出的交给 AI 分类，结果缓存在数据库里。
+查看过动作指导、并且在 exercises-dataset 里找到了同一个动作的，改用数据集里的肌群（最准）。
 
 统计时每组训练给主要发力肌群计 1 组、辅助肌群计 0.5 组。
 """
@@ -38,6 +39,33 @@ RULES: list[tuple[tuple[str, ...], str, tuple[str, ...]]] = [
     (("弯举", "二头"), "二头", ()),
     (("下压", "臂屈伸", "三头", "颈后", "法式"), "三头", ("胸",)),
 ]
+
+
+# exercises-dataset 的肌群名称 → 统计用的肌群；没有对应的（前臂、颈部、心肺等）不计
+_REFERENCE_MUSCLES = {
+    "pectorals": "胸", "chest": "胸", "upper chest": "胸", "serratus anterior": "胸",
+    "lats": "背", "latissimus dorsi": "背", "upper back": "背", "back": "背", "lower back": "背", "spine": "背",
+    "traps": "背", "trapezius": "背", "rhomboids": "背", "levator scapulae": "背",
+    "delts": "肩", "deltoids": "肩", "shoulders": "肩", "rear deltoids": "肩", "rotator cuff": "肩",
+    "biceps": "二头", "brachialis": "二头",
+    "triceps": "三头",
+    "quads": "股四头", "quadriceps": "股四头", "adductors": "股四头", "inner thighs": "股四头",
+    "hamstrings": "腿后侧",
+    "glutes": "臀", "abductors": "臀",
+    "calves": "小腿", "soleus": "小腿",
+    "abs": "核心", "abdominals": "核心", "lower abs": "核心", "obliques": "核心", "core": "核心",
+}
+
+
+def save_reference(name: str, target: str, secondary: list[str]) -> None:
+    """用 exercises-dataset 的肌群数据更新这个动作的分类（比关键词规则和 AI 判断准）"""
+    primary = _REFERENCE_MUSCLES.get(target.lower(), OTHER)
+    others = []
+    for m in secondary:
+        group = _REFERENCE_MUSCLES.get(m.lower())
+        if group and group != primary and group not in others:
+            others.append(group)
+    _save(name, (primary, others[:2]), "reference")
 
 
 def rule_classify(name: str) -> tuple[str, list[str]] | None:

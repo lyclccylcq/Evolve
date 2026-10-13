@@ -105,7 +105,7 @@ Android 客户端（Java）+ 自建后端（Python FastAPI + SQLite）+ OpenAI f
   <img src="docs/screenshots/floating.png" width="180" alt="悬浮窗倒计时（桌面上）">
 
   悬浮窗是 Evolve 自己画的，系统冻结了后台的 Evolve 时它就停住不动（回到 App 后时间是对的；通知栏的计时由系统画，不受影响）。小米等后台管理严格的系统，在「设置 → 训练计时 → 后台保持计时」里允许后台运行，并把省电策略设为「无限制」。
-- **动作指导**：中文的目标肌群、准备、步骤、要点、常见错误和呼吸，配真人示意图（起始 / 结束姿势，点击放大）。图片来自 [free-exercise-db](https://github.com/yuhonas/free-exercise-db)（870+ 个动作，公共领域）。
+- **动作指导**：中文的目标肌群、准备、步骤、要点、常见错误和呼吸，配真人示意图（起始 / 结束姿势，点击放大）。图片来自 [free-exercise-db](https://github.com/yuhonas/free-exercise-db)（870+ 个动作，公共领域）；做法和肌群还参考 [exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset) 的文字数据（1300+ 个动作，器械类更全，MIT）。
 - **日间 / 夜间两套主题**：日间是暖白底配近黑色主色，夜间是近黑带紫调的背景配紫色主色。
 - **App 内自动更新**：发布新版本后，打开 App 会提示更新，下载校验后调起系统安装，装好后自动删除下载的安装包。
 
@@ -141,7 +141,7 @@ Android 客户端（Java）+ 自建后端（Python FastAPI + SQLite）+ OpenAI f
 | 训练报告 | 完成训练后，把这次的完整数据、之前的记录、本周肌群组数和训练中的对话交给 AI 写复盘 |
 | 消耗热量 | 按动作、组数、重量、时长和体重估算；AI 不可用时用 MET 公式粗略估算 |
 | 肌群归类 | 动作属于哪个肌群，先用关键词规则判断，规则认不出的交给 AI 分类一次并缓存 |
-| 动作指导 | AI 按动作模式把中文动作名对应到 free-exercise-db 里的同一个动作（用它的图片），再参考英文说明和用户的器材写中文做法；结果和图片都缓存在服务器上 |
+| 动作指导 | AI 按动作模式把中文动作名同时对应到 free-exercise-db（用它的图片）和 exercises-dataset（参考做法和肌群）里的同一个动作，一次调用完成；再参考两边的英文说明和用户的器材写中文做法。对上 exercises-dataset 的动作，肌群分类改用数据集里的肌群。结果和图片都缓存在服务器上 |
 
 **模型与兜底**：
 - **AI 不可用时**：训练按计划模板安排，保证能练；旧的循环规划转换失败时，改用固定的一周布局（周一、二、四、五力量，周三、六有氧，周日休息）。
@@ -178,7 +178,8 @@ backend/                    后端
   app/muscles.py              动作 → 肌群
   app/equipment.py            器材目录和预设
   app/guides.py               动作指导：匹配动作、生成说明、缓存示意图
-  app/data/exercise_db.json   动作数据集（free-exercise-db，公共领域）
+  app/data/exercise_db.json   动作数据集（free-exercise-db，公共领域）：真人示意图和英文说明
+  app/data/exercises_dataset.json  动作文字数据（exercises-dataset，MIT）：器械类更全，有目标肌群
   app/db.py                   SQLite 表结构和迁移
   app/users.py                用户、口令（口令 → 数据库文件）、邀请码、用户管理命令
 deploy/                     部署和发布脚本
@@ -189,7 +190,8 @@ deploy/                     部署和发布脚本
   server/                     服务器上的安装脚本、systemd 服务、密钥读取、备份
 tools/
   gen_equipment_icons.py      生成器材图标
-  update_exercise_db.py       更新动作数据集
+  update_exercise_db.py       更新动作数据集（free-exercise-db）
+  update_exercises_dataset.py 更新动作文字数据（exercises-dataset）
 docs/screenshots/           README 截图
 ```
 
@@ -316,6 +318,12 @@ sudo nano /opt/evolve/.env && sudo systemctl restart evolve  # 修改模型等�
 
 ```bash
 python3 tools/update_exercise_db.py
+```
+
+**动作文字数据**：`backend/app/data/exercises_dataset.json` 来自 [exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset)，只用了文字部分（MIT，许可声明见 `backend/app/data/README.md`）。原仓库的图片和动图版权归 [Gym visual](https://gymvisual.com/)，不在 MIT 范围内，没有使用；想用动图要自己向 Gym visual 买授权（每个 $3.60，购物车满 10 个后每个 $0.9；商品编号是数据里的 `id` 加 `13`）。更新：
+
+```bash
+python3 tools/update_exercises_dataset.py
 ```
 
 **器材图标**：器材目录在 `backend/app/equipment.py`，每种器材对应一个线条图标 `app/src/main/res/drawable/eq_<id>.xml`，由脚本生成：

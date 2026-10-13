@@ -904,31 +904,41 @@ def classify_muscles(names: list[str]) -> dict[str, tuple[str, list[str]]]:
 
 # ---------- 动作指导 ----------
 
-def match_exercise(name: str, catalog: str) -> int | None:
-    """从 free-exercise-db 的目录里找出和这个动作一样的一项，返回编号；没有足够接近的返回 None"""
+def match_exercise(name: str, photo_catalog: str, ref_catalog: str) -> tuple[int | None, int | None]:
+    """在两个英文目录里分别找出和这个动作一样的一项，返回 (目录 A 编号, 目录 B 编号)；没有足够接近的是 None。
+    目录 A 是 free-exercise-db（有真人示意图），目录 B 是 exercises-dataset（器械类更全，用来参考做法和肌群）。
+    两个目录放在固定的系统消息开头，动作名放在最后，重复调用时能命中提示词缓存"""
     tool = _tool(
         "choose",
-        "给出最匹配的编号",
+        "给出两个目录里各自最匹配的编号",
         {
-            "index": {"type": "integer", "description": "目录里的编号；没有同一个动作（或几乎一样的变式）时填 -1"},
+            "photo_index": {"type": "integer", "description": "目录 A 里的编号；没有同一个动作（或几乎一样的变式）时填 -1"},
+            "ref_index": {"type": "integer", "description": "目录 B 里的编号；没有同一个动作（或几乎一样的变式）时填 -1"},
             "reason": {"type": "string"},
         },
-        ["index"],
+        ["photo_index", "ref_index"],
     )
     messages = [
-        {"role": "system", "content": "下面是一个英文健身动作目录（编号|名称|器械）。用户给出一个中文动作名称，"
-                                      "找出目录里的同一个动作，用来给用户看真人示意图。判断顺序："
+        {"role": "system", "content": "下面是两个英文健身动作目录（编号|名称|器械）。用户给出一个中文动作名称，"
+                                      "在两个目录里分别找出同一个动作：目录 A 用来给用户看真人示意图，目录 B 用来参考做法和发力肌群。"
+                                      "两个目录各自独立判断，判断顺序："
                                       "1) 动作模式必须一样（推 / 拉的方向、髋铰链还是深蹲、单关节还是多关节）；"
                                       "2) 在动作模式一样的里面，优先选器械也一样的；器械一样的没有时，可以选器械不同但动作一样的"
                                       "（例如「绳索罗马尼亚硬拉」选 Romanian Deadlift，不能选 Cable Deadlifts，因为那是传统硬拉）。"
                                       "例子：「坐姿推胸机」→ Machine Bench Press，「高位下拉」→ Wide-Grip Lat Pulldown，「椭圆机」→ Elliptical Trainer。"
                                       "中文名称包含好几个动作（例如热身组合）时，选其中主要的那个。"
-                                      "目录里没有动作模式一样的，返回 -1，不要选只是练同一块肌肉的其他动作。\n\n" + catalog},
+                                      "目录里没有动作模式一样的，返回 -1，不要选只是练同一块肌肉的其他动作。\n\n"
+                                      "目录 A：\n" + photo_catalog + "\n\n目录 B：\n" + ref_catalog},
         {"role": "user", "content": name},
     ]
     resp = _complete(messages, tools=[tool], tool_choice={"type": "function", "function": {"name": "choose"}})
-    index = int(json.loads(resp.choices[0].message.tool_calls[0].function.arguments)["index"])
-    return index if index >= 0 else None
+    args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
+
+    def index(key: str) -> int | None:
+        value = int(args.get(key, -1))
+        return value if value >= 0 else None
+
+    return index("photo_index"), index("ref_index")
 
 
 GUIDE_TOOL = _tool(
@@ -946,22 +956,31 @@ GUIDE_TOOL = _tool(
 )
 
 
-def write_exercise_guide(name: str, source: dict | None) -> dict:
-    """用中文写动作指导；有匹配的数据集动作时参考它的英文说明，保证和示意图一致"""
+def write_exercise_guide(name: str, source: dict | None, ref: dict | None = None) -> dict:
+    """用中文写动作指导；参考两个数据集里匹配到的英文说明（source 和 App 里的真人示意图是同一个动作）"""
     gear = equipment.describe(svc.get_equipment_ids()).replace("\n", "；") or "未填写"
-    reference = (
-        f"参考资料（和 App 里显示的真人示意图是同一个动作）：{source['name']}\n"
-        f"主要肌群：{', '.join(source['primary'])}；辅助：{', '.join(source['secondary']) or '无'}\n"
-        + "\n".join(f"- {line}" for line in source["instructions"])
-        if source else "没有对应的参考资料，按标准做法写。"
-    )
+    parts = []
+    if source:
+        parts.append(
+            f"参考资料 1（和 App 里显示的真人示意图是同一个动作）：{source['name']}\n"
+            f"主要肌群：{', '.join(source['primary'])}；辅助：{', '.join(source['secondary']) or '无'}\n"
+            + "\n".join(f"- {line}" for line in source["instructions"])
+        )
+    if ref:
+        parts.append(
+            f"参考资料 {len(parts) + 1}：{ref['name']}（器械：{ref['equipment']}）\n"
+            f"目标肌群：{ref['target']}；辅助：{', '.join(ref['secondary']) or '无'}\n"
+            + "\n".join(f"- {line}" for line in ref["steps"])
+        )
+    reference = "\n\n".join(parts) if parts else "没有对应的参考资料，按标准做法写。"
     messages = [
         {"role": "system", "content": "你是经验丰富的健身教练，给在健身房自己训练的用户写动作说明。用中文，准确、具体、简洁，"
                                       "每条一句话，不要写空话；不要用 Markdown 符号。"
                                       "按用户给的动作名称写（器械和做法以它为准）。参考资料只用来保证动作模式和发力肌群准确，"
                                       "它的器械可能和用户的不同，某台器械特有的细节（例如辅助踏板）不要照搬，写通用的调节方法。"
                                       "同一个动作有几种器械版本时（例如辅助引体可以用弹力带或辅助引体机），按用户能用的器材写。"
-                                      "目标肌群按这个动作真正的主要发力肌群写。"},
+                                      "目标肌群按这个动作真正的主要发力肌群写。"
+                                      "两份参考资料有出入时，以和示意图一致的参考资料 1 为准，免得文字和图片对不上。"},
         {"role": "user", "content": f"动作：{name}\n用户能用的器材：{gear}\n{reference}"},
     ]
     resp = _complete(messages, tools=[GUIDE_TOOL], tool_choice={"type": "function", "function": {"name": "write_guide"}})
