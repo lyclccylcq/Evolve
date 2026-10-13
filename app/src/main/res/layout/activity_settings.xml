@@ -139,6 +139,12 @@
                 android:layout_marginHorizontal="20dp">
 
                 <LinearLayout
+                    android:id="@+id/timer_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                <LinearLayout
                     android:id="@+id/floating_row"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -178,6 +184,8 @@
                         android:layout_marginStart="12dp"
                         android:clickable="false"
                         android:focusable="false" />
+                </LinearLayout>
+                <!-- 下面是「锁屏显示计时」「后台保持计时」，代码里加 -->
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

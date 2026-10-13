@@ -24,6 +24,7 @@ import com.example.evolve.data.Prefs;
 import com.example.evolve.databinding.ActivitySettingsBinding;
 import com.example.evolve.databinding.DialogJoinBinding;
 import com.example.evolve.databinding.ItemMenuRowBinding;
+import com.example.evolve.timer.BackgroundAccess;
 import com.example.evolve.timer.FloatingTimer;
 import com.example.evolve.timer.TimerService;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -44,6 +45,7 @@ public class SettingsActivity extends AppCompatActivity {
     };
 
     private ActivitySettingsBinding b;
+    private ItemMenuRowBinding backgroundRow;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,6 +67,7 @@ public class SettingsActivity extends AppCompatActivity {
         });
 
         b.floatingRow.setOnClickListener(v -> toggleFloatingTimer());
+        buildTimerRows();
         setupTheme();
         buildDataRows();
         ItemMenuRowBinding update = ItemMenuRowBinding.inflate(getLayoutInflater(), b.aboutContainer, true);
@@ -146,10 +149,40 @@ public class SettingsActivity extends AppCompatActivity {
         super.onResume();
         // 从系统授权页回来时刷新开关；正在休息的话悬浮窗马上出来
         renderFloatingTimer();
+        renderBackground();
         TimerService.refreshFloating();
     }
 
     // ---------- 训练计时 ----------
+
+    /** 锁屏和后台：都是系统设置，App 只能带用户过去 */
+    private void buildTimerRows() {
+        addRowDivider(b.timerContainer);
+        ItemMenuRowBinding lock = ItemMenuRowBinding.inflate(getLayoutInflater(), b.timerContainer, true);
+        lock.title.setText("锁屏显示计时");
+        lock.subtitle.setText(BackgroundAccess.isXiaomi()
+                ? "锁屏时看的是通知栏里的计时（悬浮窗系统不让显示在锁屏上）。点这里打开 Evolve 的「锁屏通知」"
+                : "锁屏时看的是通知栏里的计时（悬浮窗系统不让显示在锁屏上）。看不到的话点这里，允许在锁屏上显示通知");
+        lock.getRoot().setOnClickListener(v -> BackgroundAccess.openNotificationSettings(this));
+
+        addRowDivider(b.timerContainer);
+        backgroundRow = ItemMenuRowBinding.inflate(getLayoutInflater(), b.timerContainer, true);
+        backgroundRow.title.setText("后台保持计时");
+        backgroundRow.getRoot().setOnClickListener(v -> BackgroundAccess.openBatterySettings(this));
+    }
+
+    private void renderBackground() {
+        if (backgroundRow == null) return;
+        boolean xiaomi = BackgroundAccess.isXiaomi();
+        String text;
+        if (!BackgroundAccess.isUnrestricted(this)) {
+            text = "切到其他 App 时悬浮窗卡住不动，是系统把 Evolve 冻结了。点这里允许后台运行"
+                    + (xiaomi ? "，然后在「省电策略」里选「无限制」" : "");
+        } else {
+            text = xiaomi ? "已允许后台运行。悬浮窗还会卡住的话，点这里把「省电策略」改成「无限制」" : "已允许后台运行";
+        }
+        backgroundRow.subtitle.setText(text);
+    }
 
     private void toggleFloatingTimer() {
         if (Prefs.floatingTimer(this) && FloatingTimer.hasPermission(this)) {

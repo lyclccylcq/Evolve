@@ -8,8 +8,8 @@ import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Build;
-import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.format.DateUtils;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -17,7 +17,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
-import android.widget.Chronometer;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
@@ -30,6 +29,9 @@ import com.example.evolve.data.Prefs;
  * 不用切回来看还剩多久。可以拖动，位置会记住；点一下回到 Evolve。
  * 训练页自己就显示着计时，所以在训练页时收起来。由 TimerService 跟着计时状态显示 / 更新 / 移除。
  * 需要用户在系统设置里允许「显示在其他应用上层」。
+ * 悬浮窗由 Evolve 自己的进程绘制：系统冻结了后台的 Evolve（小米等），它就停住不动，
+ * 这时只能在系统设置里允许 Evolve 后台运行；通知栏的计时由系统绘制，不受影响。
+ * 锁屏上系统不显示任何悬浮窗，锁屏看的是通知。
  */
 public final class FloatingTimer {
     private final Context context;
@@ -37,7 +39,7 @@ public final class FloatingTimer {
     @Nullable private View view;
     private WindowManager.LayoutParams params;
     private TextView label;
-    private Chronometer time;
+    private TextView time;
 
     FloatingTimer(Context service) {
         int type = overlayType();
@@ -79,24 +81,21 @@ public final class FloatingTimer {
             return;
         }
         if (view == null && !show()) return;
+        label.setText(timer.mode() == WorkoutTimer.Mode.REST ? "休息" : timer.isRunning() ? "计时" : "已暂停");
+        refreshTime();
+    }
 
-        if (timer.mode() == WorkoutTimer.Mode.REST) {
-            label.setText("休息");
-            time.setCountDown(true);
-            time.setBase(timer.restEndAt());
-            time.start();
-        } else {
-            label.setText(timer.isRunning() ? "计时" : "已暂停");
-            time.setCountDown(false);
-            time.setBase(SystemClock.elapsedRealtime() - timer.elapsedMs());
-            if (timer.isRunning()) time.start();
-            else time.stop();
-        }
+    /** TimerService 每到整秒调用；和训练页、通知栏一样按整秒向下取整显示 */
+    void refreshTime() {
+        if (view == null) return;
+        WorkoutTimer timer = WorkoutTimer.get();
+        long ms = timer.mode() == WorkoutTimer.Mode.REST ? timer.restRemainingMs() : timer.elapsedMs();
+        String text = DateUtils.formatElapsedTime(ms / 1000);
+        if (!text.contentEquals(time.getText())) time.setText(text);
     }
 
     void hide() {
         if (view == null) return;
-        time.stop();
         try {
             wm.removeViewImmediate(view);
         } catch (RuntimeException ignored) {

@@ -12,8 +12,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 悬浮窗倒计时：切到其他 App 时在屏幕顶部显示剩余时间（用户在系统设置里授权） -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 计时期间不让系统冻结 Evolve，否则悬浮窗会停住（设置里由用户确认） -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- 自建后端通常是局域网 http 地址，所以允许明文流量 -->
+    <!-- 调试包允许明文流量（连本地后端），正式包只走 https，见 build.gradle.kts -->
     <application
         android:name=".EvolveApp"
         android:allowBackup="true"

@@ -19,7 +19,8 @@
         android:textColor="#B3FFFFFF"
         android:textSize="12sp" />
 
-    <Chronometer
+    <!-- 普通文字，由 TimerService 每到整秒刷新（Chronometer 自己计时会跳秒） -->
+    <TextView
         android:id="@+id/floating_time"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

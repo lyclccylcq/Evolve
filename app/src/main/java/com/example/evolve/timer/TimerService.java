@@ -37,7 +37,9 @@ import com.example.evolve.ui.MainActivity;
  * 休息结束、计时达到目标时轻微震动并弹出提醒。没有计时的时候服务自己停掉。
  */
 public class TimerService extends Service {
-    // 不用 IMPORTANCE_LOW：那样会被收进「静默」分组、默认折叠，看不到按钮
+    // 不用 IMPORTANCE_LOW：那样会被收进「静默」分组、默认折叠，看不到按钮。
+    // 锁屏显示靠通知本身的 VISIBILITY_PUBLIC（频道的锁屏设置 App 改不了），
+    // 小米等系统还要用户在通知设置里打开「锁屏通知」，见 BackgroundAccess
     private static final String CHANNEL_TIMER = "workout_timer";
     private static final String CHANNEL_ALERT = "timer_alert";
     private static final int ID_TIMER = 1;
@@ -139,7 +141,7 @@ public class TimerService extends Service {
         handler.post(tick);
     }
 
-    /** 每秒检查一次：休息是否结束、计时是否到了目标 */
+    /** 每到整秒一次：刷新悬浮窗，检查休息是否结束、计时是否到了目标 */
     private void tick() {
         WorkoutTimer timer = WorkoutTimer.get();
         if (timer.mode() == WorkoutTimer.Mode.REST && timer.restRemainingMs() <= 0) {
@@ -155,7 +157,25 @@ public class TimerService extends Service {
             alert((ex == null ? "计时" : ex.name) + " 达到目标", "已经 " + target + "，可以点「完成」记录", 15_000);
             NotificationManagerCompat.from(this).notify(ID_TIMER, buildNotification());
         }
-        handler.postDelayed(tick, 1000);
+        floating.refreshTime();
+        handler.postDelayed(tick, untilNextSecond(timer));
+    }
+
+    /**
+     * 到显示的数字下一次变化还有多久。对齐整秒而不是固定隔 1 秒，
+     * 否则每次都晚一点，累积下来会跳过一秒，看起来一卡一卡的
+     */
+    private static long untilNextSecond(WorkoutTimer timer) {
+        long ms;
+        if (timer.mode() == WorkoutTimer.Mode.REST) {
+            ms = timer.restRemainingMs() % 1000;
+        } else if (timer.isRunning()) {
+            ms = 1000 - timer.elapsedMs() % 1000;
+        } else {
+            ms = 1000;
+        }
+        // 稍微过了整秒再刷新，保证取整后已经是新的数字
+        return (ms == 0 ? 1000 : ms) + 15;
     }
 
     private Notification buildNotification() {
