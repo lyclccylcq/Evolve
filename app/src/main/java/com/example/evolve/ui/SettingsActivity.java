@@ -19,6 +19,7 @@ import com.example.evolve.BuildConfig;
 import com.example.evolve.R;
 import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
+import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
 import com.example.evolve.data.Prefs;
 import com.example.evolve.databinding.ActivitySettingsBinding;
@@ -30,6 +31,8 @@ import com.example.evolve.timer.TimerService;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
+
+import java.util.Calendar;
 
 /** 设置：服务器、训练计时（悬浮窗）、外观（日间 / 夜间）、数据管理。 */
 public class SettingsActivity extends AppCompatActivity {
@@ -45,6 +48,7 @@ public class SettingsActivity extends AppCompatActivity {
     };
 
     private ActivitySettingsBinding b;
+    private ItemMenuRowBinding lockRow;
     private ItemMenuRowBinding backgroundRow;
 
     @Override
@@ -149,6 +153,7 @@ public class SettingsActivity extends AppCompatActivity {
         super.onResume();
         // 从系统授权页回来时刷新开关；正在休息的话悬浮窗马上出来
         renderFloatingTimer();
+        renderLockScreen();
         renderBackground();
         TimerService.refreshFloating();
     }
@@ -158,12 +163,9 @@ public class SettingsActivity extends AppCompatActivity {
     /** 锁屏和后台：都是系统设置，App 只能带用户过去 */
     private void buildTimerRows() {
         addRowDivider(b.timerContainer);
-        ItemMenuRowBinding lock = ItemMenuRowBinding.inflate(getLayoutInflater(), b.timerContainer, true);
-        lock.title.setText("锁屏显示计时");
-        lock.subtitle.setText(BackgroundAccess.isXiaomi()
-                ? "锁屏时看的是通知栏里的计时（悬浮窗系统不让显示在锁屏上）。点这里打开 Evolve 的「锁屏通知」"
-                : "锁屏时看的是通知栏里的计时（悬浮窗系统不让显示在锁屏上）。看不到的话点这里，允许在锁屏上显示通知");
-        lock.getRoot().setOnClickListener(v -> BackgroundAccess.openNotificationSettings(this));
+        lockRow = ItemMenuRowBinding.inflate(getLayoutInflater(), b.timerContainer, true);
+        lockRow.title.setText("锁屏显示计时");
+        lockRow.getRoot().setOnClickListener(v -> BackgroundAccess.openNotificationSettings(this));
 
         addRowDivider(b.timerContainer);
         backgroundRow = ItemMenuRowBinding.inflate(getLayoutInflater(), b.timerContainer, true);
@@ -171,11 +173,35 @@ public class SettingsActivity extends AppCompatActivity {
         backgroundRow.getRoot().setOnClickListener(v -> BackgroundAccess.openBatterySettings(this));
     }
 
+    private void renderLockScreen() {
+        if (lockRow == null) return;
+        String text;
+        if (BackgroundAccess.liveUpdatesAllowed(this)) {
+            text = "计时显示成系统的「实时活动」：锁屏顶部和状态栏都有倒计时，由系统走时。看不到的话点这里检查通知设置";
+        } else if (BackgroundAccess.supportsLiveUpdates()) {
+            text = "Evolve 的「实时活动」被关掉了，锁屏和状态栏不显示倒计时。点这里打开";
+        } else {
+            text = "锁屏时看的是通知栏里的计时（悬浮窗系统不让显示在锁屏上）。"
+                    + (BackgroundAccess.isXiaomi() ? "点这里打开 Evolve 的「锁屏通知」" : "看不到的话点这里，允许在锁屏上显示通知");
+        }
+        lockRow.subtitle.setText(text);
+    }
+
     private void renderBackground() {
         if (backgroundRow == null) return;
         boolean xiaomi = BackgroundAccess.isXiaomi();
         String text;
-        if (!BackgroundAccess.isUnrestricted(this)) {
+        long[] stalls = Prefs.timerStalls(this);
+        if (stalls != null && System.currentTimeMillis() - stalls[0] < 7 * 24 * 3600_000L) {
+            // 计时服务实际检测到被冻结过：直接说清楚，不只是猜
+            Calendar at = Calendar.getInstance();
+            at.setTimeInMillis(stalls[0]);
+            text = "最近一次训练（" + Format.monthDay(at) + "）Evolve 在后台被系统暂停了 "
+                    + stalls[1] + " 次，最长 " + Math.round(stalls[2] / 1000.0) + " 秒，这期间悬浮窗停住不动。"
+                    + (BackgroundAccess.isUnrestricted(this)
+                    ? (xiaomi ? "点这里把「省电策略」改成「无限制」" : "点这里检查后台运行设置")
+                    : "点这里允许后台运行" + (xiaomi ? "，然后在「省电策略」里选「无限制」" : ""));
+        } else if (!BackgroundAccess.isUnrestricted(this)) {
             text = "切到其他 App 时悬浮窗卡住不动，是系统把 Evolve 冻结了。点这里允许后台运行"
                     + (xiaomi ? "，然后在「省电策略」里选「无限制」" : "");
         } else {

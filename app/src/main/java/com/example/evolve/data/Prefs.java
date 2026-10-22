@@ -3,6 +3,7 @@ package com.example.evolve.data;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatDelegate;
 
 import com.example.evolve.BuildConfig;
@@ -18,6 +19,11 @@ public final class Prefs {
     private static final String KEY_FLOATING_ASKED = "floating_timer_asked";
     private static final String KEY_FLOATING_X = "floating_x";
     private static final String KEY_FLOATING_Y = "floating_y";
+    private static final String KEY_STALL_AT = "timer_stall_at";
+    private static final String KEY_STALL_COUNT = "timer_stall_count";
+    private static final String KEY_STALL_MAX = "timer_stall_max_ms";
+    /** 隔了这么久再被暂停，算新的一次训练，重新计数 */
+    private static final long STALL_GROUP_MS = 12 * 3600_000L;
 
     private Prefs() {}
 
@@ -94,6 +100,26 @@ public final class Prefs {
 
     public static void setFloatingPosition(Context context, int x, int y) {
         prefs(context).edit().putInt(KEY_FLOATING_X, x).putInt(KEY_FLOATING_Y, y).apply();
+    }
+
+    /** 计时期间手机醒着、Evolve 却有 ms 毫秒没能运行（被系统冻结），这段时间悬浮窗停住不动。设置页用它说明原因 */
+    public static void recordTimerStall(Context context, long ms) {
+        SharedPreferences p = prefs(context);
+        long now = System.currentTimeMillis();
+        boolean fresh = now - p.getLong(KEY_STALL_AT, 0) > STALL_GROUP_MS;
+        p.edit().putLong(KEY_STALL_AT, now)
+                .putInt(KEY_STALL_COUNT, (fresh ? 0 : p.getInt(KEY_STALL_COUNT, 0)) + 1)
+                .putLong(KEY_STALL_MAX, Math.max(fresh ? 0 : p.getLong(KEY_STALL_MAX, 0), ms))
+                .apply();
+    }
+
+    /** 最近一次训练里被暂停的情况 {最后一次的时间, 次数, 最长毫秒}；没有记录是 null */
+    @Nullable
+    public static long[] timerStalls(Context context) {
+        SharedPreferences p = prefs(context);
+        long at = p.getLong(KEY_STALL_AT, 0);
+        if (at == 0) return null;
+        return new long[]{at, p.getInt(KEY_STALL_COUNT, 0), p.getLong(KEY_STALL_MAX, 0)};
     }
 
     /** 地址和内置的一样时不保存，这样以后安装包换了内置服务器也会跟着换 */

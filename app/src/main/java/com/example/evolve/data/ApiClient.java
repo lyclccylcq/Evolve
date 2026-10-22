@@ -65,8 +65,9 @@ public final class ApiClient {
     public static Api build(String baseUrl, String token) {
         OkHttpClient http = new OkHttpClient.Builder()
                 .connectTimeout(10, TimeUnit.SECONDS)
-                // AI 规划和聊天可能要几十秒
-                .readTimeout(120, TimeUnit.SECONDS)
+                // AI 规划和聊天可能要几十秒；改训练要连续调用好几次工具，超时太短的话
+                // 服务器其实改完了、App 却显示失败，用户重发又改一遍
+                .readTimeout(180, TimeUnit.SECONDS)
                 .addInterceptor(chain -> {
                     Request.Builder req = chain.request().newBuilder();
                     if (!token.isEmpty()) req.header("Authorization", "Bearer " + token);

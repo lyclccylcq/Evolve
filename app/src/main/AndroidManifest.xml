@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 计时通知显示成「实时活动」（Android 16 QPR1 起）：状态栏胶囊和锁屏顶部由系统显示倒计时 -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- 悬浮窗倒计时：切到其他 App 时在屏幕顶部显示剩余时间（用户在系统设置里授权） -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 计时期间不让系统冻结 Evolve，否则悬浮窗会停住（设置里由用户确认） -->

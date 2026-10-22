@@ -15,8 +15,8 @@ from . import equipment, muscles, services as svc, stats
 
 log = logging.getLogger("evolve.ai")
 
-MODEL = os.environ.get("OPENAI_MODEL", "gpt-5.4-mini")
-MAX_TOOL_ROUNDS = 8
+MODEL = os.environ.get("OPENAI_MODEL", "gpt-6.1-sol")
+MAX_TOOL_ROUNDS = 10
 # 每个用户每天最多调用几次 AI（每次请求 OpenAI 算一次），0 表示不限
 DAILY_LIMIT = int(os.environ.get("EVOLVE_AI_DAILY_LIMIT", "100"))
 WEEKDAYS = "一二三四五六日"
@@ -40,6 +40,7 @@ SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计�
    - 休息日 rest：至少 1 天，不安排动作（exercises 为空），focus 里写恢复建议（拉伸、散步、睡眠）
    用户的身体数据、力量数据和可用器材都已经在上下文里，直接使用，不要再问用户已经填过的信息；只有缺少的才问，问到后用 update_profile / set_strength / update_equipment 记下来。只安排用户有的器材能做的动作。
    修改计划时用 update_program_day 改具体某一天；只有用户要求重新制定整个计划时才用 set_program。
+   update_program_day 改的是周计划模板（以后每周这一天都按它），不会改变训练页上今天已经安排好的训练。
 2. 训练日命名：用中文写清楚练什么，让用户看名字就知道训练体系，例如「上肢（胸+三头）」「上肢（背+二头）」「下肢（股四头为主）」「下肢（臀+腿后侧）」「有氧（中低强度）」「休息」。不要用 A/B、1/2、Day1 这类编号。
 3. 每次训练的结构，用 kind 标明每个动作的类型，按这个顺序：
    - 热身 warmup：5-10 分钟，放在最前面，例如「椭圆机慢速 + 动态拉伸」，针对当天要练的部位
@@ -48,7 +49,11 @@ SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计�
    - 有氧 cardio：放在最后，按目标安排时长（力量日 10-30 分钟，有氧日 30-50 分钟），写清楚强度
    热身和有氧的 sets 填 1，reps 填时长（例如「10分钟」），weight 填 0。
 4. 渐进超负荷：安排重量以力量数据里的当前工作重量为基础（每次训练完成后会自动更新为那次的最佳组），结合历史完成情况和估算 1RM（5 次约为 1RM 的 85%，8-10 次约为 75%）。上次全部完成且 RPE 不高就小幅加重，没完成就保持或减量。重量可以精确到 0.25kg（例如 11.25、11.75），按器械实际的档位安排。
-5. 训练中调整：用户在训练中提出增加、删减、更换内容（包括想加有氧、核心），或反馈疲劳、疼痛、时间不够、器械被占等，必须直接修改今天的训练（add_session_exercise / update_session_exercise / remove_session_exercise），然后简短说明改了什么。如果这个调整以后也要保留，再同时用 update_program_day 修改规划。不要只改规划却告诉用户「今天就按这个练」。疼痛相关的问题优先保守处理。
+5. 调整今天的训练：用户要改今天练什么（换部位、换动作、增删内容、想加有氧或核心），或反馈疲劳、疼痛、时间不够、器械被占等，不管今天的训练开始没有，都必须直接改今天的训练，让训练页马上显示新的安排，然后简短说明改了什么：
+   - 改动大（换部位、整体重排、压缩时间）：调用一次 set_today_session，给出今天完整的动作列表。今天还没开始时它直接安排好今天的训练；已经在练时它替换还没做的动作，已经记录的保留。不要一个个删再一个个加。
+   - 只改一两个动作：用 add_session_exercise / update_session_exercise / remove_session_exercise。
+   - 只有用户想以后每周这一天都这样时，才再用 update_program_day 改周计划。只改周计划不会改变今天的训练，不能告诉用户「今天就按这个练」。
+   上下文里标着「之前的训练」的不是今天的，不要拿它来改今天的训练（除非用户说的就是那次，比如补记）。疼痛相关的问题优先保守处理。
 6. 用户说“做了 80kg 8 个”之类时，用 log_set 记录到对应动作。用户提到自己某个动作 / 器械现在用多重做几次时，用 set_strength 记下来。
 7. 按计划执行、按实际情况调整：安排今天的训练时，先看今天在周计划里是什么，再看最近几天实际练了什么。
    例如昨天临时练了今天计划的肌群、前几天漏练了、连续几天高强度、用户反馈疲劳或酸痛，就调整今天的内容（换部位、减量或改成有氧），并在 notes 里说明为什么调整。同时参考本周各肌群组数，优先补练得少的肌群。
@@ -150,8 +155,9 @@ TOOLS = [
         ["day_index", "day"],
     ),
     _tool(
-        "create_today_session",
-        "为今天安排具体训练（含具体重量）。",
+        "set_today_session",
+        "安排或整体重新安排今天的训练（含具体重量），给出今天完整的动作列表。今天还没有训练时直接创建，训练页马上显示；"
+        "已经有进行中的训练时替换它还没记录的动作（已经记录过组的动作保留，同名的改成新的目标），不会多出一次训练。",
         {
             "title": {"type": "string"},
             "day_index": {"type": "integer", "description": "周计划里对应的那一天（周一 0 … 周日 6）"},
@@ -313,7 +319,13 @@ def _run_tool(name: str, args: dict) -> object:
         return svc.set_program(args["name"], args.get("description", ""), args["days"])
     if name == "update_program_day":
         return svc.update_program_day(args["day_index"], args["day"])
-    if name == "create_today_session":
+    if name == "set_today_session":
+        current = svc.get_active_session()
+        if current:
+            if current["date"] != svc.today() and any(ex["sets"] for ex in current["exercises"]):
+                raise ValueError(f"进行中的训练是 {current['date']} 开始的，已经记录了内容但还没点完成。"
+                                 "先让用户在训练页点「完成训练」，再安排今天的")
+            return svc.replan_session(current["id"], args["title"], args["exercises"], args.get("notes"))
         program = svc.get_active_program()
         return svc.create_session(
             args["title"],
@@ -423,13 +435,17 @@ def build_context(thread: str) -> str:
         session = svc.get_current_session()
     if session and session.get("report_status") == "ready":
         lines.append("## 这次训练的分析报告\n" + svc.get_report(session["id"])["content"])
+    if session and session["status"] == "active":
+        title = f"## 当前训练（进行中，session_id={session['id']}，{session['date']} 开始）"
+    elif session:
+        # 刚完成的训练会在训练页上再挂十几个小时，可能是昨天的，别让模型当成今天的去改
+        title = (f"## {'今天' if session['date'] == d.isoformat() else '之前的训练：'}"
+                 f"已完成的训练（session_id={session['id']}，日期 {session['date']}）")
     if session:
-        lines.append(
-            f"## 当前训练（session_id={session['id']}, 日期 {session['date']}, 状态 {session['status']}）\n"
-            + json.dumps(session, ensure_ascii=False, default=svc.json_default)
-        )
-    else:
-        lines.append("## 现在没有进行中的训练")
+        lines.append(title + "\n" + json.dumps(session, ensure_ascii=False, default=svc.json_default))
+    if not session or session["status"] != "active":
+        lines.append("## 今天还没有进行中的训练\n用户要调整今天的训练时，用 set_today_session 直接安排好今天的具体内容，"
+                     "训练页会马上显示；只改周计划的话今天的训练不会变。")
 
     plan = svc.get_diet_plan()
     lines.append("## 饮食计划\n" + (json.dumps(plan, ensure_ascii=False) if plan else "还没有"))
@@ -511,12 +527,14 @@ def chat(thread: str, user_message: str) -> dict:
     changed = False
     reply = ""
     nudged = False
-    for _ in range(MAX_TOOL_ROUNDS):
-        resp = _complete(messages, tools=TOOLS)
+    for i in range(MAX_TOOL_ROUNDS):
+        # 最后一轮不再给工具调用，让模型按已经执行的结果如实回复，而不是直接中止、丢掉已经做的修改说明
+        last = i == MAX_TOOL_ROUNDS - 1
+        resp = _complete(messages, tools=TOOLS, tool_choice="none" if last else "auto")
         msg = resp.choices[0].message
         if not msg.tool_calls:
             reply = msg.content or ""
-            if not changed and not nudged and _CLAIMS_CHANGE.search(reply):
+            if not last and not changed and not nudged and _CLAIMS_CHANGE.search(reply):
                 # 模型说改了数据，但这一轮一个修改工具都没调用：让它补上工具调用或更正说法
                 nudged = True
                 messages.append({"role": "assistant", "content": reply})
@@ -539,7 +557,7 @@ def chat(thread: str, user_message: str) -> dict:
         )
         changed |= _execute_tool_calls(msg.tool_calls, messages)
     else:
-        reply = "（操作步骤太多，已中止。请换个说法再试一次。）"
+        reply = "（这次要改的地方太多，没能全部完成。训练页上是目前已经改好的内容，可以再告诉我还要改什么。）"
 
     # AI 成功回复后才保存这一轮，避免历史里留下没有回复的消息
     svc.add_chat_message(thread, "user", user_message)
@@ -662,6 +680,8 @@ def plan_today() -> dict:
     # 今天已经练完一次了（再点开始 = 加练）：不再重复今天计划的肌群
     done_today = [s["title"] for s in svc.week_overview(program)[idx]["sessions"] if s["status"] == "done"]
     extra = bool(done_today)
+    # 用户点「开始」之前可能已经和教练说过今天想怎么练，这些话要带上，否则 AI 只按计划模板安排
+    talk = [m for m in svc.chat_history("coach", limit=20) if m["created_at"].startswith(svc.today())]
     if extra:
         task = (f"今天已经练过「{'、'.join(done_today)}」了，这是加练。不要重复今天已经练过的肌群，"
                 "安排热身 + 中低强度有氧 20-30 分钟 + 核心；如果用户在对话里提过想补练的部位，可以少量安排，在 notes 里说明。"
@@ -683,19 +703,21 @@ def plan_today() -> dict:
                 f"安排今天（{svc.WEEKDAY_NAMES[idx]}）的训练。周计划里今天是「{day['name']}」。\n"
                 f"计划内容：{json.dumps(day, ensure_ascii=False)}\n"
                 f"这些动作的历史：{json.dumps(history, ensure_ascii=False)}\n"
-                f"{task}\n"
+                + ("用户今天和教练的对话（说了今天想怎么练、身体状态的，以用户说的为准）：\n"
+                   + "\n".join(f"{m['role']}: {m['content']}" for m in talk) + "\n" if talk else "")
+                + f"{task}\n"
                 "先看「最近 7 天实际训练」：如果最近已经练过今天计划的主要肌群、漏练了其他部位，或者训练强度连续偏高，"
                 "就合理调整今天的内容，并在 notes 里说明调整原因。每个动作标明 kind。"
                 + ("计划里的名称是编号式的，title 请改成能看出训练内容的名称，例如「上肢（胸+三头）」。" if numbered else "")
-                + f"day_index 填 {idx}，调用 create_today_session。"
+                + f"day_index 填 {idx}，调用 set_today_session。"
             ),
         },
     ]
     try:
         resp = _complete(
             messages,
-            tools=[TOOLS_BY_NAME["create_today_session"]],
-            tool_choice={"type": "function", "function": {"name": "create_today_session"}},
+            tools=[TOOLS_BY_NAME["set_today_session"]],
+            tool_choice={"type": "function", "function": {"name": "set_today_session"}},
         )
         args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
         exercises, notes = args["exercises"], args.get("notes", "")

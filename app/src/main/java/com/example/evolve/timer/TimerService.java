@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -29,11 +30,13 @@ import androidx.core.content.ContextCompat;
 import com.example.evolve.R;
 import com.example.evolve.data.Kinds;
 import com.example.evolve.data.Models;
+import com.example.evolve.data.Prefs;
 import com.example.evolve.ui.MainActivity;
 
 /**
  * 计时进行中时常驻通知栏（像音乐播放器一样），锁屏也能看到，可以直接跳过休息、暂停 / 完成计时。
- * 通知里倒计时用大字显示；离开训练页时屏幕顶部还有悬浮窗倒计时（FloatingTimer）。
+ * 通知里的时间由系统绘制（Android 16 QPR1 起显示成实时活动：状态栏胶囊 + 锁屏顶部），展开后有大字倒计时；
+ * 离开训练页时屏幕顶部还有悬浮窗倒计时（FloatingTimer）。
  * 休息结束、计时达到目标时轻微震动并弹出提醒。没有计时的时候服务自己停掉。
  */
 public class TimerService extends Service {
@@ -55,8 +58,12 @@ public class TimerService extends Service {
     @Nullable private static TimerService instance;
     private static boolean pageVisible;
 
+    /** 整秒刷新晚了这么久，就当作 Evolve 被系统冻结过 */
+    private static final long STALL_MS = 3000;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = this::tick;
+    private long tickDueAt; // 下一次 tick 应该运行的 uptimeMillis
     private FloatingTimer floating;
 
     static boolean isRunning() {
@@ -138,11 +145,16 @@ public class TimerService extends Service {
         running = true;
         floating.update(pageVisible);
         handler.removeCallbacks(tick);
+        tickDueAt = SystemClock.uptimeMillis();
         handler.post(tick);
     }
 
     /** 每到整秒一次：刷新悬浮窗，检查休息是否结束、计时是否到了目标 */
     private void tick() {
+        // uptimeMillis 在手机深度睡眠时不走，所以晚了很多说明手机醒着、Evolve 的进程却没能运行（被系统冻结），
+        // 悬浮窗这段时间停住不动。记下来，设置页据此提示去放开后台限制
+        long late = SystemClock.uptimeMillis() - tickDueAt;
+        if (late > STALL_MS) Prefs.recordTimerStall(this, late);
         WorkoutTimer timer = WorkoutTimer.get();
         if (timer.mode() == WorkoutTimer.Mode.REST && timer.restRemainingMs() <= 0) {
             String next = timer.restNext();
@@ -158,7 +170,9 @@ public class TimerService extends Service {
             NotificationManagerCompat.from(this).notify(ID_TIMER, buildNotification());
         }
         floating.refreshTime();
-        handler.postDelayed(tick, untilNextSecond(timer));
+        long delay = untilNextSecond(timer);
+        tickDueAt = SystemClock.uptimeMillis() + delay;
+        handler.postDelayed(tick, delay);
     }
 
     /**
@@ -178,28 +192,43 @@ public class TimerService extends Service {
         return (ms == 0 ? 1000 : ms) + 15;
     }
 
+    /**
+     * 时间一律用通知模板自带的计时（setUsesChronometer + setWhen，由系统绘制）。锁屏、息屏显示、实时活动、
+     * 收起的通知都只显示模板里的标题、正文和这个时间，不显示 App 的自定义布局：以前只在自定义布局里放计时、
+     * 又关掉了模板的时间（setShowWhen(false)），锁屏上就只剩「组间休息」几个字，没有倒计时。
+     * 能显示成实时活动的系统（Android 16 QPR1 起）不放自定义布局（放了系统就不升级），由系统在状态栏胶囊和锁屏顶部显示倒计时；
+     * 其他系统在展开的通知里另外放大字倒计时。
+     */
     private Notification buildNotification() {
         WorkoutTimer timer = WorkoutTimer.get();
+        boolean live = BackgroundAccess.liveUpdatesAllowed(this);
         NotificationCompat.Builder nb = new NotificationCompat.Builder(this, CHANNEL_TIMER)
                 .setSmallIcon(R.drawable.ic_fitness)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
-                .setShowWhen(false)
                 .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setStyle(new NotificationCompat.DecoratedCustomViewStyle())
                 .setContentIntent(openApp());
-        long now = SystemClock.elapsedRealtime();
-        // 自定义布局：倒计时用大字（系统模板里计时只是标题栏的一行小字）；标题和正文留给读屏和不显示自定义布局的系统
+        if (live) {
+            // 请求升级为实时活动（Notification.EXTRA_REQUEST_PROMOTED_ONGOING，SDK 36 里还没有这个常量）
+            Bundle extras = new Bundle();
+            extras.putBoolean("android.requestPromotedOngoing", true);
+            nb.addExtras(extras);
+        }
+        long wallNow = System.currentTimeMillis();
         if (timer.mode() == WorkoutTimer.Mode.REST) {
             String next = timer.restNext();
             String label = next.isEmpty() ? "组间休息" : "组间休息 · 下一组：" + next;
             nb.setContentTitle("组间休息")
                     .setContentText(next.isEmpty() ? "休息结束后会震动提醒" : "下一组：" + next)
+                    .setUsesChronometer(true)
+                    .setChronometerCountDown(true)
+                    .setWhen(wallNow + timer.restRemainingMs())
+                    .setShowWhen(true)
                     .addAction(0, "+30 秒", action(ACTION_ADD))
                     .addAction(0, "跳过", action(ACTION_SKIP));
-            setTimerViews(nb, label, timer.restEndAt(), true, null);
+            if (!live) setBigTimerView(nb, label, timer.restEndAt(), true, null);
         } else {
             Models.SessionExercise ex = timer.exercise();
             String name = ex == null ? "计时" : ex.name;
@@ -215,18 +244,26 @@ public class TimerService extends Service {
                             : "已暂停 " + elapsed + (targetText.isEmpty() ? "" : " · " + targetText))
                     .addAction(0, timer.isRunning() ? "暂停" : "继续", action(ACTION_TOGGLE))
                     .addAction(0, "完成", action(ACTION_FINISH));
-            setTimerViews(nb, label, now - timer.elapsedMs(), false, timer.isRunning() ? null : elapsed);
+            if (timer.isRunning()) {
+                nb.setUsesChronometer(true).setWhen(wallNow - timer.elapsedMs()).setShowWhen(true);
+            } else {
+                nb.setShowWhen(false); // 暂停时的时长写在正文里
+            }
+            if (!live) {
+                setBigTimerView(nb, label, SystemClock.elapsedRealtime() - timer.elapsedMs(), false,
+                        timer.isRunning() ? null : elapsed);
+            }
         }
         return nb.build();
     }
 
     /**
-     * 收起和展开两种布局；base 是 elapsedRealtime 时间（倒计时是结束时刻，正向计时是开始时刻）。
+     * 展开时的大字倒计时；收起的通知用系统模板（锁屏显示的就是它）。base 是 elapsedRealtime 时间（倒计时是结束时刻，正向计时是开始时刻）。
      * paused 不为空表示已暂停，用普通文字显示这个固定时长：停住的 Chronometer 每次被系统重新绘制都按当时的时间重算，越放越多。
      */
-    private void setTimerViews(NotificationCompat.Builder nb, String label, long base, boolean countDown,
-                               @Nullable String paused) {
-        nb.setCustomContentView(timerView(R.layout.notification_timer, label, base, countDown, paused))
+    private void setBigTimerView(NotificationCompat.Builder nb, String label, long base, boolean countDown,
+                                 @Nullable String paused) {
+        nb.setStyle(new NotificationCompat.DecoratedCustomViewStyle())
                 .setCustomBigContentView(timerView(R.layout.notification_timer_big, label, base, countDown, paused));
     }
 

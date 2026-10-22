@@ -31,13 +31,21 @@ cp "$SRC/deploy/server/start.sh" "$SRC/deploy/server/fetch_secrets.py" "$APP/"
 
 if [ ! -f "$APP/.env" ]; then
     echo "==> 首次配置"
-    # 只放不敏感的配置；OpenAI key 和访问口令在 Secret Manager 里（create-vm.sh 创建）
+    # 只放不敏感的配置；OpenAI key 和访问口令在 Secret Manager 里（create-vm.sh 创建）。
+    # 不写 OPENAI_MODEL：用代码里的默认模型，以后换默认模型只改代码
     umask 077
     cat > "$APP/.env" <<ENV
-OPENAI_MODEL=gpt-5.4-mini
 EVOLVE_DB=$APP/data/evolve.db
 EVOLVE_SECRETS=gcp
 ENV
+fi
+# 以前首次配置时写进去的旧默认模型会盖住代码里的默认值，去掉；自己改过的模型名保留
+if grep -qx 'OPENAI_MODEL=gpt-5.4-mini' "$APP/.env"; then
+    echo "==> 去掉 .env 里的旧默认模型 gpt-5.4-mini，改用代码里的默认模型"
+    sed -i '/^OPENAI_MODEL=gpt-5\.4-mini$/d' "$APP/.env"
+fi
+if grep -q '^OPENAI_MODEL=' "$APP/.env"; then
+    echo "提示：.env 里指定了 $(grep '^OPENAI_MODEL=' "$APP/.env")，会覆盖代码里的默认模型"
 fi
 if grep -qE '^(OPENAI_API_KEY|EVOLVE_TOKEN)=' "$APP/.env"; then
     echo "提示：.env 里还有明文密钥。确认 Secret Manager 可用后，请删除这两行并加上 EVOLVE_SECRETS=gcp"

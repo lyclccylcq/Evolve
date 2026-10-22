@@ -289,6 +289,37 @@ def create_session(
     return get_session(session_id)
 
 
+def replan_session(session_id: int, title: str, exercises: list[dict], notes: str | None = None) -> dict:
+    """整体重新安排一次训练：已经记录过组的动作保留（记录不能丢），其余换成新的安排。
+    新安排里和已记录动作同名的，直接改那个动作的目标，不重复添加。一次都还没记录时，日期改成今天"""
+    session = get_session(session_id)
+    logged = {ex["name"]: ex for ex in session["exercises"] if ex["sets"]}
+    with connect() as conn:
+        conn.execute(
+            f"DELETE FROM session_exercise WHERE session_id = ? AND id NOT IN ({','.join('?' * len(logged))})",
+            (session_id, *(ex["id"] for ex in logged.values())),
+        )
+        # 已经做过、新安排里没有的动作排在最前面，后面按新安排的顺序
+        kept = [ex for ex in logged.values() if ex["name"] not in {e["name"] for e in exercises}]
+        for i, ex in enumerate(kept):
+            conn.execute("UPDATE session_exercise SET position = ? WHERE id = ?", (i, ex["id"]))
+        for i, ex in enumerate(exercises, start=len(kept)):
+            if ex["name"] in logged:
+                conn.execute(
+                    "UPDATE session_exercise SET position = ?, target_sets = ?, target_reps = ?, target_weight = ?, "
+                    "rest_sec = ?, notes = ?, kind = ? WHERE id = ?",
+                    (i, *_targets(ex), logged[ex["name"]]["id"]),
+                )
+            else:
+                _insert_exercise(conn, session_id, i, ex)
+        conn.execute(
+            "UPDATE session SET title = ?, notes = COALESCE(?, notes)" + ("" if logged else ", date = ?") + " WHERE id = ?",
+            (title, notes, *(() if logged else (today(),)), session_id),
+        )
+        _touch(conn, session_id)
+    return get_session(session_id)
+
+
 # 一次训练里的四类内容，按这个顺序做
 KINDS = ("warmup", "strength", "core", "cardio")
 # 热身和有氧按时长记录（每组的 reps 记的是分钟），不计入力量数据和肌群统计
@@ -316,23 +347,25 @@ def _kind_of(ex: dict) -> str:
     return kind if kind in KINDS else infer_kind(ex["name"])
 
 
-def _insert_exercise(conn, session_id: int, position: int, ex: dict) -> int:
+def _targets(ex: dict) -> tuple:
+    """(target_sets, target_reps, target_weight, rest_sec, notes, kind)，没写的按类型给默认值"""
     kind = _kind_of(ex)
+    return (
+        int(ex.get("sets") or (1 if kind in TIMED_KINDS else 3)),
+        str(ex.get("reps") or ""),
+        float(ex.get("weight") or 0),
+        int(ex.get("rest_sec") or (0 if kind in TIMED_KINDS else 90)),
+        ex.get("notes") or "",
+        kind,
+    )
+
+
+def _insert_exercise(conn, session_id: int, position: int, ex: dict) -> int:
     cur = conn.execute(
         "INSERT INTO session_exercise "
         "(session_id, position, name, target_sets, target_reps, target_weight, rest_sec, notes, kind) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            session_id,
-            position,
-            ex["name"],
-            int(ex.get("sets") or (1 if kind in TIMED_KINDS else 3)),
-            str(ex.get("reps") or ""),
-            float(ex.get("weight") or 0),
-            int(ex.get("rest_sec") or (0 if kind in TIMED_KINDS else 90)),
-            ex.get("notes") or "",
-            kind,
-        ),
+        (session_id, position, ex["name"], *_targets(ex)),
     )
     return cur.lastrowid
 
