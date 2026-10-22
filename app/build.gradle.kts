@@ -32,8 +32,8 @@ android {
         applicationId = "com.example.evolve"
         minSdk = 24
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.12"
+        versionCode = 15
+        versionName = "1.13"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
