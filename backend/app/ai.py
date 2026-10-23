@@ -1,4 +1,4 @@
-"""AI 教练：用 OpenAI function calling 读写训练/饮食数据。
+"""AI 教练：用 OpenAI function calling（Responses API）读写训练/饮食数据。
 
 每次请求都把当前完整状态（资料、规划、今日训练、饮食）作为系统上下文发给模型，
 所以聊天记录里只存用户和 AI 的文字，不需要存工具调用。
@@ -104,13 +104,13 @@ _DAY_SCHEMA = {
 
 
 def _tool(name: str, description: str, properties: dict, required: list[str]) -> dict:
+    # Responses API 的函数工具格式。strict 默认是开的，要求每个字段都必填，这里很多字段是可选的，所以关掉
     return {
         "type": "function",
-        "function": {
-            "name": name,
-            "description": description,
-            "parameters": {"type": "object", "properties": properties, "required": required},
-        },
+        "name": name,
+        "description": description,
+        "parameters": {"type": "object", "properties": properties, "required": required},
+        "strict": False,
     }
 
 
@@ -306,7 +306,7 @@ TOOLS = [
     ),
 ]
 
-TOOLS_BY_NAME = {t["function"]["name"]: t for t in TOOLS}
+TOOLS_BY_NAME = {t["name"]: t for t in TOOLS}
 
 # 只读工具，调用它们不算“数据有变化”
 READ_ONLY_TOOLS = {"get_exercise_history", "get_meals"}
@@ -483,9 +483,9 @@ def build_context(thread: str) -> str:
 def _execute_tool_calls(tool_calls, messages: list) -> bool:
     changed = False
     for call in tool_calls:
-        name = call.function.name
+        name = call.name
         try:
-            args = json.loads(call.function.arguments or "{}")
+            args = json.loads(call.arguments or "{}")
             result = _run_tool(name, args)
             content = json.dumps(result, ensure_ascii=False, default=svc.json_default)
             if name not in READ_ONLY_TOOLS:
@@ -493,7 +493,7 @@ def _execute_tool_calls(tool_calls, messages: list) -> bool:
         except Exception as e:  # 把错误交给模型自己修正
             log.warning("tool %s failed: %s", name, e)
             content = json.dumps({"error": str(e)}, ensure_ascii=False)
-        messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
+        messages.append({"type": "function_call_output", "call_id": call.call_id, "output": content})
     return changed
 
 
@@ -502,10 +502,24 @@ class QuotaExceeded(Exception):
 
 
 def _complete(messages: list, **kwargs):
-    # 所有 AI 请求都经过这里，在这里计数；口令泄露时损失最多是一天的额度
+    # 所有 AI 请求都经过这里，在这里计数；口令泄露时损失最多是一天的额度。
+    # 用 Responses API：gpt-6.1-sol 这类推理模型在 chat/completions 里不能同时推理和调用工具。
+    # 对话不存在 OpenAI 那边（store=False），推理内容加密后返回，工具调用的下一轮原样带回去
     if DAILY_LIMIT > 0 and not svc.take_ai_call(DAILY_LIMIT):
         raise QuotaExceeded(f"今天的 {DAILY_LIMIT} 次 AI 调用已经用完，明天再来")
-    return client().chat.completions.create(model=MODEL, messages=messages, **kwargs)
+    return client().responses.create(
+        model=MODEL, input=messages, store=False, include=["reasoning.encrypted_content"], **kwargs
+    )
+
+
+def _function_calls(resp) -> list:
+    return [item for item in resp.output if item.type == "function_call"]
+
+
+def _call(messages: list, tool: dict) -> dict:
+    """强制模型调用 tool，返回调用参数"""
+    resp = _complete(messages, tools=[tool], tool_choice={"type": "function", "name": tool["name"]})
+    return json.loads(_function_calls(resp)[0].arguments)
 
 
 # 回复里声称已经改了数据的说法
@@ -531,31 +545,18 @@ def chat(thread: str, user_message: str) -> dict:
         # 最后一轮不再给工具调用，让模型按已经执行的结果如实回复，而不是直接中止、丢掉已经做的修改说明
         last = i == MAX_TOOL_ROUNDS - 1
         resp = _complete(messages, tools=TOOLS, tool_choice="none" if last else "auto")
-        msg = resp.choices[0].message
-        if not msg.tool_calls:
-            reply = msg.content or ""
+        calls = _function_calls(resp)
+        # 推理、工具调用这些输出原样带回下一轮：推理模型接着上一步的推理继续
+        messages.extend(resp.output)
+        if not calls:
+            reply = resp.output_text
             if not last and not changed and not nudged and _CLAIMS_CHANGE.search(reply):
                 # 模型说改了数据，但这一轮一个修改工具都没调用：让它补上工具调用或更正说法
                 nudged = True
-                messages.append({"role": "assistant", "content": reply})
                 messages.append({"role": "system", "content": NUDGE})
                 continue
             break
-        messages.append(
-            {
-                "role": "assistant",
-                "content": msg.content,
-                "tool_calls": [
-                    {
-                        "id": c.id,
-                        "type": "function",
-                        "function": {"name": c.function.name, "arguments": c.function.arguments},
-                    }
-                    for c in msg.tool_calls
-                ],
-            }
-        )
-        changed |= _execute_tool_calls(msg.tool_calls, messages)
+        changed |= _execute_tool_calls(calls, messages)
     else:
         reply = "（这次要改的地方太多，没能全部完成。训练页上是目前已经改好的内容，可以再告诉我还要改什么。）"
 
@@ -593,7 +594,7 @@ def rename_numbered_days(program: dict) -> dict:
         ["names"],
     )
     try:
-        resp = _complete(
+        names = _call(
             [
                 {"role": "system", "content": "给训练日起名：用中文写清楚练什么，让人看名字就知道训练体系，"
                                               "例如「上肢（胸+三头）」「上肢（背+二头）」「下肢（臀+腿后侧）」。"
@@ -601,10 +602,8 @@ def rename_numbered_days(program: dict) -> dict:
                 {"role": "user", "content": f"需要改名的几天：{json.dumps(days, ensure_ascii=False)}\n"
                                             f"其他天的名称：{json.dumps(others, ensure_ascii=False)}"},
             ],
-            tools=[tool],
-            tool_choice={"type": "function", "function": {"name": "rename_days"}},
-        )
-        names = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)["names"]
+            tool,
+        )["names"]
     except Exception as e:
         log.warning("renaming program days failed: %s", e)
         return program
@@ -632,9 +631,7 @@ def ensure_weekly_program(program: dict | None) -> dict | None:
         )},
     ]
     try:
-        resp = _complete(messages, tools=[TOOLS_BY_NAME["set_program"]],
-                         tool_choice={"type": "function", "function": {"name": "set_program"}})
-        args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
+        args = _call(messages, TOOLS_BY_NAME["set_program"])
         return svc.set_program(args["name"], args.get("description", ""), args["days"])
     except Exception as e:
         log.warning("converting program to weekly failed, using fixed layout: %s", e)
@@ -714,12 +711,7 @@ def plan_today() -> dict:
         },
     ]
     try:
-        resp = _complete(
-            messages,
-            tools=[TOOLS_BY_NAME["set_today_session"]],
-            tool_choice={"type": "function", "function": {"name": "set_today_session"}},
-        )
-        args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
+        args = _call(messages, TOOLS_BY_NAME["set_today_session"])
         exercises, notes = args["exercises"], args.get("notes", "")
         title = args.get("title") or day["name"]
     except Exception as e:  # AI 不可用时直接用计划模板，保证能练
@@ -791,7 +783,7 @@ def generate_report(session_id: int) -> str:
             {"role": "system", "content": REPORT_PROMPT},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False, default=svc.json_default)},
         ])
-        content = (resp.choices[0].message.content or "").strip()
+        content = resp.output_text.strip()
         if not content:
             raise ValueError("AI 没有返回内容")
         svc.set_report(session_id, "ready", content)
@@ -865,12 +857,7 @@ def ensure_calories(sessions: list[dict]) -> None:
     ]
     estimates: dict[int, float] = {}
     try:
-        resp = _complete(
-            messages,
-            tools=[CALORIE_TOOL],
-            tool_choice={"type": "function", "function": {"name": "record_calories"}},
-        )
-        args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
+        args = _call(messages, CALORIE_TOOL)
         estimates = {int(i["session_id"]): float(i["calories"]) for i in args["items"]}
     except Exception as e:
         log.warning("calorie estimation failed: %s", e)
@@ -914,10 +901,7 @@ def classify_muscles(names: list[str]) -> dict[str, tuple[str, list[str]]]:
         {"role": "user", "content": json.dumps(names, ensure_ascii=False)},
     ]
     try:
-        resp = _complete(
-            messages, tools=[tool], tool_choice={"type": "function", "function": {"name": "record_muscles"}}
-        )
-        items = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)["items"]
+        items = _call(messages, tool)["items"]
         return {i["exercise"]: (i["primary"], list(i.get("secondary") or [])[:2]) for i in items if i["exercise"] in names}
     except Exception as e:
         log.warning("muscle classification failed: %s", e)
@@ -953,8 +937,7 @@ def match_exercise(name: str, photo_catalog: str, ref_catalog: str) -> tuple[int
                                       "目录 A：\n" + photo_catalog + "\n\n目录 B：\n" + ref_catalog},
         {"role": "user", "content": name},
     ]
-    resp = _complete(messages, tools=[tool], tool_choice={"type": "function", "function": {"name": "choose"}})
-    args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
+    args = _call(messages, tool)
 
     def index(key: str) -> int | None:
         value = int(args.get(key, -1))
@@ -1005,6 +988,5 @@ def write_exercise_guide(name: str, source: dict | None, ref: dict | None = None
                                       "两份参考资料有出入时，以和示意图一致的参考资料 1 为准，免得文字和图片对不上。"},
         {"role": "user", "content": f"动作：{name}\n用户能用的器材：{gear}\n{reference}"},
     ]
-    resp = _complete(messages, tools=[GUIDE_TOOL], tool_choice={"type": "function", "function": {"name": "write_guide"}})
-    args = json.loads(resp.choices[0].message.tool_calls[0].function.arguments)
+    args = _call(messages, GUIDE_TOOL)
     return {k: args.get(k) for k in ("muscles", "setup", "steps", "key_points", "mistakes", "breathing")}

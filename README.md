@@ -2,7 +2,7 @@
 
 AI 教练驱动的个人健身 App：记录训练（动作 / 重量 / 组数）和饮食，**一周训练计划、每天的重量安排、训练中的调整和训练后的复盘全部由 AI 完成**。
 
-Android 客户端（Java）+ 自建后端（Python FastAPI + SQLite）+ OpenAI function calling，部署在 Google Cloud。
+Android 客户端（Java）+ 自建后端（Python FastAPI + SQLite）+ OpenAI function calling（Responses API），部署在 Google Cloud。
 
 <table>
   <tr>
@@ -146,7 +146,7 @@ Android 客户端（Java）+ 自建后端（Python FastAPI + SQLite）+ OpenAI f
 
 **模型与兜底**：
 - **AI 不可用时**：训练按计划模板安排，保证能练；旧的循环规划转换失败时，改用固定的一周布局（周一、二、四、五力量，周三、六有氧，周日休息）。
-- **换模型**：默认模型 `gpt-6.1-sol`（写在 `backend/app/ai.py`），用环境变量 `OPENAI_MODEL` 更换；`OPENAI_BASE_URL` 可以指向任何兼容 OpenAI 协议的服务。
+- **换模型**：默认模型 `gpt-6.1-sol`（写在 `backend/app/ai.py`），用环境变量 `OPENAI_MODEL` 更换；`OPENAI_BASE_URL` 可以指向其他兼容 OpenAI 协议的服务（需要支持 Responses API）。所有请求都走 Responses API：gpt-6.1-sol 这类推理模型在 chat/completions 里不能同时推理和调用工具；对话不存在 OpenAI 那边（`store=False`），推理内容加密后在工具调用的下一轮带回去。
 
 ## 架构
 
