@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0005",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Verified coach actions and local-day lifecycle",
+  "objective": "Implement bounded plan-execute-verify reporting, date-scoped cancellation and local-day chat isolation instead of verbal acknowledgements without mutations.",
+  "architecture": [
+    "Use existing Responses function calling and services; do not add a new framework/provider. Preserve reply/changed fields; additive action receipts/execution_status are allowed. Extending only _CLAIMS_CHANGE regex or prompting alone is insufficient.",
+    "Use a forced structured decision stage to classify read_only/clarify/mutate and list intended actions with targets/dates. Then execute tools, track each action independently and verify persisted state by service readback. The model cannot assign success. Reads perform zero writes; clear user requests execute autonomously, missing essential targets prompt clarification. Preserve response items/reasoning and matching call_id outputs.",
+    "Verified, failed and unexecuted actions must be reported separately. Any one successful mutation cannot mask other failures. Host-derived receipts must replace unsupported completion claims, including tool exhaustion, empty/malformed replies and the final round. changed derives from verified persisted changes. Deduplicate call_id/step execution within a request; bounded retries cannot repeat successful inserts. Do not log personal payloads.",
+    "Add an explicit cancellation tool/service targeting a validated YYYY-MM-DD. Store a date-scoped skip/override independent of the weekly template, not destructive session deletion. Repeated cancellation is idempotent; retain actual sets. Expose cancellation in get_today/week/start. Explicit resume/restart clears the intended date only. A previous-day active session with logs must retain its identity and cannot silently be cancelled or moved.",
+    "Only explicit long-term user requests may call set_program/update_program_day. A one-day cancellation must not alter a weekly template. Fix replan_session of an unlogged old session so date/day_index/program_id stay consistent.",
+    "Android ApiClient sends current device IANA X-Timezone on every request. require_user binds validated ZoneInfo and one fixed request-now in ContextVar after selecting the user; threadpool/background tasks inherit it. Missing header falls back to saved user timezone or explicit Australia/Sydney compatibility default; invalid zones return 400. Never change process-wide TZ or leak between users. Services, AI context, week/diet/quota/stats business dates share the helper. Do not blindly reinterpret legacy timestamps; new timestamps/comparisons need an explicit compatible convention.",
+    "Daily coach chat must be isolated by business date in persistence and reads/context. Preserve old rows as history; do not replay old commands. Session threads remain tied to sessions across midnight. ChatFragment refreshes when visible/resumed and local date changes, clearing stale adapter state; late responses from the previous day must not populate the new day. Handle timezone changes as well.",
+    "Relevant editable boundaries: ai.py tools/dispatch/context/chat, services.py date/session/chat, main.py require_user/today/chat, db.py additive migrations, stats.py dates, optional clock.py and agent_execution.py, Android ApiClient/Models/ChatFragment. Read only necessary ranges.",
+    "Tests use synthetic Responses objects and temporary DBs: no-tool promises, partial failure, bad args/unknown tool, readback mismatch, final round, duplicate call_id, read-only zero writes; cancel today vs tomorrow/next week/restart; Sydney midnight/DST vs UTC server and concurrent users; legacy chat retained but hidden from today; logged overnight sessions preserved.",
+    "Reference: https://developers.openai.com/api/docs/guides/function-calling . Application executes and verifies tool results. No real model or production calls for verification.",
+    "Use only file tools. Host owns tests, Git and evidence. Return status first, short summary, one evidence item per AC and risks. Do not claim host checks passed.",
+    "Never read secrets, local.properties, real databases or personal records. Tests use temporary synthetic data, stub model responses, disabled dotenv and no network.",
+    "Local implementation only. No deployment, APK publication, push, merge, agents, dispatcher edits or weakened checks. Stop with BLOCKED and exact requested file ranges if context is missing."
+  ],
+  "non_goals": [
+    "No unrelated refactors, provider changes or edits to actual user data."
+  ],
+  "allowed_paths": [
+    "backend/app/ai.py",
+    "backend/app/services.py",
+    "backend/app/main.py",
+    "backend/app/db.py",
+    "backend/app/stats.py",
+    "backend/app/clock.py",
+    "backend/app/agent_execution.py",
+    "backend/tests/*",
+    "app/src/main/java/com/example/evolve/data/ApiClient.java",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/ui/ChatFragment.java",
+    "app/src/test/java/com/example/evolve/data/*",
+    "docs/verification/coach-execution.md"
+  ],
+  "worker_context": [
+    {
+      "path": "backend/app/ai.py",
+      "start_line": 525,
+      "end_line": 566
+    },
+    {
+      "path": "backend/app/services.py",
+      "start_line": 819,
+      "end_line": 840
+    },
+    {
+      "path": "backend/app/main.py",
+      "start_line": 42,
+      "end_line": 57
+    },
+    {
+      "path": "backend/app/main.py",
+      "start_line": 125,
+      "end_line": 144
+    },
+    {
+      "path": "app/src/main/java/com/example/evolve/data/ApiClient.java",
+      "start_line": 61,
+      "end_line": 84
+    }
+  ],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Each requested mutation has a planned action, execution result and independent persistent readback; no unsupported success after missing tools, partial failures or exhaustion.",
+      "verification": "Stub model behavior tests assert state, receipts and resulting data; GPT reviews execution/reporting branches."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Cancellation is date-scoped and idempotent, preserves templates/other days/actual sets, and supports explicit restoration.",
+      "verification": "Temporary DB/API tests: cancel, restart, same day stays cancelled, next day/next week unaffected."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Device timezone drives consistent business dates including DST/concurrent users; old client compatibility and overnight identity are preserved.",
+      "verification": "Fixed-clock ZoneInfo/API/service regression tests, including stats/week and relative-day context."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Today coach history/context excludes earlier days while retaining records; resumed UI reloads and stale responses cannot contaminate a new day.",
+      "verification": "Backend regressions, host Android verification and clearly labelled manual acceptance steps."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py backend-syntax",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/verify_project.py backend-smoke",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/verify_project.py backend-tests",
+      "required": true
+    },
+    {
+      "id": "CHECK-4",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Maintain backwards-compatible migrations, per-user DB isolation and old-client responses. Offline stubs do not establish production model behavior."
+  ],
+  "rollback": "Revert this task implementation commit; retain session/evidence and original data. Additive schema remains readable; never delete history to roll back.",
+  "review_budget": {
+    "max_diff_bytes": 85000
+  }
+}

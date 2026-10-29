@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0006",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Stable prescriptions and report-driven training data",
+  "objective": "Keep saved training plans stable across API/model changes and persist evidence-based strength/per-set performance with periodic review and traceable future targets.",
+  "architecture": [
+    "Dispatch only after the manager has reviewed TASK-0005 date/cancellation behavior and included it in the chosen baseline. Preserve those interfaces.",
+    "Normal today/start deterministically copies the saved weekly prescription into a session snapshot; no _call/current MODEL redesign, AI renaming on read/start, or silent template rewrites. Legacy cycle compatibility must be deterministic and preserve stored arrangements. Missing plan returns an actionable message rather than invented exercise data.",
+    "Preserve current active/done sessions. Extra training/rest-day explicit starts follow stable documented behavior rather than model improvisation. Repeated start returns the active session; a cancelled day needs explicit restoration. Intentional user adjustments still use verified TASK5 tools for a dated session or explicitly requested long-term template.",
+    "Separate planned targets, measured facts and suggestions. Maintain strength weight/reps/prev/source semantics and add backwards-compatible per-set performance snapshots with weight/reps/rpe, session/exercise/set references, business date and source-data revision/hash. Derive facts only from actual set_log after completion or later corrections. Never parse free report prose or invent measurements; timed warmup/cardio/unperformed/zero-weight sets are not strength progress.",
+    "Persist structured report/review metadata: session_id, data revision/provenance, generated date and adoption status. Update measured strength/per-set facts on each completed training or correction. Refresh an ISO-week summary of frequency/volume/strength trends when completion/review data changes; no new daemon, paid calls or scheduler required. Missing evidence remains explicitly missing.",
+    "Store future target suggestions/adopted next_targets separately from facts and historical prescriptions. Existing stable templates take priority. Automatic parameter updates require an explicit deterministic conservative evidence rule and version/provenance, not arbitrary current-model text. If evidence is insufficient keep existing targets. Never rewrite an active/historical session; duplicate/retried reports must not repeatedly advance targets and stale reports cannot overwrite newer evidence.",
+    "If per-set targets are adopted, add optional set_targets with legacy target_sets/reps/weight compatibility. Android Models/SessionSheet/LogSetSheet display and prefill the next unlogged set correctly, including after undo; older clients retain usable aggregate fields. Avoid unrelated UI redesign; report/strength UI should expose updated facts and provenance.",
+    "Report failure cannot lose actual training or prevent independently valid fact sync. If sets change while report generation runs, mark the old report outdated and reject stale fact/target writes using source revision. Ensure per-user isolation, additive migrations and finite/nonnegative numeric validation.",
+    "Keep existing /strength and report APIs compatible; additive read-only review/performance fields or endpoints are allowed. Report text distinguishes updated facts and applied versus unadopted suggestions. Coach context reads persisted facts/adopted targets instead of deriving a new plan each time.",
+    "Tests: two stub MODEL variants and unavailable model produce identical planned sessions with zero planning-model calls and unchanged template hash; cancellation preserved; completion/correction writes per-set facts and weekly summary, next training reads adopted targets; duplicate/stale/concurrent reports, no logs, old DB/schema and two-user isolation.",
+    "Use only file tools. Host owns tests, Git and evidence. Return status first, short summary, one evidence item per AC and risks. Do not claim host checks passed.",
+    "Never read secrets, local.properties, real databases or personal records. Tests use temporary synthetic data, stub model responses, disabled dotenv and no network.",
+    "Local implementation only. No deployment, APK publication, push, merge, agents, dispatcher edits or weakened checks. Stop with BLOCKED and exact requested file ranges if context is missing."
+  ],
+  "non_goals": [
+    "No unrelated refactors, provider changes or edits to actual user data."
+  ],
+  "allowed_paths": [
+    "backend/app/ai.py",
+    "backend/app/services.py",
+    "backend/app/main.py",
+    "backend/app/db.py",
+    "backend/app/training_review.py",
+    "backend/tests/*",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/ui/LogSetSheet.java",
+    "app/src/main/java/com/example/evolve/ui/SessionSheet.java",
+    "app/src/main/java/com/example/evolve/ui/StrengthSheet.java",
+    "app/src/main/java/com/example/evolve/ui/StrengthAdapter.java",
+    "app/src/main/java/com/example/evolve/ui/ReportActivity.java",
+    "app/src/test/java/com/example/evolve/data/*",
+    "docs/verification/stable-training.md"
+  ],
+  "worker_context": [
+    {
+      "path": "backend/app/ai.py",
+      "start_line": 666,
+      "end_line": 710
+    },
+    {
+      "path": "backend/app/ai.py",
+      "start_line": 749,
+      "end_line": 794
+    },
+    {
+      "path": "backend/app/services.py",
+      "start_line": 580,
+      "end_line": 615
+    },
+    {
+      "path": "backend/app/main.py",
+      "start_line": 134,
+      "end_line": 162
+    }
+  ],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Stored prescription deterministically creates default training independent of MODEL/availability; read/start never rewrite weekly structure.",
+      "verification": "Assert zero planning-model calls, identical session targets and unchanged template hash under model switching."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Measured strength, per-set performance and weekly review persist with provenance; facts and suggestions remain separate and repeated/stale reports cannot compound progression.",
+      "verification": "Temporary DB tests for finish/correction/report failure/idempotency/revision races and two users."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Future training uses only adopted traceable targets; insufficient evidence preserves prescription and active/historical sessions remain unchanged.",
+      "verification": "Sequential session tests assert target provenance, no-data behavior and immutable prior snapshots."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Old DBs/clients remain compatible and optional per-set targets display/prefill the correct next set.",
+      "verification": "Migration/schema regressions; host additionally runs full Android checks and labels device gaps."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py backend-syntax",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/verify_project.py backend-smoke",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/verify_project.py backend-tests",
+      "required": true
+    },
+    {
+      "id": "CHECK-4",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Maintain backwards-compatible migrations, per-user DB isolation and old-client responses. Offline stubs do not establish production model behavior."
+  ],
+  "rollback": "Revert this task implementation commit; retain session/evidence and original data. Additive schema remains readable; never delete history to roll back.",
+  "review_budget": {
+    "max_diff_bytes": 85000
+  }
+}

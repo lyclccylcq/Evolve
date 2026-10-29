@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0004",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Wake workout timer alerts while the screen is off",
+  "objective": "Fix delayed rest vibration without needing the display to wake. Preserve foreground notification, stopwatch and floating timer.",
+  "architecture": [
+    "Root cause: TimerService.tick uses Handler/uptimeMillis, so CPU sleep postpones alerts although WorkoutTimer deadlines use elapsedRealtime. Separate deadline delivery from display ticks.",
+    "Add an explicit immutable PendingIntent to an internal non-exported AlarmManager receiver, using ELAPSED_REALTIME_WAKEUP and setExactAndAllowWhileIdle when permitted. Persist deadline and generation token so delivery survives process recreation. Do not wake the screen or schedule per-second wakeups.",
+    "On Android 12+ check canScheduleExactAlarms and declare SCHEDULE_EXACT_ALARM if needed. Add a concise SettingsActivity entry to system special access and recheck on return. Denial/revocation must not crash. For ordinary screen-off without exact access, a timeout-bounded PARTIAL_WAKE_LOCK only during an active countdown may be used; release on every terminal/replaced path. State the deep-idle limitation honestly.",
+    "Start/add30/skip/switch/pause/resume/finish must reschedule or cancel. Alarm, tick and page fallback use one persisted idempotent consume path. Reject stale, duplicate and early events; invalidate after reboot. Restore receiver state without depending on an already initialized singleton. Persist consumption before alert callbacks.",
+    "Use alarm-appropriate vibration attributes on supported SDKs and a compatible fallback; do not bypass user DND settings. Denied notification permission must not prevent available vibration. Avoid notification plus manual duplicate vibration. Keep any completion wake lock short and bounded, covering actual asynchronous vibration if required.",
+    "Add meaningful JVM tests for extracted pure-Java deadline/token/consume logic; do not add uncached dependencies. Write docs/verification/rest-reminders.md with synthetic device steps: screen off, Doze, extend, skip, two consecutive rests, denied/revoked exact access and process recreation. Do not premark device PASS.",
+    "Reference: https://developer.android.com/develop/background-work/services/alarms . Exact special access and allowWhileIdle rate limits apply. Distinguish ordinary screen-off, deep Doze and OEM force-stop guarantees.",
+    "Use only file tools. Host owns tests, Git and evidence. Return status first, short summary, one evidence item per AC and risks. Do not claim host checks passed.",
+    "Never read secrets, local.properties, real databases or personal records. Tests use temporary synthetic data, stub model responses, disabled dotenv and no network.",
+    "Local implementation only. No deployment, APK publication, push, merge, agents, dispatcher edits or weakened checks. Stop with BLOCKED and exact requested file ranges if context is missing."
+  ],
+  "non_goals": [
+    "No unrelated refactors, provider changes or edits to actual user data."
+  ],
+  "allowed_paths": [
+    "app/src/main/java/com/example/evolve/timer/*",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/example/evolve/ui/SettingsActivity.java",
+    "app/src/main/res/layout/activity_settings.xml",
+    "app/src/test/java/com/example/evolve/timer/*",
+    "docs/verification/rest-reminders.md"
+  ],
+  "worker_context": [
+    {
+      "path": "app/src/main/java/com/example/evolve/timer/WorkoutTimer.java",
+      "start_line": 124,
+      "end_line": 169
+    },
+    {
+      "path": "app/src/main/java/com/example/evolve/timer/TimerService.java",
+      "start_line": 135,
+      "end_line": 195
+    },
+    {
+      "path": "app/src/main/java/com/example/evolve/timer/BackgroundAccess.java",
+      "start_line": 59,
+      "end_line": 89
+    },
+    {
+      "path": "app/src/main/AndroidManifest.xml",
+      "start_line": 4,
+      "end_line": 22
+    }
+  ],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Rest expiry has a CPU-waking delivery path independent of Handler. Permission absence and revocation are handled honestly without a crash.",
+      "verification": "Host Android checks; inspect alarm and fallback control flow; device matrix remains explicit."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Extension, skip, replacement and cancellation suppress old events; duplicate delivery vibrates at most once; no unbounded wake lock.",
+      "verification": "Meaningful pure-Java lifecycle/deadline/token regressions plus independent resource review."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Stopwatch, rest controls, foreground notification and floating timer remain compatible.",
+      "verification": "Android build/lint and documented device acceptance, with unexecuted cases named."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py android",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Real-device screen-off, Doze, OEM power policies and permission paths require separate acceptance; compilation does not establish device behavior."
+  ],
+  "rollback": "Revert this task implementation commit; retain session/evidence and original data. Additive schema remains readable; never delete history to roll back.",
+  "review_budget": {
+    "max_diff_bytes": 85000
+  }
+}
