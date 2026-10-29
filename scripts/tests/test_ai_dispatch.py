@@ -474,6 +474,25 @@ class LocalPipelineTests(unittest.TestCase):
         self.assertIsNone(state["claude_subscription_type"])
         self.assertFalse(self.calls.exists())
 
+    def test_desktop_worktree_can_live_outside_icloud_but_remains_bound_to_frozen_config(self):
+        path = self.repo / "scripts/ai_dispatch_config.json"
+        config = json.loads(path.read_text())
+        config["desktop_worktree_root"] = str(self.location / "local-desktop-worktrees")
+        path.write_text(json.dumps(config))
+        self.git("add", "scripts/ai_dispatch_config.json")
+        self.git("commit", "-qm", "Keep desktop worktrees on local volume")
+        self.base = self.git("rev-parse", "HEAD")
+        state = self.start(surface="desktop")
+        expected = self.location / "local-desktop-worktrees" / Path(state["run_dir"]).name
+        self.assertEqual(state["workspace"], str(expected))
+        self.assertTrue((expected / "src/value.py").is_file())
+        with dispatch.working(self.repo):
+            self.assertEqual(dispatch.load_state(state["run_dir"])["workspace"], str(expected))
+            state["workspace"] = str(self.repo)
+            dispatch.save(state)
+            with self.assertRaisesRegex(dispatch.DispatchError, "workspace mismatch"):
+                dispatch.load_state(state["run_dir"])
+
     def review(self, state, verdict):
         manifest_raw = (Path(state["packet_dir"]) / "manifest.json").read_bytes()
         manifest = json.loads(manifest_raw)

@@ -145,6 +145,18 @@ def configured_claude_dir(config=None):
     return str(directory.resolve())
 
 
+def run_workspace(location, surface, config):
+    # Native folder pickers can refuse new folders on a full iCloud Desktop.
+    # Keep app worktrees on the local volume when explicitly configured.
+    value = config.get("desktop_worktree_root") if surface == "desktop" else None
+    if value is None:
+        return Path(location) / "worktree"
+    need(workflow.text(value) and "\x00" not in value, "invalid Desktop worktree root")
+    parent = Path(value).expanduser()
+    need(parent.is_absolute(), "Desktop worktree root must be absolute or start with ~/")
+    return parent.resolve() / Path(location).name
+
+
 def managed_claude_sources(config_dir=None):
     """Do not claim an isolated personal route when managed policy can override it."""
     if sys.platform == "darwin":
@@ -321,12 +333,14 @@ def load_state(directory):
     location = Path(directory).resolve()
     need(location.parent == repo / ".ai-workflow/runs", "run must belong to this repository")
     state = workflow.read_json((location / "state.json").read_bytes())
-    need(state.get("controller") == str(repo) and state.get("run_dir") == str(location)
-         and state.get("workspace") == str(location / "worktree"), "run location mismatch")
+    need(state.get("controller") == str(repo) and state.get("run_dir") == str(location), "run location mismatch")
     need(workflow.digest((location / "spec.json").read_bytes()) == state.get("spec_sha256"),
          "frozen Spec snapshot altered")
-    need(workflow.digest((location / "config.json").read_bytes()) == state.get("config_sha256"),
+    config_raw = (location / "config.json").read_bytes()
+    need(workflow.digest(config_raw) == state.get("config_sha256"),
          "trusted config snapshot altered")
+    config = load_config(config_raw)
+    need(state.get("workspace") == str(run_workspace(location, state.get("claude_surface", "cli"), config)), "run workspace mismatch")
     return state
 
 
@@ -804,7 +818,7 @@ def start(args):
     location = repo / ".ai-workflow/runs" / ident
     location.mkdir(parents=True, mode=0o700)
     branch = "codex/" + ident.lower()
-    workspace = location / "worktree"
+    workspace = run_workspace(location, surface, config)
     state = {"schema_version": 1, "controller": str(repo), "run_dir": str(location), "workspace": str(workspace),
              "branch": branch, "task_path": task, "task_id": spec["task_id"], "spec_version": spec["spec_version"],
              "spec_sha256": workflow.digest(raw), "config_sha256": workflow.digest(config_raw),
@@ -822,6 +836,7 @@ def start(args):
     save(state)
     try:
         with lock(location):
+            workspace.parent.mkdir(parents=True, exist_ok=True)
             git(repo, "worktree", "add", "-b", branch, str(workspace), base_sha)
             target = workspace / task
             target.parent.mkdir(parents=True, exist_ok=True)

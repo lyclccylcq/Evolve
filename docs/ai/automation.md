@@ -16,7 +16,9 @@ python3 scripts/ai_dispatch.py start --task docs/ai/tasks/TASK-NNNN.json --base 
 
 `--base` 使用实际确认的已提交基线。面向远端 PR 时先 fetch 并使用最新 `origin/main`；不能无声排除需求依赖的未提交内容。
 
-start 在 `.ai-workflow/runs/<task>-<unique>/` 建立独立 Git worktree 和 `codex/` 分支，冻结 Spec 和可信配置。默认 `claude_surface=desktop`：返回 AWAITING_DESKTOP 和 desktop-prompt.md，不启动隐藏模型进程。最多 3 轮实现批次；桌面会话的实际执行由当前 GPT 通过原生 UI 调度与观察，CLI 的 max-turns/timeout 不能限制桌面执行。仅用户选择 `--surface cli` 时才使用每轮 30 turns、900 秒的终端自动调用。
+start 在 `.ai-workflow/runs/<task>-<unique>/` 保存冻结 Spec、可信配置和交接记录，创建独立 `codex/` 分支。桌面模式的实际 Git 工作树位于配置的 `~/.claude-worktrees/Evolve/<task>-<unique>/`，避免 iCloud 桌面配额或文件选择器限制；原项目不移动。完整路径由冻结配置绑定，不能改 state 指向其他目录。CLI 和未配置外部目录的旧 run 仍在各自记录目录下使用 worktree。
+
+默认 `claude_surface=desktop`：返回 AWAITING_DESKTOP 和 desktop-prompt.md，不启动隐藏模型进程。最多 3 轮实现批次；桌面会话的实际执行由当前 GPT 通过原生 UI 调度与观察，CLI 的 max-turns/timeout 不能限制桌面执行。仅用户选择 `--surface cli` 时才使用每轮 30 turns、900 秒的终端自动调用。
 
 CLI 退出码：0 为操作成功，1 为阻塞/失败，2 为可恢复暂停；退出 2 后读取 state 的具体原因并保留检查点。
 
