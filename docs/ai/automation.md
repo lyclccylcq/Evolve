@@ -18,7 +18,7 @@ python3 scripts/ai_dispatch.py start --task docs/ai/tasks/TASK-NNNN.json --base 
 
 start 在 `.ai-workflow/runs/<task>-<unique>/` 保存冻结 Spec、可信配置和交接记录，创建独立 `codex/` 分支。桌面模式的实际 Git 工作树位于配置的 `~/.claude-worktrees/Evolve/<task>-<unique>/`，避免 iCloud 桌面配额或文件选择器限制；原项目不移动。完整路径由冻结配置绑定，不能改 state 指向其他目录。CLI 和未配置外部目录的旧 run 仍在各自记录目录下使用 worktree。
 
-默认 `claude_surface=desktop`：返回 AWAITING_DESKTOP 和 desktop-prompt.md，不启动隐藏模型进程。最多 3 轮实现批次；桌面会话的实际执行由当前 GPT 通过原生 UI 调度与观察，CLI 的 max-turns/timeout 不能限制桌面执行。仅用户选择 `--surface cli` 时才使用每轮 30 turns、900 秒的终端自动调用。
+默认 `claude_surface=desktop`：返回 AWAITING_DESKTOP 和 desktop-prompt.md，不启动隐藏模型进程。最多 3 轮实现批次；GPT 交接启动，用户观察运行过程，GPT 在完成或需要处理问题时再查看界面。CLI 的 max-turns/timeout 不能限制桌面执行。仅用户选择 `--surface cli` 时才使用每轮 30 turns、900 秒的终端自动调用。
 
 CLI 退出码：0 为操作成功，1 为阻塞/失败，2 为可恢复暂停；退出 2 后读取 state 的具体原因并保留检查点。
 
@@ -31,7 +31,7 @@ python3 scripts/ai_dispatch.py open-desktop --run <RUN_DIR>
 ```
 
 2. GPT 用原生 UI 工具确认目标目录的工作区提示、实际 Code 工作目录与分支、完整预填内容，以及预期的订阅账户；设置明确的任务标题，再发送。用户在 Claude 中实时看到读取、编辑与回复。启动器只记录“请求打开”；必须实际检查 UI，不能将 exit 0 当成已就绪。桌面执行使用应用自身的登录，doctor/start 不检查或更改 CLI 认证，不能因 CLI 未登录而要求已登录桌面的用户再授权。应用若先创建临时会话，可用原生目录选择工具绑定此次明确授权的精确工作树；这属于目录交接，不能扩大文件实现权限。切换工作区后重新观察实际权限模式；宿主同时核对 Git 分支，不能只相信 UI 初始显示的 main。
-3. 实现只使用文件工具。桌面端没有 CLI `--tools` 白名单的等效开关，GPT 必须观察权限请求，不批准命令、部署、真实模型测试、额外代理或超出范围的读取；原生窗口保留工作记录。首次授权后，修订和修复继续使用同一个可见会话，不对仍运行的会话执行 `--desktop --resume`，也不再打开第二个会话。
+3. 实现只使用文件工具。交接启动后，由用户观察 Claude；GPT 不定时打开窗口、不轮询截图或整棵界面树，不反复读取长会话。用户通知已完成、卡住、报错、限额或有待处理权限时，GPT 再查看相关界面；也可利用已有的明确完成信号接手，不增加常驻界面监控。长时间无输出本身不证明失败。桌面端没有 CLI `--tools` 白名单的等效开关，需要 GPT 处理权限时，只处理实际请求，不批准命令、部署、真实模型测试、额外代理或超出范围的读取。修订和修复继续使用同一个可见会话，不对仍运行的会话执行 `--desktop --resume`，也不再打开第二个会话。
 4. Claude 停止工作后，GPT 核实文件和会话输出，并在工作树以外写宿主 assessment。assessment 是待宿主检查完成的评估输入，不冒充 Claude 结构化输出；其中包含当前完整 `head_sha`、`round`、`summary`、`acceptance`、`risks`，以及 `desktop_observation` 的精确标题、工作目录、带时区的 `observed_at`、`implementation_finished=true` 和 `subscription_account_confirmed=true`。没有看到的内容不能填写为已确认。
 5. GPT 执行以下命令。宿主重新核对工作树、范围和 assessment 所属轮次，运行所有可信检查，只有实际通过后才提交并生成 packet。检查失败会产生下一轮桌面反馈；GPT 将其送回原可见会话。原始宿主 assessment 单独留档，不伪装为模型日志。
 
@@ -41,7 +41,7 @@ python3 scripts/ai_dispatch.py collect-desktop --run <RUN_DIR> --assessment <HOS
 
 之后按下节执行 GPT 独立审查。REVISE 返回 AWAITING_DESKTOP，反馈写入新一轮 desktop-prompt.md，仍使用同一会话与工作树。`open-desktop` 会拒绝重复打开。
 
-桌面出现真实限额或中断时，GPT 记录界面上的具体原因，不进行隐藏重试：
+用户报告桌面出现限额或中断时，GPT 再查看界面并记录具体原因，不进行隐藏重试：
 
 ```sh
 python3 scripts/ai_dispatch.py pause-desktop --run <RUN_DIR> --kind limit --reason '<实际界面限额说明>'
@@ -90,7 +90,7 @@ REVISE 自动交回原 session，重跑必要检查，产生新 head 和新 pack
 
 | 状态 | 当前 GPT 的下一步 |
 | --- | --- |
-| AWAITING_DESKTOP | 核实真实 Code 窗口与账户，将冻结任务或反馈送入同一可见会话，观察完成后 collect-desktop |
+| AWAITING_DESKTOP | 完成交接后由用户观察；收到完成信号或问题通知再看界面，核对完成后 collect-desktop |
 | AWAITING_REVIEW | 审查完整稳定批次，记录真实结论 |
 | READY_TO_PUBLISH | 交付已审分支及验证结果；按当前授权决定是否发布 PR |
 | PAUSED_LIMIT | 保留现场，核对实际重置时间，额度恢复后显式 resume |

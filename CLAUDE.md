@@ -6,6 +6,8 @@
 
 手动 Claude 会话可用 `/implement-task docs/ai/tasks/TASK-NNNN.json`；除非用户主动选择，Codex 通过桌面 UI 交接，用户无需切换工具。可选 CLI 模式才使用 safe-mode、空 setting-sources 和工具白名单；safe-mode 单独不能隔离学校代理。桌面执行使用应用自身订阅登录，CLI 启动器预检与实际桌面账户分开核实。
 
+用户负责观察运行中的桌面会话，GPT 不持续读取界面。实现完成或遇到阻塞时，在当前会话清楚报告结果或具体需要处理的问题；保留文件、AC 证据、风险和未运行检查的简短摘要，供 GPT 一次性接手。
+
 ## 项目与检查
 
 - Android：Java/XML，`app/src/main/java/com/example/evolve/`、`app/src/main/res/`；Gradle Wrapper 8.13，AGP 8.11.2，SDK 36。使用 JDK 17/21 运行 Gradle，源兼容 Java 11；不要沿用本机默认 JDK 25。
