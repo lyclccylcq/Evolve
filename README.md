@@ -200,6 +200,8 @@ docs/screenshots/           README 截图
 
 ## 本地开发
 
+开发协作默认采用 **GPT 指导、审查与验证，Claude Code 实现**，复用双方订阅登录。参见 [双模型工作流](docs/ai/README.md)、[自动调度与恢复](docs/ai/automation.md) 和 [五小时额度安排](docs/ai/budget.md)。
+
 **后端**
 
 ```bash

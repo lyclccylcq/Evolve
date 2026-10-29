@@ -1,0 +1,64 @@
+name: Evolve checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python3 scripts/ai_workflow.py validate
+      - run: python3 -m unittest discover -s scripts/tests -v
+      - name: Check AI task scope when the PR declares a task
+        if: github.event_name == 'pull_request'
+        env:
+          EVENT_PATH: ${{ github.event_path }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          path = os.environ['EVENT_PATH']
+          event = json.load(open(path))
+          if any(line.startswith('AI-Task:') for line in (event['pull_request'].get('body') or '').splitlines()):
+              subprocess.run(['python3', 'scripts/ai_workflow.py', 'ci', '--event', path], check=True)
+          else:
+              print('No AI-Task declaration; standard checks still run.')
+          PY
+
+  backend-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python3 -m pip install -r backend/requirements.txt httpx
+      - run: python3 scripts/verify_project.py backend --python "$(command -v python3)"
+
+  android-debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - name: Install Android build dependencies
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Build, unit tests and lint
+        run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug

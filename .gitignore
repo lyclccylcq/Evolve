@@ -22,3 +22,6 @@ local.properties
 /keystore.properties
 /server.properties
 __pycache__/
+
+# Local AI sessions, review packets, quota snapshots and private logs
+/.ai-workflow/
