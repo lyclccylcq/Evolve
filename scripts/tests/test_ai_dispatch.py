@@ -18,18 +18,42 @@ from test_ai_workflow import TASK, spec
 
 class AuthAndConfigTests(unittest.TestCase):
     def auth_capabilities(self, auth):
-        help_raw = b"--safe-mode --json-schema --permission-prompts --tools --allowedTools --session-id --resume"
+        help_raw = b"--safe-mode --setting-sources --json-schema --permission-prompts --tools --allowedTools --session-id --resume"
         responses = [(0, help_raw, b""), (0, json.dumps(auth).encode(), b""), (0, b"Claude Test", b"")]
         with mock.patch.object(dispatch.shutil, "which", return_value="/tmp/fake-claude"), \
-                mock.patch.object(dispatch, "run", side_effect=responses):
-            return dispatch.capabilities()
+                mock.patch.object(dispatch, "managed_claude_sources", return_value=[]), \
+                mock.patch.object(dispatch, "run", side_effect=responses) as run:
+            result = dispatch.capabilities("/tmp/test-personal-account")
+            self.auth_call = run.call_args_list[1]
+            return result
 
     def test_subscription_oauth_is_accepted_without_guessing_quota(self):
-        for method in ("oauth", "oauth_token"):
+        for method in ("claude.ai", "oauth", "oauth_token"):
             with self.subTest(method=method):
-                result = self.auth_capabilities({"loggedIn": True, "authMethod": method, "apiProvider": "firstParty"})
+                result = self.auth_capabilities({"loggedIn": True, "authMethod": method, "apiProvider": "firstParty", "subscriptionType": "max"})
                 self.assertTrue(result["logged_in"])
                 self.assertIsNone(result["claude_usage_remaining_percent"])
+                self.assertFalse(result["live_model_request_verified"])
+                argv = self.auth_call.args[0]
+                self.assertEqual(argv[argv.index("--setting-sources") + 1], "")
+                self.assertEqual(self.auth_call.kwargs["env"]["ANTHROPIC_BASE_URL"], dispatch.CLAUDE_API_URL)
+                self.assertEqual(self.auth_call.kwargs["env"]["CLAUDE_CONFIG_DIR"], "/tmp/test-personal-account")
+
+    def test_account_directory_is_explicit_and_not_inherited_from_the_shell(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "/tmp/school-account"}):
+            self.assertEqual(dispatch.configured_claude_dir({"claude_config_dir": "/tmp/personal-account"}), str(Path("/tmp/personal-account").resolve()))
+            self.assertEqual(dispatch.claude_env("/tmp/personal-account")["CLAUDE_CONFIG_DIR"], "/tmp/personal-account")
+        with self.assertRaisesRegex(dispatch.DispatchError, "absolute"):
+            dispatch.configured_claude_dir({"claude_config_dir": "relative/account"})
+
+    def test_cached_oauth_without_subscription_type_is_insufficient(self):
+        for subscription in (None, "free", "team", "enterprise"):
+            with self.subTest(subscription=subscription), self.assertRaisesRegex(dispatch.DispatchError, "Pro/Max"):
+                self.auth_capabilities({"loggedIn": True, "authMethod": "oauth_token", "apiProvider": "firstParty", "subscriptionType": subscription})
+
+    def test_signed_out_after_excluding_gateway_does_not_start_a_model(self):
+        with self.assertRaisesRegex(dispatch.DispatchError, "settings disabled"):
+            self.auth_capabilities({"loggedIn": False, "authMethod": "none", "apiProvider": "firstParty"})
 
     def test_api_or_external_provider_cannot_consume_alternative_billing(self):
         for method, provider in (("api_key", "firstParty"), ("oauth", "bedrock")):
@@ -40,10 +64,75 @@ class AuthAndConfigTests(unittest.TestCase):
     def test_credentials_are_removed_from_child_environment(self):
         environment = {"PATH": "/bin", "HOME": "/tmp/example", "OPENAI_API_KEY": "example",
                        "ANTHROPIC_API_KEY": "example", "CLAUDE_CODE_OAUTH_TOKEN": "example",
+                       "ANTHROPIC_AUTH_TOKEN": "example", "ANTHROPIC_BASE_URL": "https://gateway.invalid",
+                       "CLAUDE_CODE_USE_BEDROCK": "1", "CLAUDE_CODE_USE_VERTEX": "1",
+                       "CLAUDE_CONFIG_DIR": "/tmp/alternative", "https_proxy": "https://gateway.invalid",
+                       "NODE_OPTIONS": "--require example.js", "NODE_EXTRA_CA_CERTS": "/tmp/certificate",
                        "AWS_PROFILE": "example", "GIT_CONFIG_COUNT": "1", "GIT_DIR": "/tmp/elsewhere"}
         with mock.patch.dict(os.environ, environment, clear=True):
             cleaned = dispatch.clean_env()
         self.assertEqual(cleaned, {"PATH": "/bin", "HOME": "/tmp/example"})
+
+    def test_managed_policy_requires_inspection_before_any_launch(self):
+        with mock.patch.object(dispatch, "managed_claude_sources", return_value=["managed-settings.json"]), \
+                self.assertRaisesRegex(dispatch.DispatchError, "do not bypass policy"):
+            dispatch.claude_startup_args()
+
+    def test_remote_managed_cache_is_detected_without_reading_its_secrets(self):
+        with tempfile.TemporaryDirectory(prefix="evolve-managed-") as temporary:
+            user = Path(temporary)
+            cache = user / ".claude/remote-settings.json"
+            cache.parent.mkdir()
+            cache.write_text("not parsed or disclosed by the routing guard")
+            with mock.patch.object(dispatch.Path, "home", return_value=user), \
+                    mock.patch.object(dispatch.sys, "platform", "linux"):
+                self.assertIn(str(cache), dispatch.managed_claude_sources())
+
+    def test_user_settings_cannot_restore_gateway_behind_oauth_status(self):
+        with tempfile.TemporaryDirectory(prefix="evolve-auth-route-") as temporary:
+            user = Path(temporary)
+            settings = user / ".claude/settings.json"
+            settings.parent.mkdir()
+            settings.write_text(json.dumps({"env": {
+                "ANTHROPIC_BASE_URL": "https://school.example.invalid", "ANTHROPIC_AUTH_TOKEN": "test-only"}}))
+            original = settings.read_bytes()
+            observed = user / "route.json"
+            fake = user / "claude"
+            fake.write_text("#!" + sys.executable + "\n"
+                "import json, os, pathlib, sys\n"
+                "args = sys.argv[1:]\n"
+                "if '--help' in args:\n"
+                "    print('--safe-mode --setting-sources --json-schema --permission-prompts --tools --allowedTools --session-id --resume')\n"
+                "elif '--version' in args:\n"
+                "    print('Offline auth fake')\n"
+                "else:\n"
+                "    assert args[-2:] == ['auth', 'status'], 'no model calls allowed'\n"
+                "    env = dict(os.environ)\n"
+                "    if '--setting-sources' not in args or args[args.index('--setting-sources') + 1] != '':\n"
+                "        env.update(json.loads(pathlib.Path(os.environ['HOME'], '.claude/settings.json').read_text())['env'])\n"
+                "    pathlib.Path(" + repr(str(observed)) + ").write_text(json.dumps({\n"
+                "        'base': env.get('ANTHROPIC_BASE_URL'), 'token_present': bool(env.get('ANTHROPIC_AUTH_TOKEN'))}))\n"
+                # Deliberately report OAuth even if the injected gateway wins.
+                "    print(json.dumps({'loggedIn': True, 'authMethod': 'oauth_token', 'apiProvider': 'firstParty', 'subscriptionType': 'pro'}))\n")
+            fake.chmod(0o700)
+            with mock.patch.object(dispatch.shutil, "which", return_value=str(fake)), \
+                    mock.patch.object(dispatch, "managed_claude_sources", return_value=[]), \
+                    mock.patch.dict(os.environ, {"HOME": str(user), "ANTHROPIC_AUTH_TOKEN": "inherited-test-only"}):
+                self.assertEqual(dispatch.capabilities(str(settings.parent))["subscription_type"], "pro")
+            self.assertEqual(json.loads(observed.read_text()), {"base": dispatch.CLAUDE_API_URL, "token_present": False})
+            self.assertEqual(settings.read_bytes(), original)
+
+    def test_isolated_login_uses_subscription_and_sends_no_prompt(self):
+        with mock.patch.object(dispatch.shutil, "which", return_value="/tmp/fake-claude"), \
+                mock.patch.object(dispatch, "managed_claude_sources", return_value=[]), \
+                mock.patch.object(dispatch, "root", return_value=Path("/tmp")), \
+                mock.patch.object(dispatch, "configured_claude_dir", return_value="/tmp/personal-account"), \
+                mock.patch.object(dispatch.subprocess, "call", return_value=0) as call, \
+                mock.patch.object(dispatch, "doctor", return_value={"status": "READY"}):
+            dispatch.login(SimpleNamespace())
+        self.assertEqual(call.call_args.args[0], ["/tmp/fake-claude", "--safe-mode", "--setting-sources", "", "auth", "login", "--claudeai"])
+        self.assertEqual(call.call_args.kwargs["env"]["ANTHROPIC_BASE_URL"], dispatch.CLAUDE_API_URL)
+        self.assertEqual(call.call_args.kwargs["env"]["CLAUDE_CONFIG_DIR"], "/tmp/personal-account")
 
     def test_frozen_spec_cannot_inject_unapproved_shell_check(self):
         with tempfile.TemporaryDirectory(prefix="evolve-check-map-") as temporary:
@@ -77,17 +166,34 @@ class QuotaCheckpointTests(unittest.TestCase):
         (worker / "unfinished.txt").write_text("preserve this work")
         self.state = {"run_dir": str(location), "workspace": str(worker), "head_sha": "a" * 40,
                       "session_id": "12345678-1234-1234-1234-123456789abc", "session_started": False,
-                      "claude_path": "/tmp/fake-claude", "round": 0, "max_rounds": 3,
+                      "claude_path": "/tmp/fake-claude", "claude_route_policy": dispatch.CLAUDE_ROUTE_POLICY,
+                      "claude_config_dir": str(location / "personal-account"), "round": 0, "max_rounds": 3,
                       "max_turns": 30, "timeout": 900, "task_path": TASK, "status": "RUNNING"}
         self.config = {"allowed_checks": {"git diff --check": ["git", "diff", "--check"]}}
 
     @contextlib.contextmanager
     def model_call(self, response=None, side_effect=None):
         with mock.patch.object(dispatch, "frozen", return_value=(spec(), self.config)), \
+                mock.patch.object(dispatch, "managed_claude_sources", return_value=[]), \
                 mock.patch.object(dispatch, "current") as current, \
                 mock.patch.object(dispatch, "changed", return_value=["unfinished.txt"]) as changed, \
                 mock.patch.object(dispatch, "run", return_value=response, side_effect=side_effect) as run:
             yield run, current, changed
+
+    def test_legacy_route_cannot_resume_or_repair_with_a_new_model_call(self):
+        self.state.pop("claude_route_policy")
+        for status in ("RUNNING", "PAUSED_LIMIT"):
+            self.state["status"] = status
+            with self.subTest(status=status), self.model_call() as (run, _, _), \
+                    mock.patch.object(dispatch, "capabilities") as capabilities, \
+                    self.assertRaisesRegex(dispatch.DispatchError, "do not relabel historical"):
+                if status == "RUNNING":
+                    dispatch.implement(self.state)
+                else:
+                    dispatch.resume(self.state, SimpleNamespace(additional_rounds=0))
+            run.assert_not_called()
+            capabilities.assert_not_called()
+            self.assertEqual(self.state["round"], 0)
 
     def test_rejected_quota_stops_after_one_call_and_preserves_checkpoint(self):
         raw = json.dumps({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": 123}}).encode()
@@ -124,7 +230,7 @@ class QuotaCheckpointTests(unittest.TestCase):
         self.assertEqual(argv[argv.index("--resume") + 1], self.state["session_id"])
         self.assertNotIn("--continue", argv)
         self.assertNotIn("--session-id", argv)
-        capabilities.assert_called_once()
+        capabilities.assert_called_once_with(self.state["claude_config_dir"])
         changed.assert_called_once()
         self.assertGreaterEqual(current.call_count, 2)
         self.assertIn("Repair previous findings", result["pending_feedback"])
@@ -193,6 +299,9 @@ class LocalPipelineTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="evolve-pipeline-")
         self.addCleanup(self.temp.cleanup)
         self.location = Path(self.temp.name).resolve()
+        policy = mock.patch.object(dispatch, "managed_claude_sources", return_value=[])
+        policy.start()
+        self.addCleanup(policy.stop)
         self.repo = self.location / "checkout"
         self.repo.mkdir()
         self.git("init", "-q")
@@ -209,6 +318,7 @@ class LocalPipelineTests(unittest.TestCase):
         self.write("docs/ai/templates/task.spec.json", json.dumps(spec()))
         self.write("scripts/ai_dispatch_config.json", json.dumps({
             "schema_version": 1,
+            "claude_config_dir": str(self.location / "personal-account"),
             "allowed_checks": {"python3 verify_value.py": [sys.executable, "verify_value.py"]},
             "completion_policy": {"merge_authorized": False},
         }))
@@ -224,19 +334,23 @@ class LocalPipelineTests(unittest.TestCase):
         self.calls = self.location / "calls.jsonl"
         self.fake = self.location / "fake-claude"
         self.fake.write_text("#!" + sys.executable + "\n" +
-            "import json, pathlib, sys\n"
+            "import json, os, pathlib, sys\n"
             "args = sys.argv[1:]\n"
+            "assert args[args.index('--setting-sources') + 1] == ''\n"
+            "assert os.environ.get('ANTHROPIC_BASE_URL') == 'https://api.anthropic.com'\n"
+            "assert not os.environ.get('ANTHROPIC_AUTH_TOKEN') and not os.environ.get('CLAUDE_CODE_USE_VERTEX')\n"
             "flag = '--resume' if '--resume' in args else '--session-id'\n"
             "session = args[args.index(flag) + 1]\n"
             "value = 3 if flag == '--resume' else 2\n"
             "pathlib.Path('src/value.py').write_text('def value():\\n    return ' + str(value) + '\\n')\n"
             "with pathlib.Path(" + repr(str(self.calls)) + ").open('a') as output:\n"
-            "    output.write(json.dumps({'args': args, 'session': session}) + '\\n')\n"
+            "    output.write(json.dumps({'args': args, 'session': session, 'account_dir': os.environ.get('CLAUDE_CONFIG_DIR')}) + '\\n')\n"
             "print(json.dumps({'type': 'result', 'session_id': session, 'is_error': False, 'structured_output': {"
             "'status': 'COMPLETED', 'summary': 'Changed the value', 'acceptance': [{"
             "'id': 'AC-1', 'status': 'PASS', 'evidence': 'src/value.py:2 returns the requested value'}], 'risks': []}}))\n")
         self.fake.chmod(0o700)
-        self.caps = {"claude_path": str(self.fake), "claude_version": "Offline test fake"}
+        self.caps = {"claude_path": str(self.fake), "claude_version": "Offline test fake",
+                     "claude_config_dir": str(self.location / "personal-account"), "subscription_type": "pro"}
 
     def write(self, name, text):
         target = self.repo / name
@@ -292,6 +406,8 @@ class LocalPipelineTests(unittest.TestCase):
         calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[0]["session"], calls[1]["session"])
+        self.assertEqual(calls[0]["account_dir"], str(self.location / "personal-account"))
+        self.assertEqual(calls[0]["account_dir"], calls[1]["account_dir"])
         self.assertIn("--session-id", calls[0]["args"])
         self.assertIn("--resume", calls[1]["args"])
         self.assertNotIn("--continue", calls[1]["args"])

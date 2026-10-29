@@ -4,7 +4,7 @@
 
 默认由当前 Codex/GPT 会话按 [工作流](docs/ai/automation.md) 规划、调度、审查和独立验证。Claude 实现 READY Spec 及集中反馈，不填写自己的 GPT PASS，不改变验收标准。自动调度只给文件工具，宿主负责执行测试、Git 和证据生成。
 
-手动 Claude 会话可用 `/implement-task docs/ai/tasks/TASK-NNNN.json`；除非用户主动选择，Codex 自动交接，用户无需切换工具。自动运行采用 safe-mode，宿主明确提供本文件和 Spec，不能依赖自动发现 Skill、Hooks 或个人配置。
+手动 Claude 会话可用 `/implement-task docs/ai/tasks/TASK-NNNN.json`；除非用户主动选择，Codex 自动交接，用户无需切换工具。自动运行采用 safe-mode 和空 setting-sources，宿主明确提供本文件和 Spec，不能依赖自动发现 Skill、Hooks 或个人配置。safe-mode 单独不能隔离学校代理；认证预检与实现均须排除个人/项目 settings.env，确认订阅登录后才运行。
 
 ## 项目与检查
 

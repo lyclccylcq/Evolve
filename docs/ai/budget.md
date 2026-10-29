@@ -5,8 +5,8 @@
 ## 观察与记录
 
 - Codex：当前聊天可用账户 usage 工具；CLI 可用 `/status`。使用量由账户共享，多开聊天、子代理或 CLI 不会额外得到一份额度。
-- Claude：终端会话 `/usage` 显示订阅用量。本机 `auth status` 只能确认登录路线，不能读到实时剩余百分比。调度器不调用未公开用量 API，也不把 JSON 的美元估算当作订阅剩余额度。
-- `doctor` 检查可用性与 OAuth；它不代表有剩余额度。手动观察值可记入私有快照：
+- Claude：以同一订阅账户的 Settings → Usage 或隔离会话中的 `/usage` 为准。`auth status` 的 OAuth/firstParty 字段单独不足以证明请求路由：settings.env 仍可注入学校网关。只有排除这些设置并确认个人订阅后才允许启动。调度器不读取未公开用量 API，也不把 JSON 的美元估算当作实际账单或订阅剩余额度。
+- `doctor` 检查隔离后的可用性与订阅认证；它不发送模型请求，不代表有剩余额度，也不证明 Usage 已增加。手动观察值可记入私有快照：
 
 ```sh
 python3 scripts/ai_dispatch.py budget

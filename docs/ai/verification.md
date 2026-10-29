@@ -2,9 +2,15 @@
 
 这是工作流建立时的实际检查结果，不代表 Evolve 业务功能已全部验收。
 
+**认证结论更正（2026-10-29）：** 初始预检只清除了父进程环境，遗漏了 `~/.claude/settings.json` 的 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN`。该设置指向学校代理；此前“真实订阅链路 PASS”的结论撤回。Claude 实际编辑和宿主检查的记录仍有效，但不能据此声称消耗了个人订阅额度。历史实际计费须以服务端记录为准，CLI 美元数字只是估算。
+
+最初隔离默认目录后返回 `loggedIn=false`，但这不代表本机个人 CLI 未登录。随后从终端配置确认 `claude-personal` 使用独立的 `~/.claude-personal`；该目录在隔离 user/project/local 设置后，真实只读预检返回 `loggedIn=true`、`authMethod=claude.ai`、`apiProvider=firstParty`、`subscriptionType=pro`。已取消重复登录，项目启动器固定复用这套现有登录，未改变学校设置。此结果是认证预检通过；修复期间未发送新的模型请求，尚未验证订阅 Usage 的实际变化。
+
+修正后的工作流离线测试共 46 项通过，任务契约验证与 `git diff --check` 通过。覆盖了学校 settings.env 在 OAuth 状态背后注入代理、显式选择个人目录、新调用与续接保持同一账户、历史路由缺少证明时阻止模型调用等回归。学校全局 `settings.json` 的 SHA-256 与修改前相同。
+
 | 检查 | 结果与范围 |
 | --- | --- |
-| 真实 Claude 订阅链路 | PASS。在临时 Git 仓库中，以本机 firstParty OAuth 调用 Claude，限定文件工具，生成指定文件；宿主准确内容检查通过，当前 GPT 阅读完整 packet 并独立核对后记录 PASS。没有修改 Evolve 业务代码。 |
+| 真实 Claude CLI 实现 | 文件实现与宿主内容检查 PASS；订阅路由结论撤回。临时 Git 仓库中确实由本机 Claude 生成指定文件，GPT 核对了完整 packet；全局学校代理使其不能证明个人订阅链路。没有修改 Evolve 业务代码。 |
 | 工作流离线回归 | 覆盖 Spec/范围、证据篡改和过期、真实临时 Git 配合假 CLI 的实现/修订闭环、认证、限额与中断、环境暂停恢复；运行命令见下。 |
 | Python 语法 | PASS。解析 backend/app 下全部 10 个 Python 文件。 |
 | 后端隔离冒烟 | BLOCKED。本机已有 venv 的运行依赖导入超过 90 秒；放行本机依赖访问后仍超时。API 行为断言尚未完成，不能记作通过。未读 dotenv、未用真实数据库或模型。 |

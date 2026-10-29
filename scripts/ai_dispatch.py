@@ -29,6 +29,10 @@ from types import SimpleNamespace
 import ai_workflow as workflow
 
 
+CLAUDE_ROUTE_POLICY = "personal-subscription-v1"
+CLAUDE_API_URL = "https://api.anthropic.com"
+
+
 class DispatchError(ValueError):
     pass
 
@@ -131,24 +135,85 @@ def load_config(raw):
     return data
 
 
-def capabilities():
+def configured_claude_dir(config=None):
+    if config is None:
+        config = load_config((root() / "scripts/ai_dispatch_config.json").read_bytes())
+    value = config.get("claude_config_dir", "~/.claude")
+    need(workflow.text(value) and "\x00" not in value, "invalid Claude account configuration directory")
+    directory = Path(value).expanduser()
+    need(directory.is_absolute(), "Claude account configuration directory must be absolute or start with ~/")
+    return str(directory.resolve())
+
+
+def managed_claude_sources(config_dir=None):
+    """Do not claim an isolated personal route when managed policy can override it."""
+    if sys.platform == "darwin":
+        directory = Path("/Library/Application Support/ClaudeCode")
+    elif sys.platform.startswith("linux"):
+        directory = Path("/etc/claude-code")
+    else:
+        raise DispatchError("personal subscription routing is currently verified only on macOS and Linux")
+    candidates = [directory / "managed-settings.json", directory / "managed-mcp.json",
+                  Path(config_dir or Path.home() / ".claude") / "remote-settings.json"]
+    candidates.extend((directory / "managed-settings.d").glob("*.json"))
+    sources = [str(path) for path in candidates if path.exists()]
+    if sys.platform == "darwin":
+        code, _, _ = run(["/usr/bin/defaults", "read", "com.anthropic.claudecode"], Path.cwd(), env=clean_env())
+        if code == 0:
+            sources.append("macOS com.anthropic.claudecode preferences")
+        else:
+            need(code == 1, "could not inspect Claude managed preferences")
+    return sources
+
+
+def claude_startup_args(config_dir=None):
+    # safe-mode disables customizations, but still loads settings.env. Exclude
+    # every non-managed file, including user settings with gateway credentials.
+    need(not managed_claude_sources(config_dir),
+         "Claude managed settings are present; inspect their routing before personal subscription dispatch; do not bypass policy")
+    return ["--safe-mode", "--setting-sources", ""]
+
+
+def claude_env(config_dir=None):
+    env = clean_env()
+    env["ANTHROPIC_BASE_URL"] = CLAUDE_API_URL
+    if config_dir is not None:
+        env["CLAUDE_CONFIG_DIR"] = str(config_dir)
+    return env
+
+
+def require_claude_route(state):
+    need(state.get("claude_route_policy") == CLAUDE_ROUTE_POLICY,
+         "run predates verified subscription routing; preserve its work and logs, review the changes and start a fresh subscription session; do not relabel historical calls")
+    need(isinstance(state.get("claude_config_dir"), str) and Path(state["claude_config_dir"]).is_absolute(),
+         "run is missing its frozen Claude account directory; inspect it before calling a model")
+
+
+def capabilities(config_dir=None):
+    config_dir = config_dir or configured_claude_dir()
     executable = shutil.which("claude")
     need(executable, "Claude Code is not installed or not on PATH")
     code, help_raw, _ = run([executable, "--help"], Path.cwd(), env=clean_env())
-    required = (b"--safe-mode", b"--json-schema", b"--permission-prompts", b"--tools", b"--allowedTools", b"--session-id", b"--resume")
+    required = (b"--safe-mode", b"--setting-sources", b"--json-schema", b"--permission-prompts", b"--tools", b"--allowedTools", b"--session-id", b"--resume")
     need(code == 0 and all(flag in help_raw for flag in required),
          "Claude Code must support safe-mode/file tools/structured output; update it first")
-    code, auth_raw, _ = run([executable, "--safe-mode", "auth", "status"], Path.cwd(), env=clean_env())
-    need(code == 0, "Claude login check failed; sign in before dispatch")
+    code, auth_raw, _ = run([executable, *claude_startup_args(config_dir), "auth", "status"], Path.cwd(), env=claude_env(config_dir))
     auth = workflow.read_json(auth_raw)
-    need(auth.get("loggedIn") is True, "Claude is not logged in")
-    need(auth.get("authMethod") in ("oauth", "oauth_token") and auth.get("apiProvider") == "firstParty",
+    need(auth.get("loggedIn") is True,
+         "Claude subscription is not logged in with user/project settings disabled; use isolated auth login --claudeai before dispatch")
+    need(code == 0, "Claude login check failed; sign in before dispatch")
+    need(auth.get("authMethod") in ("claude.ai", "oauth", "oauth_token") and auth.get("apiProvider") == "firstParty",
          "Claude dispatch requires first-party subscription OAuth; API-key and third-party billing are disabled")
+    need(auth.get("subscriptionType") in ("pro", "max"),
+         "Claude dispatch requires a confirmed personal Pro/Max subscription; cached account metadata is insufficient")
     code, version, _ = run([executable, "--version"], Path.cwd(), env=clean_env())
     return {"claude_path": executable, "claude_version": version.decode(errors="replace").strip(),
             "logged_in": True, "auth_method": auth["authMethod"], "api_provider": "firstParty",
+            "subscription_type": auth["subscriptionType"], "claude_route_policy": CLAUDE_ROUTE_POLICY,
+            "claude_config_dir": config_dir,
+            "api_base_url": CLAUDE_API_URL, "setting_sources": [], "live_model_request_verified": False,
             "claude_usage_remaining_percent": None, "claude_usage_reset_at": None,
-            "usage_note": "Claude CLI auth status does not expose the account's remaining quota; inspect Claude /usage.",
+            "usage_note": "Isolated authentication preflight only; no model request or subscription usage change is verified. Inspect Claude Settings > Usage for actual quota.",
             "gh_available": bool(shutil.which("gh"))}
 
 
@@ -156,6 +221,18 @@ def doctor(_args):
     result = capabilities()
     result.update(status="READY", schema_version=1, controller=str(root()), verify_python=verification_python(root()))
     return result
+
+
+def login(args):
+    executable = shutil.which("claude")
+    need(executable, "Claude Code is not installed or not on PATH")
+    # Inherit the terminal so the user can complete OAuth in their browser.
+    # This authenticates only; it neither sends a prompt nor edits settings.json.
+    config_dir = configured_claude_dir()
+    code = subprocess.call([executable, *claude_startup_args(config_dir), "auth", "login", "--claudeai"],
+                           cwd=root(), env=claude_env(config_dir))
+    need(code == 0, "Claude subscription login was not completed; no model request was sent")
+    return doctor(args)
 
 
 def iso_time(value):
@@ -306,8 +383,9 @@ def changed(state, spec):
 def clean_env():
     secret = re.compile(r"TOKEN|SECRET|PASSWORD|API_KEY|CREDENTIAL", re.I)
     return {key: value for key, value in os.environ.items()
-            if not secret.search(key) and not key.startswith(("AWS_", "AZURE_", "GOOGLE_", "GITHUB_", "OPENAI_", "ANTHROPIC_", "GIT_CONFIG_"))
-            and key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+            if not secret.search(key) and not key.startswith(("AWS_", "AZURE_", "GOOGLE_", "GITHUB_", "OPENAI_", "ANTHROPIC_", "CLAUDE_", "GIT_CONFIG_"))
+            and key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR")
+            and key.upper() not in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")}
 
 
 def verification_python(repo):
@@ -399,10 +477,12 @@ def resume(state, args):
              "resume may explicitly extend rounds only up to 10 total")
         state["max_rounds"] += extra
         need(state["round"] < state["max_rounds"], "code repair needs another implementation round; inspect failures and explicitly extend the bounded budget")
-        caps = capabilities()
+        require_claude_route(state)
+        caps = capabilities(state["claude_config_dir"])
         need(caps["claude_path"] == state["claude_path"], "Claude executable changed before code repair")
         return implement(state, feedback)
-    caps = capabilities()  # Check the same OAuth-only route again; never fall back to paid APIs.
+    require_claude_route(state)
+    caps = capabilities(state["claude_config_dir"])  # Keep the same account as well as the same isolated route.
     need(caps["claude_path"] == state["claude_path"], "Claude executable changed; inspect the run before resuming")
     extra = getattr(args, "additional_rounds", 0)
     need(type(extra) is int and 0 <= extra <= 9 and state["max_rounds"] + extra <= 10,
@@ -524,9 +604,11 @@ def finish_implementation(state, answer, folder):
 
 
 def implement(state, feedback=""):
+    require_claude_route(state)
     spec, config = frozen(state)
     while True:
         need(state["round"] < state["max_rounds"], "automatic attempt limit reached; Codex must resolve the blocker")
+        startup_args = claude_startup_args(state["claude_config_dir"])
         current(state, clean=False)
         state.update(round=state["round"] + 1, status="RUNNING")
         state["pending_feedback"] = feedback
@@ -544,7 +626,7 @@ def implement(state, feedback=""):
                   "Task path: " + state["task_path"] + "\nFrozen Spec:\n" + json.dumps(spec, ensure_ascii=False)
                   + ("\nBatch feedback from the host or Codex review:\n" + feedback if feedback else ""))
         argv = [state["claude_path"], "-p", prompt, "--output-format", "json", "--json-schema", json.dumps(schema(spec)),
-                "--safe-mode", "--permission-mode", "dontAsk", "--permission-prompts", "none",
+                *startup_args, "--permission-mode", "dontAsk", "--permission-prompts", "none",
                 "--tools", "Read,Glob,Grep,Edit,Write", "--allowedTools", "Read,Glob,Grep,Edit,Write",
                 "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--max-turns", str(state["max_turns"])]
         if state.get("session_started"):
@@ -554,7 +636,7 @@ def implement(state, feedback=""):
         state["session_started"] = True
         save(state)
         try:
-            code, out, err = run(argv, state["workspace"], timeout=state["timeout"], env=clean_env())
+            code, out, err = run(argv, state["workspace"], timeout=state["timeout"], env=claude_env(state["claude_config_dir"]))
         except ProcessInterrupted as exc:
             write(folder / "claude.json", exc.stdout)
             write(folder / "claude.stderr", exc.stderr)
@@ -596,7 +678,7 @@ def start(args):
     need(all(row["command"] in config["allowed_checks"] for row in spec["checks"]), "Spec contains an unapproved check command")
     base_sha = snapshot(args.base, repo)
     baseline_ready(repo, base_sha)
-    caps = capabilities()
+    caps = capabilities(configured_claude_dir(config))
     with working(repo):
         previous_raw = workflow.at(base_sha, task, optional=True)
     if previous_raw is not None and previous_raw != raw:
@@ -614,6 +696,8 @@ def start(args):
              "round": 0, "max_rounds": args.max_rounds, "max_turns": args.max_turns, "timeout": args.timeout,
              "session_id": str(uuid.uuid4()), "session_started": False,
              "claude_path": caps["claude_path"], "claude_version": caps["claude_version"], "status": "RUNNING",
+             "claude_route_policy": CLAUDE_ROUTE_POLICY,
+             "claude_config_dir": caps["claude_config_dir"], "claude_subscription_type": caps["subscription_type"],
              "verify_python": verification_python(repo),
              "controller_changes_excluded": bool(git(repo, "status", "--porcelain", "-z"))}
     write(location / "spec.json", raw)
@@ -1009,6 +1093,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor").set_defaults(handler=doctor)
+    sub.add_parser("login", help="sign in to a personal Claude subscription with gateway settings excluded; sends no prompt").set_defaults(handler=login)
     budget_parser = sub.add_parser("budget", help="read or record manual account quota observations; never queries a billing API")
     budget_parser.add_argument("--provider", choices=("codex", "claude"))
     budget_parser.add_argument("--remaining-percent", type=float)

@@ -20,9 +20,19 @@ start 在 `.ai-workflow/runs/<task>-<unique>/` 建立独立 Git worktree 和 `co
 
 CLI 退出码：0 为操作成功，1 为阻塞/失败，2 为可恢复暂停；退出 2 后读取 state 的具体原因并保留检查点。
 
-Claude safe-mode 禁用自动加载的扩展、Hooks 和个人/项目自定义；宿主明确要求读取 CLAUDE.md 和冻结 Spec。只提供 Read/Glob/Grep/Edit/Write，不开放 Bash、MCP、GitHub，也不使用权限绕过。文件工具限制不是完整 OS 文件隔离，仍须避免将凭据或真实数据放入上下文。
+Claude safe-mode 禁用自动加载的扩展和 Hooks，但**不会隔离认证和 settings.env**。本项目配置的 `claude_config_dir=~/.claude-personal` 复用已登录的个人账户，与用户终端的 `claude-personal` 一致；学校账户和默认目录不作为回退。其他机器应明确选择自己的个人账户目录，不需要复制凭据。选定目录写入 run，续接保持同一账户。
 
-Codex 的受限 shell 可能阻止 Git 元数据写入、Claude 本机会话保存或 Gradle 缓存/原生库访问。遇到这类真实错误时，GPT 使用执行工具现有的审批机制取得必要访问；不要反复调用模型或改用权限绕过参数。本次临时仓库的真实 Claude 验证在放行本机登录与会话访问后通过。
+调度器同时使用 `--setting-sources ''` 排除 user/project/local 设置，清除继承的 API 凭据、供应商选择与代理变量，并固定官方 API 地址。预检、新调用和续接使用同一套参数；不修改用户原来的学校代理配置。发现 managed 文件、选定目录的远端策略缓存或 macOS 管理偏好时先停止核查，不绕过组织策略。
+
+隔离后必须实际报告 firstParty 订阅认证（当前 CLI 的 `authMethod=claude.ai`）和个人 Pro/Max 订阅；缓存账户资料不足以通过。先检查选定的账户目录，已登录则直接复用；仅在确实缺少有效登录时，宿主运行以下命令，由用户在浏览器完成订阅授权；此命令不发送模型请求：
+
+```sh
+python3 scripts/ai_dispatch.py login
+```
+
+宿主明确要求读取 CLAUDE.md 和冻结 Spec。只提供 Read/Glob/Grep/Edit/Write，不开放 Bash、MCP、GitHub，也不使用权限绕过。文件工具限制不是完整 OS 文件隔离，仍须避免将凭据或真实数据放入上下文。
+
+Codex 的受限 shell 可能阻止 Git 元数据写入、Claude 本机会话保存或 Gradle 缓存/原生库访问。遇到这类真实错误时，GPT 使用执行工具现有的审批机制取得必要访问；不要反复调用模型或改用权限绕过参数。初始真实 CLI 验证证明了文件实现能力，但后来发现全局学校代理，不能作为订阅链路通过的证据，见 [验证更正](verification.md)。
 
 ## 宿主检查与 GPT 审查
 
@@ -64,7 +74,7 @@ python3 scripts/ai_dispatch.py status --run <RUN_DIR>
 python3 scripts/ai_dispatch.py resume --run <RUN_DIR>
 ```
 
-resume 按记录的 UUID 续接，不用全局 `--continue`。恢复前重核 OAuth、基线、Spec 与修改范围。若已消耗有限轮数，先审查原因，再显式增加合理轮数，例如 `--additional-rounds 1`；总上限 10。增加轮数不是恢复额度。
+resume 按记录的 UUID 续接，不用全局 `--continue`。恢复前重核隔离后的订阅认证、基线、Spec 与修改范围。缺少 `personal-subscription-v1` 路由记录的历史 run 不能再调用模型；保留已有代码与日志，经审查后从保留的成果建立新任务和订阅会话，不重新标记历史调用。宿主检查仍可独立恢复。若已消耗有限轮数，先审查原因，再显式增加合理轮数，例如 `--additional-rounds 1`；总上限 10。增加轮数不是恢复额度。
 
 PAUSED_ENVIRONMENT 的恢复先检查保留的实现和证据，直接重跑宿主检查；仅后续确实发现代码问题、需要 Claude 修复时，才检查 OAuth 和剩余实现轮数。
 
@@ -90,3 +100,5 @@ publish 生成绑定受审 head/base 的 draft PR，成功后附加 PR 到当前
 所有运行记录保存在被忽略的 `.ai-workflow/`，不提交私人日志。包绑定完整 Diff、Spec、报告和 head/base 哈希；原始宿主日志也有校验。Diff 超预算明确停止，不能截断后宣称全面审查。
 
 认证、工程审查和用户验收不同：本地 JSON 是证据记录，不认证模型身份；自动检查不替代真机、真实服务和用户验收。交付说明实际检查、未覆盖范围和可复现启动方式即可。
+
+认证隔离依据：[Claude CLI 参数](https://code.claude.com/docs/en/cli-reference)、[认证优先级](https://code.claude.com/docs/en/authentication)、[设置优先级](https://code.claude.com/docs/en/settings)。`doctor` 只做认证预检，不发送模型请求，也不证明订阅 Usage 已实际增加。
