@@ -513,6 +513,15 @@ def resume(state, args):
         if turn_exhausted(result, state) and not quota_limit(events, raw, stderr):
             state["recovered_blocked_reason"] = state.get("reason", "")
             pause(state, "PAUSED_INTERRUPTED", "Claude reached its per-call turn limit; partial work preserved.", folder)
+        elif (not quota_limit(events, raw, stderr)
+              and state.get("last_failure") == "required checks failed; see round logs"
+              and state.get("check_round") == state["round"]
+              and state.get("check_summary", {}).get("FAIL", 0) > 0
+              and state["round"] >= state["max_rounds"]):
+            answer, retained_folder = retained_answer(state)
+            need(answer.get("status") == "COMPLETED" and retained_folder == folder,
+                 "missing completed implementation evidence for check-budget recovery")
+            pause(state, "PAUSED_INTERRUPTED", "Host checks exhausted the round budget; explicit bounded extension required.", folder)
     need(state["status"] in ("PAUSED_LIMIT", "PAUSED_INTERRUPTED", "PAUSED_ENVIRONMENT"), "only a paused implementation can resume")
     current(state, clean=False)
     spec, _ = frozen(state)
@@ -650,6 +659,8 @@ def finish_implementation(state, answer, folder):
         feedback = "Required host checks failed. Fix the complete batch:\n" + "\n".join(failures)
         state["last_failure"] = "required checks failed; see round logs"
         state["pending_feedback"] = feedback
+        if state["round"] >= state["max_rounds"]:
+            return pause(state, "PAUSED_INTERRUPTED", "Host checks exhausted the round budget; inspect failures and explicitly extend before repair.", folder), ""
         save(state)
         return None, feedback
     if paths:

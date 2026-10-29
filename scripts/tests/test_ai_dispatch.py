@@ -280,6 +280,33 @@ class QuotaCheckpointTests(unittest.TestCase):
             dispatch.resume(self.state, SimpleNamespace(additional_rounds=0))
         run.assert_not_called()
 
+    def test_legacy_failed_check_budget_requires_retained_answer_and_explicit_extension(self):
+        self.state.update(status="BLOCKED", round=3, session_started=True, check_round=3,
+                          check_summary={"FAIL": 1}, last_failure="required checks failed; see round logs",
+                          pending_feedback="Required host checks failed: missing test package")
+        folder = Path(self.temp.name) / "round-3"
+        folder.mkdir()
+        raw = json.dumps({"type": "result", "is_error": False,
+                          "session_id": self.state["session_id"]}).encode()
+        (folder / "claude.json").write_bytes(raw)
+        (folder / "claude.stderr").write_bytes(b"")
+        caps = {"claude_path": self.state["claude_path"]}
+        with self.model_call() as (run, _, _), \
+                mock.patch.object(dispatch, "retained_answer", return_value=({"status": "COMPLETED"}, folder)), \
+                mock.patch.object(dispatch, "capabilities", return_value=caps), \
+                self.assertRaisesRegex(dispatch.DispatchError, "attempt budget exhausted"):
+            dispatch.resume(self.state, SimpleNamespace(additional_rounds=0))
+        run.assert_not_called()
+        self.assertEqual(self.state["status"], "PAUSED_INTERRUPTED")
+        quota = json.dumps({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected"}}).encode()
+        with self.model_call((1, quota, b"")) as (run, _, _), \
+                mock.patch.object(dispatch, "capabilities", return_value=caps):
+            result = dispatch.resume(self.state, SimpleNamespace(additional_rounds=1))
+        self.assertEqual(result["status"], "PAUSED_LIMIT")
+        self.assertEqual(result["max_rounds"], 4)
+        self.assertEqual(result["round"], 4)
+        self.assertIn("missing test package", result["pending_feedback"])
+
     def test_resume_targets_same_session_and_rechecks_preserved_scope(self):
         self.state.update(status="PAUSED_LIMIT", round=1, session_started=True, pending_feedback="Repair previous findings")
         raw = json.dumps({"type": "result", "is_error": True, "error": {"type": "rate_limit_error"}}).encode()
@@ -602,6 +629,27 @@ class LocalPipelineTests(unittest.TestCase):
             self.assertIn("state_path", brief)
             self.assertNotIn("pending_feedback", brief)
         self.assertEqual(self.review(state, "PASS")["status"], "READY_TO_PUBLISH")
+
+    def test_final_failed_check_checkpoints_until_explicit_same_session_extension(self):
+        self.write("verify_value.py", "raise SystemExit('synthetic required check failure')\n")
+        self.git("add", "verify_value.py")
+        self.git("commit", "-qm", "Fail a required check")
+        self.base = self.git("rev-parse", "HEAD")
+        state = self.start(max_rounds=1)
+        self.assertEqual(state["status"], "PAUSED_INTERRUPTED")
+        self.assertEqual(state["round"], 1)
+        self.assertIn("synthetic required check failure", state["pending_feedback"])
+        caps = self.caps
+        with dispatch.working(self.repo), mock.patch.object(dispatch, "capabilities", return_value=caps):
+            with self.assertRaisesRegex(dispatch.DispatchError, "attempt budget exhausted"):
+                dispatch.resume(state, SimpleNamespace(additional_rounds=0))
+            state = dispatch.resume(state, SimpleNamespace(additional_rounds=1))
+        self.assertEqual(state["status"], "PAUSED_INTERRUPTED")
+        self.assertEqual(state["round"], 2)
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+        self.assertEqual(len(calls), 2)
+        args = calls[1]["args"]
+        self.assertEqual(args[args.index("--resume") + 1], state["session_id"])
 
     def test_cli_external_worktree_and_trace_policy_are_frozen(self):
         config_path = self.repo / "scripts/ai_dispatch_config.json"

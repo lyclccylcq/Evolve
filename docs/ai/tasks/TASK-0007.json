@@ -1,14 +1,15 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0007",
-  "spec_version": 1,
+  "spec_version": 2,
   "status": "READY",
   "title": "Checkpoint and resume exact-session CLI turn exhaustion",
   "objective": "Unblock TASK-0005 without losing its partial implementation or treating per-call tool exhaustion as subscription quota. Manager implements this dispatcher-only repair directly under the AGENTS exception.",
   "architecture": [
     "Classify explicit error_max_turns from the bound CLI session as PAUSED_INTERRUPTED after checking real quota signals first. Preserve logs, worktree, UUID, feedback and bounded round budget. Do not retry automatically.",
     "On explicit resume, recover legacy BLOCKED only if the exact current round logs contain the bound session error_max_turns with no quota rejection. Keep all normal auth, scope, base and frozen-spec checks. Generic failures and mismatched sessions remain blocked.",
-    "Add offline regressions for interrupted checkpoints, same-session recovery, mismatched/generic failures and quota priority. Document the behavior. No model calls in tests."
+    "Add offline regressions for interrupted checkpoints, same-session recovery, mismatched/generic failures and quota priority. Document the behavior. No model calls in tests.",
+    "A failed required host check at the final allowed round also checkpoints as PAUSED_INTERRUPTED. Legacy BLOCKED check-budget exhaustion requires the bound retained COMPLETED answer, failed current-round host summary and normal scope/auth checks. No new model call until an explicit bounded additional_rounds extension."
   ],
   "non_goals": [
     "No business implementation, authentication changes, new billing route, automatic extra rounds or production operations."
