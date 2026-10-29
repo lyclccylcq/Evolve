@@ -1,6 +1,6 @@
 # 自动调度与恢复
 
-用户直接向 Codex 提开发需求。当前 GPT 完成设计和任务边界，在 Claude 桌面 Code 页的可见会话中交接实现，再独立审查与验证。双方复用现有订阅账户，不需要新增 API Key。
+用户直接向 Codex 提开发需求。当前 GPT 完成设计和任务边界，CLI 自动交接 Claude 实现及批量修订，再由 GPT 独立审查与验证。保留 Claude 会话历史和项目工作记录，复用双方订阅账户，不启动额外 GPT 会话或 API。
 
 ## 开始任务
 
@@ -16,13 +16,34 @@ python3 scripts/ai_dispatch.py start --task docs/ai/tasks/TASK-NNNN.json --base 
 
 `--base` 使用实际确认的已提交基线。面向远端 PR 时先 fetch 并使用最新 `origin/main`；不能无声排除需求依赖的未提交内容。
 
-start 在 `.ai-workflow/runs/<task>-<unique>/` 保存冻结 Spec、可信配置和交接记录，创建独立 `codex/` 分支。桌面模式的实际 Git 工作树位于配置的 `~/.claude-worktrees/Evolve/<task>-<unique>/`，避免 iCloud 桌面配额或文件选择器限制；原项目不移动。完整路径由冻结配置绑定，不能改 state 指向其他目录。CLI 和未配置外部目录的旧 run 仍在各自记录目录下使用 worktree。
+start 在 `.ai-workflow/runs/<task>-<unique>/` 保存冻结 Spec、可信配置和交接记录，创建独立 `codex/` 分支。新任务通过 `worktree_root` 把实际 Git 工作树放在 `~/.claude-worktrees/Evolve/<task>-<unique>/`，避免 iCloud 桌面配额；原项目不移动。路径由冻结配置绑定，不能改 state 指向其他目录。旧 run 继续按自己的冻结配置解析位置，不迁移历史工作树。
 
-默认 `claude_surface=desktop`：返回 AWAITING_DESKTOP 和 desktop-prompt.md，不启动隐藏模型进程。最多 3 轮实现批次；GPT 交接启动，用户观察运行过程，GPT 在完成或需要处理问题时再查看界面。CLI 的 max-turns/timeout 不能限制桌面执行。仅用户选择 `--surface cli` 时才使用每轮 30 turns、900 秒的终端自动调用。
+默认 `claude_surface=cli`、`workspace_trace=true`：命名会话保留原始 UUID 和持久历史；`stream-json --verbose` 将过程持续写盘，最多 3 轮，每轮 30 turns、900 秒。GPT 用执行工具启动并等待进程完成，不重复读取长输出。命令默认返回精简交接；需要完整状态时加 `--full`。显式 `--surface desktop` 保留下一节的原生实时模式，返回 AWAITING_DESKTOP；CLI 工具白名单及运行限制不控制桌面执行。
 
 CLI 退出码：0 为操作成功，1 为阻塞/失败，2 为可恢复暂停；退出 2 后读取 state 的具体原因并保留检查点。
 
-## 桌面实时工作流
+## 项目记录与 Claude 历史
+
+项目根目录 `AI_WORK/README.md` 是入口，链接每个独立工作树的 `AI_WORK/<run-id>/README.md`。任务运行时自动更新：
+
+- `task.json`：冻结任务；`progress.json`：宿主当前状态、轮次、会话和证据位置。
+- `activity.log` / `events.jsonl`：实时文件工具名称、相对路径、宿主检查与状态；不复制代码参数、工具返回内容或模型思考。
+- `SESSION.md`：会话名称、原始 UUID、账户配置目录和打开历史的命令。
+- README 链接各轮完整 prompt、原始 JSONL 流、stderr、实现方交接、宿主检查报告、完整 Diff 包及 GPT 审查。原始流沿用 `claude.json` 文件名，内容为逐行 JSON。
+
+完整原始记录在 `.ai-workflow/`；可读目录是宿主生成的便捷镜像，不作为 PASS 权威来源。两者被 Git 忽略，文件按私有权限写入；不把日志或真实数据提交到仓库。`RUNNING`、`CHECKING`、`AWAITING_REVIEW`、`READY_TO_PUBLISH` 分别表示执行中、宿主检查中、等待 GPT 审查、技术审查通过；Claude 说完成不等于验证通过。
+
+保留 CLI 默认会话持久化，禁止 `--no-session-persistence`。修订继续使用原 UUID。技术审查结束后，GPT 在 TTY 运行：
+
+```sh
+python3 scripts/ai_dispatch.py open-history --run <RUN_DIR>
+```
+
+该命令预检同一订阅配置，使用官方 `claude --desktop --resume <session-id>` 打开已结束的同一会话，不发送实现提示词。打开失败保留已有结果和审查状态；成功只记录请求打开，首次联调仍须实际观察桌面历史。官方也支持在 Desktop 输入 `/resume`。不要在 CLI 运行时打开或在桌面与 CLI 同时继续编辑；后续 CLI 修订前先停止桌面继续执行。GPT 不在运行期间巡检桌面，只在完成或问题需要处理时查看。
+
+**实际验证边界：** 流式落盘、相同 UUID 修订、打开历史的参数和失败保留均有离线回归；个人 CLI 当前未登录，新的真实订阅调用和桌面导入仍待一次官方 CLI 授权后的联调。桌面已登录 Pro 不等于 CLI 已登录。依据：[CLI 会话与输出参数](https://code.claude.com/docs/en/cli-reference)、[CLI 历史转到 Desktop](https://code.claude.com/docs/en/desktop)。
+
+## 可选桌面实时工作流
 
 1. GPT 读取 start 返回的工作目录、分支、`desktop_session_title` 和 `desktop_prompt_path`，运行以下命令。它通过官方 `claude://code/new` 接口打开原生 Code 页，并预填完整冻结提示词与工作目录；不依赖另一份 CLI 登录，也不自动发送。原始提示词哈希必须一致，超过 12,000 字符时停止并由 GPT 经原生 UI 完整粘贴，不截断：
 
@@ -52,9 +73,9 @@ resume 恢复当前桌面交接轮次，不调用 CLI 模型、不生成虚假�
 
 官方依据：[桌面任务链接](https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link)、[桌面 Code、工作树与会话](https://code.claude.com/docs/en/desktop)。工作区确认和发送由 GPT 在真实原生 UI 完成；原生桌面执行满足工作中实时可见。
 
-## 可选 CLI 模式
+## 默认 CLI 模式与订阅认证
 
-Claude safe-mode 禁用自动加载的扩展和 Hooks，但**不会隔离认证和 settings.env**。本项目配置的 `claude_config_dir=~/.claude-personal` 复用已登录的个人账户，与用户终端的 `claude-personal` 一致；学校账户和默认目录不作为回退。其他机器应明确选择自己的个人账户目录，不需要复制凭据。选定目录写入 run，续接保持同一账户。
+Claude safe-mode 禁用自动加载的扩展和 Hooks，但**不会隔离认证和 settings.env**。本项目固定 `claude_config_dir=~/.claude-personal`，与用户终端的 `claude-personal` 一致；学校账户和默认目录不作为回退。其他机器应明确选择自己的个人账户目录，不复制凭据。选定目录写入 run，续接保持同一账户；不能假设历史上登录过就始终有效。
 
 调度器同时使用 `--setting-sources ''` 排除 user/project/local 设置，清除继承的 API 凭据、供应商选择与代理变量，并固定官方 API 地址。预检、新调用和续接使用同一套参数；不修改用户原来的学校代理配置。发现 managed 文件、选定目录的远端策略缓存或 macOS 管理偏好时先停止核查，不绕过组织策略。
 
@@ -64,7 +85,7 @@ Claude safe-mode 禁用自动加载的扩展和 Hooks，但**不会隔离认证�
 python3 scripts/ai_dispatch.py login
 ```
 
-宿主明确要求读取 CLAUDE.md 和冻结 Spec。只提供 Read/Glob/Grep/Edit/Write，不开放 Bash、MCP、GitHub，也不使用权限绕过。文件工具限制不是完整 OS 文件隔离，仍须避免将凭据或真实数据放入上下文。
+宿主明确要求读取 CLAUDE.md 和冻结 Spec。启用 restricted，并只提供 Read/Glob/Grep/Edit/Write，把内置文件工具限于工作目录；不开放 Bash、MCP、GitHub，也不使用权限绕过。仍须避免将凭据或真实数据放入上下文。宿主负责写 `AI_WORK/`，Claude 只改任务允许的实现文件。
 
 Codex 的受限 shell 可能阻止 Git 元数据写入、Claude 本机会话保存或 Gradle 缓存/原生库访问。遇到这类真实错误时，GPT 使用执行工具现有的审批机制取得必要访问；不要反复调用模型或改用权限绕过参数。初始真实 CLI 验证证明了文件实现能力，但后来发现全局学校代理，不能作为订阅链路通过的证据，见 [验证更正](verification.md)。
 
@@ -90,6 +111,7 @@ REVISE 自动交回原 session，重跑必要检查，产生新 head 和新 pack
 
 | 状态 | 当前 GPT 的下一步 |
 | --- | --- |
+| RUNNING / CHECKING | 等待执行完成；仅异常时读取相关片段，不巡检桌面或反复读取完整流 |
 | AWAITING_DESKTOP | 完成交接后由用户观察；收到完成信号或问题通知再看界面，核对完成后 collect-desktop |
 | AWAITING_REVIEW | 审查完整稳定批次，记录真实结论 |
 | READY_TO_PUBLISH | 交付已审分支及验证结果；按当前授权决定是否发布 PR |
@@ -132,7 +154,7 @@ publish 生成绑定受审 head/base 的 draft PR，成功后附加 PR 到当前
 
 ## 证据与限制
 
-所有运行记录保存在被忽略的 `.ai-workflow/`，不提交私人日志。包绑定完整 Diff、Spec、报告和 head/base 哈希；原始宿主日志也有校验。Diff 超预算明确停止，不能截断后宣称全面审查。
+权威运行记录保存在被忽略的 `.ai-workflow/`，可读入口在同样被忽略的 `AI_WORK/`。包绑定完整 Diff、Spec、报告和 head/base 哈希；原始宿主日志也有校验。Diff 超预算明确停止，不能截断后宣称全面审查。
 
 认证、工程审查和用户验收不同：本地 JSON 是证据记录，不认证模型身份；自动检查不替代真机、真实服务和用户验收。交付说明实际检查、未覆盖范围和可复现启动方式即可。
 

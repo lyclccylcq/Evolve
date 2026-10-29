@@ -28,6 +28,8 @@ from types import SimpleNamespace
 from urllib.parse import urlencode
 
 import ai_workflow as workflow
+import ai_process
+import ai_trace
 
 
 CLAUDE_ROUTE_POLICY = "personal-subscription-v1"
@@ -50,8 +52,13 @@ def need(condition, message):
         raise DispatchError(message)
 
 
-def run(argv, cwd, timeout=60, env=None):
+def run(argv, cwd, timeout=60, env=None, stream=None):
     """Capture subprocess output; never interpolate shell text or leave children running."""
+    if stream:
+        try:
+            return ai_process.capture(argv, cwd, timeout, env, **stream)
+        except ai_process.Interrupted as exc:
+            raise ProcessInterrupted("process timed out or interrupted: " + str(argv[0]), exc.stdout, exc.stderr) from exc
     process = subprocess.Popen([str(x) for x in argv], cwd=cwd, env=env,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                start_new_session=True)
@@ -90,6 +97,7 @@ def save(state):
     temp = target.with_suffix(".tmp")
     write(temp, json_bytes(state))
     temp.replace(target)
+    ai_trace.sync(state)
 
 
 @contextlib.contextmanager
@@ -129,6 +137,7 @@ def load_config(raw):
     need(type(data.get("schema_version")) is int and data["schema_version"] == 1,
          "unsupported dispatcher config")
     checks = data.get("allowed_checks")
+    need(type(data.get("workspace_trace", False)) is bool, "workspace_trace must be a boolean")
     need(isinstance(checks, dict) and checks, "trusted config needs allowed_checks")
     for command, argv in checks.items():
         need(workflow.text(command) and isinstance(argv, list) and argv
@@ -149,12 +158,12 @@ def configured_claude_dir(config=None):
 def run_workspace(location, surface, config):
     # Native folder pickers can refuse new folders on a full iCloud Desktop.
     # Keep app worktrees on the local volume when explicitly configured.
-    value = config.get("desktop_worktree_root") if surface == "desktop" else None
+    value = config.get("worktree_root", config.get("desktop_worktree_root") if surface == "desktop" else None)
     if value is None:
         return Path(location) / "worktree"
-    need(workflow.text(value) and "\x00" not in value, "invalid Desktop worktree root")
+    need(workflow.text(value) and "\x00" not in value, "invalid worktree root")
     parent = Path(value).expanduser()
-    need(parent.is_absolute(), "Desktop worktree root must be absolute or start with ~/")
+    need(parent.is_absolute(), "worktree root must be absolute or start with ~/")
     return parent.resolve() / Path(location).name
 
 
@@ -207,7 +216,7 @@ def capabilities(config_dir=None):
     executable = shutil.which("claude")
     need(executable, "Claude Code is not installed or not on PATH")
     code, help_raw, _ = run([executable, "--help"], Path.cwd(), env=clean_env())
-    required = (b"--safe-mode", b"--setting-sources", b"--json-schema", b"--permission-prompts", b"--tools", b"--allowedTools", b"--session-id", b"--resume")
+    required = (b"--safe-mode", b"--setting-sources", b"--json-schema", b"--permission-prompts", b"--tools", b"--allowedTools", b"--session-id", b"--resume", b"--name", b"--restricted", b"--output-format", b"--verbose", b"--desktop")
     need(code == 0 and all(flag in help_raw for flag in required),
          "Claude Code must support safe-mode/file tools/structured output; update it first")
     code, auth_raw, _ = run([executable, *claude_startup_args(config_dir), "auth", "status"], Path.cwd(), env=claude_env(config_dir))
@@ -316,7 +325,7 @@ def budget(args):
 
 def baseline_ready(repo, base_sha):
     """Workers start from commits; uncommitted bootstrap files cannot be assumed present."""
-    required = ["CLAUDE.md", "scripts/ai_dispatch.py", "scripts/ai_workflow.py", "scripts/ai_dispatch_config.json",
+    required = [".gitignore", "CLAUDE.md", "scripts/ai_dispatch.py", "scripts/ai_process.py", "scripts/ai_trace.py", "scripts/ai_workflow.py", "scripts/ai_dispatch_config.json",
                 "docs/ai/templates/task.spec.json"]
     if (Path(repo) / "scripts/verify_project.py").is_file():
         required.append("scripts/verify_project.py")
@@ -342,6 +351,7 @@ def load_state(directory):
          "trusted config snapshot altered")
     config = load_config(config_raw)
     need(state.get("workspace") == str(run_workspace(location, state.get("claude_surface", "cli"), config)), "run workspace mismatch")
+    need(state.get("trace_enabled", False) == config.get("workspace_trace", False), "workspace trace policy mismatch")
     return state
 
 
@@ -589,7 +599,8 @@ def finish_implementation(state, answer, folder):
     answer_path = folder / "completed-answer.json"
     write(answer_path, json_bytes(answer))
     state.update(completed_answer_path=str(answer_path), completed_answer_sha256=workflow.digest(answer_path.read_bytes()),
-                 completed_answer_round=state["round"], host_check_attempt=state.get("host_check_attempt", 0) + 1)
+                 completed_answer_round=state["round"], host_check_attempt=state.get("host_check_attempt", 0) + 1,
+                 status="CHECKING")
     save(state)
     current(state, clean=False)
     changed(state, spec)
@@ -599,6 +610,7 @@ def finish_implementation(state, answer, folder):
     environment_blocks = []
     for check in spec["checks"]:
         argv = config["allowed_checks"][check["command"]]
+        ai_trace.event(state, "host_check", check["id"] + ": started")
         code, out, err = run(argv, state["workspace"], state["timeout"], env=verification_env(state))
         logfile = folder / "checks" / (check["id"] + ".log")
         write(logfile, out + b"\n" + err)
@@ -606,6 +618,7 @@ def finish_implementation(state, answer, folder):
         artifacts.append({"id": check["id"], "path": str(logfile), "sha256": workflow.digest(logfile.read_bytes())})
         checks.append({"id": check["id"], "command": check["command"], "status": "PASS" if code == 0 else ("BLOCKED" if environment_check(argv, code, state["workspace"]) else "FAIL"),
                        "evidence": str(logfile) + "; exit=" + str(code) + "; sha256=" + workflow.digest(logfile.read_bytes())})
+        ai_trace.event(state, "host_check", check["id"] + ": " + checks[-1]["status"] + "; " + str(logfile))
         if environment_check(argv, code, state["workspace"]) and check["required"]:
             environment_blocks.append(check["id"] + ": verification prerequisites unavailable; see " + str(logfile))
         elif code != 0 and check["required"]:
@@ -667,8 +680,10 @@ def implement(state, feedback=""):
                   "tests are performed by the host after your response. Return the requested structured result.\n"
                   "Task path: " + state["task_path"] + "\nFrozen Spec:\n" + json.dumps(spec, ensure_ascii=False)
                   + ("\nBatch feedback from the host or Codex review:\n" + feedback if feedback else ""))
-        argv = [state["claude_path"], "-p", prompt, "--output-format", "json", "--json-schema", json.dumps(schema(spec)),
+        write(folder / "prompt.md", prompt)
+        argv = [state["claude_path"], "-p", prompt, "--output-format", "stream-json", "--verbose", "--json-schema", json.dumps(schema(spec)),
                 *startup_args, "--permission-mode", "dontAsk", "--permission-prompts", "none",
+                "--restricted", "--name", state.get("session_name", "Evolve task " + state["session_id"]),
                 "--tools", "Read,Glob,Grep,Edit,Write", "--allowedTools", "Read,Glob,Grep,Edit,Write",
                 "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--max-turns", str(state["max_turns"])]
         if state.get("session_started"):
@@ -678,7 +693,9 @@ def implement(state, feedback=""):
         state["session_started"] = True
         save(state)
         try:
-            code, out, err = run(argv, state["workspace"], timeout=state["timeout"], env=claude_env(state["claude_config_dir"]))
+            code, out, err = run(argv, state["workspace"], timeout=state["timeout"], env=claude_env(state["claude_config_dir"]),
+                stream={"stdout_path": folder / "claude.json", "stderr_path": folder / "claude.stderr",
+                        "on_line": lambda line: ai_trace.stream_event(state, line)})
         except ProcessInterrupted as exc:
             write(folder / "claude.json", exc.stdout)
             write(folder / "claude.stderr", exc.stderr)
@@ -797,6 +814,29 @@ def pause_desktop(state, args):
                  {"source": "active GPT observation of Claude Desktop", "kind": args.kind})
 
 
+def open_history(state, _args):
+    """Use the supported Desktop importer only after the CLI has stopped."""
+    need(state.get("claude_surface") == "cli" and state.get("session_started"), "no persisted CLI session to open")
+    need(state["status"] not in ("RUNNING", "CHECKING"), "wait until Claude and host checks have stopped")
+    need(re.fullmatch(r"[0-9a-fA-F-]{36}", state.get("session_id", "")), "missing exact CLI session ID")
+    need(sys.stdin.isatty(), "open-history requires a terminal; run this command in a TTY")
+    require_claude_route(state)
+    caps = capabilities(state["claude_config_dir"])
+    need(caps["claude_path"] == state["claude_path"], "Claude executable changed before opening history")
+    # --desktop accepts resume/continue and debug flags only; it sends no prompt.
+    try:
+        code = subprocess.call([state["claude_path"], "--desktop", "--resume", state["session_id"]],
+                               cwd=state["workspace"], env=claude_env(state["claude_config_dir"]), timeout=60)
+    except subprocess.TimeoutExpired as exc:
+        raise DispatchError("Desktop history launcher timed out; inspect the app before retrying") from exc
+    need(code == 0, "Claude could not open its existing Desktop history; inspect the launcher output")
+    state.update(desktop_history_open_requested=True, desktop_history_ui_verified=False,
+                 desktop_history_requested_at=datetime.now(timezone.utc).isoformat())
+    state.pop("history_open_error", None)
+    save(state)
+    return state
+
+
 def start(args):
     repo = root()
     task = workflow.task_path(args.task)
@@ -831,8 +871,12 @@ def start(args):
              "claude_route_policy": caps.get("claude_route_policy", CLAUDE_ROUTE_POLICY),
              "claude_config_dir": caps["claude_config_dir"], "claude_subscription_type": caps["subscription_type"],
              "claude_surface": surface, "desktop_session_title": "Evolve · " + spec["task_id"] + " · " + spec["title"],
+             "session_name": "Evolve · " + ident + " · " + spec["title"],
+             "trace_enabled": config.get("workspace_trace", False),
              "verify_python": verification_python(repo),
              "controller_changes_excluded": bool(git(repo, "status", "--porcelain", "-z"))}
+    if state["trace_enabled"]:
+        state["trace_dir"] = str(ai_trace.worker_dir(state))
     write(location / "spec.json", raw)
     write(location / "config.json", config_raw)
     save(state)
@@ -1212,9 +1256,12 @@ def operate(args):
         state = load_state(args.run)
         try:
             return {"review": apply_review, "repair": repair, "publish": publish, "finalize": finalize, "resume": resume,
-                    "open-desktop": open_desktop, "collect-desktop": collect_desktop, "pause-desktop": pause_desktop}[args.command](state, args)
+                    "open-desktop": open_desktop, "open-history": open_history,
+                    "collect-desktop": collect_desktop, "pause-desktop": pause_desktop}[args.command](state, args)
         except (DispatchError, workflow.ContractError, OSError, UnicodeError, TypeError, KeyError) as exc:
-            if args.command == "resume" and state["status"] in ("PAUSED_LIMIT", "PAUSED_INTERRUPTED", "PAUSED_ENVIRONMENT"):
+            if args.command == "open-history":
+                state["history_open_error"] = str(exc)  # Never invalidate a finished implementation for a UI failure.
+            elif args.command == "resume" and state["status"] in ("PAUSED_LIMIT", "PAUSED_INTERRUPTED", "PAUSED_ENVIRONMENT"):
                 # A transient auth failure or exhausted round budget must not
                 # destroy the checkpoint required for a later explicit resume.
                 state["resume_error"] = str(exc)
@@ -1243,10 +1290,12 @@ def main(argv=None):
     start_parser.add_argument("--max-rounds", type=int, default=3)
     start_parser.add_argument("--max-turns", type=int, default=30)
     start_parser.add_argument("--timeout", type=float, default=900)
+    start_parser.add_argument("--full", action="store_true", help="print full state instead of a compact handoff")
     start_parser.set_defaults(handler=start)
-    for name in ("status", "review", "repair", "publish", "finalize", "resume", "open-desktop", "collect-desktop", "pause-desktop"):
+    for name in ("status", "review", "repair", "publish", "finalize", "resume", "open-desktop", "open-history", "collect-desktop", "pause-desktop"):
         command = sub.add_parser(name)
         command.add_argument("--run", required=True)
+        command.add_argument("--full", action="store_true", help="print the complete saved state")
         if name == "review": command.add_argument("--review", required=True)
         if name == "repair": command.add_argument("--feedback", required=True)
         if name == "collect-desktop": command.add_argument("--assessment", required=True)
@@ -1263,7 +1312,16 @@ def main(argv=None):
         result = args.handler(args)
     except (DispatchError, workflow.ContractError, OSError, UnicodeError, ValueError, TypeError, KeyError) as exc:
         result = {"schema_version": 1, "status": "BLOCKED", "reason": str(exc)}
-    print(json.dumps(result, ensure_ascii=False))
+    printed = result
+    if result.get("run_dir") and not getattr(args, "full", False):
+        fields = ("status", "task_id", "run_dir", "workspace", "round", "session_id", "session_name", "trace_dir",
+                  "summary", "reason", "resume_error", "history_open_error", "desktop_history_open_requested",
+                  "packet_dir", "report_path", "review_path", "desktop_prompt_path", "desktop_session_title", "limits")
+        printed = {key: result[key] for key in fields if key in result}
+        printed["state_path"] = str(Path(result["run_dir"]) / "state.json")
+    print(json.dumps(printed, ensure_ascii=False))
+    if args.command == "open-history" and result.get("history_open_error"):
+        return 1
     if result["status"] in ("PAUSED_LIMIT", "PAUSED_INTERRUPTED", "PAUSED_ENVIRONMENT"):
         return 2
     return 1 if result["status"] in ("BLOCKED", "DELIVERY_FAILED") else 0

@@ -1,7 +1,9 @@
 {
   "schema_version": 1,
   "claude_config_dir": "~/.claude-personal",
-  "claude_surface": "desktop",
+  "claude_surface": "cli",
+  "workspace_trace": true,
+  "worktree_root": "~/.claude-worktrees/Evolve",
   "desktop_worktree_root": "~/.claude-worktrees/Evolve",
   "allowed_checks": {
     "python3 scripts/ai_workflow.py validate": ["python3", "scripts/ai_workflow.py", "validate"],

@@ -2,11 +2,11 @@
 
 ## 角色与入口
 
-默认由当前 Codex/GPT 会话按 [工作流](docs/ai/automation.md) 规划、调度、审查和独立验证。Claude 在用户可见的桌面 Code 会话及独立工作树中实现 READY Spec 与集中反馈，不填写自己的 GPT PASS，不改变验收标准。只使用文件工具实现，宿主负责执行测试、Git 和证据生成。保留同一会话中的读取、编辑、结果记录；不另开隐藏会话、子代理或工作流。
+默认由当前 Codex/GPT 会话按 [工作流](docs/ai/automation.md) 规划、调度、审查和独立验证。Claude 在个人订阅 CLI 的持久命名会话及独立工作树中实现 READY Spec 与集中反馈，不填写自己的 GPT PASS，不改变验收标准。只使用文件工具实现，宿主负责执行测试、Git 和证据生成。复用同一 session UUID；不另开会话、子代理或工作流。
 
-手动 Claude 会话可用 `/implement-task docs/ai/tasks/TASK-NNNN.json`；除非用户主动选择，Codex 通过桌面 UI 交接，用户无需切换工具。可选 CLI 模式才使用 safe-mode、空 setting-sources 和工具白名单；safe-mode 单独不能隔离学校代理。桌面执行使用应用自身订阅登录，CLI 启动器预检与实际桌面账户分开核实。
+手动 Claude 会话可用 `/implement-task docs/ai/tasks/TASK-NNNN.json`。默认由宿主自动交接，启用 safe-mode、restricted、空 setting-sources 和文件工具白名单；safe-mode 单独不能隔离学校代理。宿主按个人 CLI 订阅认证预检，不复用学校 API。可选原生桌面模式使用应用自身登录，CLI 和桌面认证分开核实。
 
-用户负责观察运行中的桌面会话，GPT 不持续读取界面。实现完成或遇到阻塞时，在当前会话清楚报告结果或具体需要处理的问题；保留文件、AC 证据、风险和未运行检查的简短摘要，供 GPT 一次性接手。
+用户要求保留 Claude 会话历史和项目工作记录。宿主持久保存原始流、任务与检查，在 `AI_WORK/` 写可读进度和操作摘要，结束后可将同一会话打开到桌面。Claude 不修改这些宿主记录。GPT 不持续读取界面。实现完成或遇到阻塞时，清楚报告文件、AC 证据、风险和未运行检查，供 GPT 一次性接手。
 
 ## 项目与检查
 

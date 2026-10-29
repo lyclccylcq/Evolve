@@ -1,5 +1,6 @@
 """Offline dispatcher tests: quota checkpoints, exact sessions and trusted execution."""
 import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -19,7 +20,7 @@ from test_ai_workflow import TASK, spec
 
 class AuthAndConfigTests(unittest.TestCase):
     def auth_capabilities(self, auth):
-        help_raw = b"--safe-mode --setting-sources --json-schema --permission-prompts --tools --allowedTools --session-id --resume"
+        help_raw = b"--safe-mode --setting-sources --json-schema --permission-prompts --tools --allowedTools --session-id --resume --name --restricted --output-format --verbose --desktop"
         responses = [(0, help_raw, b""), (0, json.dumps(auth).encode(), b""), (0, b"Claude Test", b"")]
         with mock.patch.object(dispatch.shutil, "which", return_value="/tmp/fake-claude"), \
                 mock.patch.object(dispatch, "managed_claude_sources", return_value=[]), \
@@ -103,7 +104,7 @@ class AuthAndConfigTests(unittest.TestCase):
                 "import json, os, pathlib, sys\n"
                 "args = sys.argv[1:]\n"
                 "if '--help' in args:\n"
-                "    print('--safe-mode --setting-sources --json-schema --permission-prompts --tools --allowedTools --session-id --resume')\n"
+                "    print('--safe-mode --setting-sources --json-schema --permission-prompts --tools --allowedTools --session-id --resume --name --restricted --output-format --verbose --desktop')\n"
                 "elif '--version' in args:\n"
                 "    print('Offline auth fake')\n"
                 "else:\n"
@@ -308,7 +309,7 @@ class LocalPipelineTests(unittest.TestCase):
         self.git("init", "-q")
         self.git("config", "user.name", "Workflow Test")
         self.git("config", "user.email", "test@example.invalid")
-        self.write(".gitignore", ".ai-workflow/\n__pycache__/\n")
+        self.write(".gitignore", ".ai-workflow/\nAI_WORK/\n__pycache__/\n")
         self.write("CLAUDE.md", "Implement only the scoped task; the host owns all checks.\n")
         source = Path(dispatch.__file__).resolve().parent
         for path in source.rglob("*"):
@@ -320,6 +321,7 @@ class LocalPipelineTests(unittest.TestCase):
         self.write("scripts/ai_dispatch_config.json", json.dumps({
             "schema_version": 1,
             "claude_config_dir": str(self.location / "personal-account"),
+            "workspace_trace": True,
             "allowed_checks": {"python3 verify_value.py": [sys.executable, "verify_value.py"]},
             "completion_policy": {"merge_authorized": False},
         }))
@@ -342,6 +344,9 @@ class LocalPipelineTests(unittest.TestCase):
             "assert not os.environ.get('ANTHROPIC_AUTH_TOKEN') and not os.environ.get('CLAUDE_CODE_USE_VERTEX')\n"
             "flag = '--resume' if '--resume' in args else '--session-id'\n"
             "session = args[args.index(flag) + 1]\n"
+            "assert args[args.index('--output-format') + 1] == 'stream-json' and '--verbose' in args\n"
+            "assert '--restricted' in args and '--name' in args and '--no-session-persistence' not in args\n"
+            "print(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Edit', 'input': {'file_path': 'src/value.py', 'old_string': 'private sample'}}]}}), flush=True)\n"
             "value = 3 if flag == '--resume' else 2\n"
             "pathlib.Path('src/value.py').write_text('def value():\\n    return ' + str(value) + '\\n')\n"
             "with pathlib.Path(" + repr(str(self.calls)) + ").open('a') as output:\n"
@@ -529,7 +534,68 @@ class LocalPipelineTests(unittest.TestCase):
         self.assertIn(sys.executable, log)
         with dispatch.working(self.repo):
             self.assertEqual(dispatch.load_state(state["run_dir"])["head_sha"], state["head_sha"])
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(dispatch.main(["status", "--run", state["run_dir"]]), 0)
+            brief = json.loads(output.getvalue())
+            self.assertEqual(brief["session_id"], state["session_id"])
+            self.assertIn("state_path", brief)
+            self.assertNotIn("pending_feedback", brief)
         self.assertEqual(self.review(state, "PASS")["status"], "READY_TO_PUBLISH")
+
+    def test_cli_external_worktree_and_trace_policy_are_frozen(self):
+        config_path = self.repo / "scripts/ai_dispatch_config.json"
+        config = json.loads(config_path.read_text())
+        config["worktree_root"] = str(self.location / "local-cli-worktrees")
+        config_path.write_text(json.dumps(config))
+        self.git("add", "scripts/ai_dispatch_config.json")
+        self.git("commit", "-qm", "Use a local worktree for traced CLI tasks")
+        self.base = self.git("rev-parse", "HEAD")
+        state = self.start()
+        self.assertEqual(state["status"], "AWAITING_REVIEW", state.get("reason"))
+        self.assertEqual(Path(state["workspace"]).parent, self.location / "local-cli-worktrees")
+        self.assertTrue((Path(state["trace_dir"]) / "README.md").is_file())
+        with dispatch.working(self.repo):
+            dispatch.load_state(state["run_dir"])
+            state["trace_enabled"] = False
+            dispatch.save(state)
+            with self.assertRaisesRegex(dispatch.DispatchError, "trace policy mismatch"):
+                dispatch.load_state(state["run_dir"])
+
+    def test_cli_history_opens_exact_finished_session_without_another_model_call(self):
+        state = self.start()
+        self.assertEqual(state["status"], "AWAITING_REVIEW", state.get("reason"))
+        trace = Path(state["trace_dir"])
+        self.assertIn("Edit src/value.py", (trace / "activity.log").read_text())
+        self.assertNotIn("private sample", (trace / "activity.log").read_text())
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "?? " + TASK)
+        with mock.patch.object(dispatch.sys.stdin, "isatty", return_value=True), \
+                mock.patch.object(dispatch, "capabilities", return_value=self.caps), \
+                mock.patch.object(dispatch.subprocess, "call", return_value=0) as launch:
+            result = dispatch.open_history(state, SimpleNamespace())
+        self.assertTrue(result["desktop_history_open_requested"])
+        self.assertFalse(result["desktop_history_ui_verified"])
+        self.assertEqual(launch.call_args.args[0], [str(self.fake), "--desktop", "--resume", state["session_id"]])
+        self.assertEqual(launch.call_args.kwargs["env"]["CLAUDE_CONFIG_DIR"], state["claude_config_dir"])
+        self.assertEqual(len(self.calls.read_text().splitlines()), 1)
+
+    def test_history_launcher_failure_preserves_finished_evidence(self):
+        state = self.start()
+        with dispatch.working(self.repo), mock.patch.object(dispatch.sys.stdin, "isatty", return_value=True), \
+                mock.patch.object(dispatch, "capabilities", return_value=self.caps), \
+                mock.patch.object(dispatch.subprocess, "call", return_value=1):
+            result = dispatch.operate(SimpleNamespace(command="open-history", run=state["run_dir"]))
+        self.assertEqual(result["status"], "AWAITING_REVIEW")
+        self.assertIn("could not open", result["history_open_error"])
+        self.assertEqual(result["packet_dir"], state["packet_dir"])
+
+    def test_running_session_cannot_open_in_desktop(self):
+        state = self.start()
+        state["status"] = "RUNNING"
+        with mock.patch.object(dispatch.subprocess, "call") as launch, \
+                self.assertRaisesRegex(dispatch.DispatchError, "wait until"):
+            dispatch.open_history(state, SimpleNamespace())
+        launch.assert_not_called()
 
     def test_revise_reuses_exact_session_and_rebuilds_evidence(self):
         state = self.start()
