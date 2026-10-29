@@ -8,12 +8,14 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -156,18 +158,21 @@ public class TimerService extends Service {
         long late = SystemClock.uptimeMillis() - tickDueAt;
         if (late > STALL_MS) Prefs.recordTimerStall(this, late);
         WorkoutTimer timer = WorkoutTimer.get();
+        // 息屏时这里可能很晚才跑到，准时的提醒靠 RestAlarm 的闹钟；这里只是兜底，提醒过了就不会再震
         if (timer.mode() == WorkoutTimer.Mode.REST && timer.restRemainingMs() <= 0) {
-            String next = timer.restNext();
-            alert("休息结束", next.isEmpty() ? "开始下一组" : "下一组：" + next, 60_000);
-            timer.restEnded(this);
+            RestAlarm.deliver(this, RestDeadline.ANY);
             return; // restEnded 会触发 sync → update
         }
         if (timer.shouldAlertTarget()) {
             Models.SessionExercise ex = timer.exercise();
             String target = ex == null ? "" : Kinds.isTimed(ex) ? ex.targetReps : timer.targetSec() + " 秒";
             // 计时还在走，提醒只短暂挂一会儿，免得和计时通知折叠在一起太久
-            alert((ex == null ? "计时" : ex.name) + " 达到目标", "已经 " + target + "，可以点「完成」记录", 15_000);
-            NotificationManagerCompat.from(this).notify(ID_TIMER, buildNotification());
+            alert(this, (ex == null ? "计时" : ex.name) + " 达到目标", "已经 " + target + "，可以点「完成」记录", 15_000);
+            try {
+                NotificationManagerCompat.from(this).notify(ID_TIMER, buildNotification());
+            } catch (SecurityException ignored) {
+                // 通知权限被收回：计时照常，只是通知不刷新
+            }
         }
         floating.refreshTime();
         long delay = untilNextSecond(timer);
@@ -209,7 +214,7 @@ public class TimerService extends Service {
                 .setSilent(true)
                 .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setContentIntent(openApp());
+                .setContentIntent(openApp(this));
         if (live) {
             // 请求升级为实时活动（Notification.EXTRA_REQUEST_PROMOTED_ONGOING，SDK 36 里还没有这个常量）
             Bundle extras = new Bundle();
@@ -282,10 +287,16 @@ public class TimerService extends Service {
         return v;
     }
 
-    /** 休息结束 / 达到目标：轻微震动两下 + 弹出提醒 */
-    private void alert(String title, String text, long timeoutMs) {
-        vibrate(this);
-        Notification n = new NotificationCompat.Builder(this, CHANNEL_ALERT)
+    /** 休息结束（RestAlarm 已经确认只提醒这一次）：可能是闹钟刚把进程拉起来，服务没在跑 */
+    static void alertRestEnded(Context context, String next) {
+        createChannels(context);
+        alert(context, "休息结束", next.isEmpty() ? "开始下一组" : "下一组：" + next, 60_000);
+    }
+
+    /** 休息结束 / 达到目标：轻微震动两下 + 弹出提醒（提醒频道本身不震动，不会震两遍） */
+    private static void alert(Context context, String title, String text, long timeoutMs) {
+        vibrate(context);
+        Notification n = new NotificationCompat.Builder(context, CHANNEL_ALERT)
                 .setSmallIcon(R.drawable.ic_fitness)
                 .setContentTitle(title)
                 .setContentText(text)
@@ -294,15 +305,19 @@ public class TimerService extends Service {
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setTimeoutAfter(timeoutMs)
-                .setContentIntent(openApp())
+                .setContentIntent(openApp(context))
                 .build();
         try {
-            NotificationManagerCompat.from(this).notify(ID_ALERT, n);
+            NotificationManagerCompat.from(context).notify(ID_ALERT, n);
         } catch (SecurityException ignored) {
             // 没有通知权限时只震动
         }
     }
 
+    /**
+     * 按闹钟类震动：息屏时普通震动可能被系统压掉。勿扰模式下是否震动仍由用户的勿扰设置（是否允许闹钟）决定
+     */
+    @SuppressWarnings("deprecation") // 带 AudioAttributes 的旧接口只在 Android 13 以下用
     public static void vibrate(Context context) {
         Vibrator vibrator;
         if (Build.VERSION.SDK_INT >= 31) {
@@ -312,7 +327,21 @@ public class TimerService extends Service {
             vibrator = context.getSystemService(Vibrator.class);
         }
         if (vibrator == null || !vibrator.hasVibrator()) return;
-        vibrator.vibrate(VibrationEffect.createWaveform(new long[]{0, 180, 120, 180}, -1));
+        long[] pattern = {0, 180, 120, 180};
+        if (Build.VERSION.SDK_INT >= 33) {
+            vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1),
+                    VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM));
+            return;
+        }
+        AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+        if (Build.VERSION.SDK_INT >= 26) {
+            vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), attrs);
+        } else {
+            vibrator.vibrate(pattern, -1, attrs);
+        }
     }
 
     private PendingIntent action(String action) {
@@ -321,14 +350,16 @@ public class TimerService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private PendingIntent openApp() {
-        Intent intent = new Intent(this, MainActivity.class)
+    private static PendingIntent openApp(Context context) {
+        Intent intent = new Intent(context, MainActivity.class)
                 .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);
     }
 
     public static void createChannels(Context context) {
+        if (Build.VERSION.SDK_INT < 26) return; // Android 8 以前没有通知频道
         NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm == null) return;
         NotificationChannel timer = new NotificationChannel(CHANNEL_TIMER, "训练计时", NotificationManager.IMPORTANCE_DEFAULT);
         timer.setDescription("组间休息和计时，常驻通知栏");
         timer.setShowBadge(false);

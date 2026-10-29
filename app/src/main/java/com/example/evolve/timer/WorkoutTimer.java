@@ -90,6 +90,8 @@ public final class WorkoutTimer {
         } catch (Exception e) {
             mode = Mode.IDLE;
         }
+        // 休息还没完：按原来的代号重新定一次闹钟（权限被收回时系统会杀掉进程并清掉闹钟）
+        if (mode == Mode.REST) RestAlarm.sync(context, true, restEndAt, restNext);
         if (mode != Mode.IDLE) TimerService.sync(context.getApplicationContext());
     }
 
@@ -155,14 +157,16 @@ public final class WorkoutTimer {
         return restNext;
     }
 
-    /** 训练页每秒调用：通知栏服务没在跑时（被系统限制），由训练页结束休息并震动 */
+    /**
+     * 训练页每秒调用：通知栏服务没在跑时（被系统限制），由训练页结束休息。
+     * 和闹钟、通知栏服务走同一个 RestAlarm.deliver，已经提醒过就不再震动
+     */
     public void checkRestEnded(Context context) {
         if (mode != Mode.REST || restRemainingMs() > 0 || TimerService.isRunning()) return;
-        TimerService.vibrate(context);
-        restEnded(context);
+        RestAlarm.deliver(context, RestDeadline.ANY);
     }
 
-    /** TimerService 发现休息时间到了 */
+    /** 休息时间到了（RestAlarm 已经处理过提醒） */
     void restEnded(Context context) {
         if (mode != Mode.REST) return;
         mode = Mode.IDLE;
@@ -303,6 +307,8 @@ public final class WorkoutTimer {
 
     private void changed(Context context) {
         save(context.getApplicationContext());
+        // 开始 / 延长休息换新闹钟；跳过、切到正向计时、休息结束都取消
+        RestAlarm.sync(context, mode == Mode.REST, restEndAt, restNext);
         for (Listener l : listeners.toArray(new Listener[0])) l.onTimerChanged();
         TimerService.sync(context.getApplicationContext());
     }

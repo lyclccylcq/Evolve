@@ -27,6 +27,7 @@ import com.example.evolve.databinding.DialogJoinBinding;
 import com.example.evolve.databinding.ItemMenuRowBinding;
 import com.example.evolve.timer.BackgroundAccess;
 import com.example.evolve.timer.FloatingTimer;
+import com.example.evolve.timer.RestAlarm;
 import com.example.evolve.timer.TimerService;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
@@ -50,6 +51,7 @@ public class SettingsActivity extends AppCompatActivity {
     private ActivitySettingsBinding b;
     private ItemMenuRowBinding lockRow;
     private ItemMenuRowBinding backgroundRow;
+    private ItemMenuRowBinding exactAlarmRow;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -155,7 +157,9 @@ public class SettingsActivity extends AppCompatActivity {
         renderFloatingTimer();
         renderLockScreen();
         renderBackground();
+        renderExactAlarm();
         TimerService.refreshFloating();
+        RestAlarm.refresh(this); // 闹钟权限可能刚改过，正在休息的话按新权限重新定
     }
 
     // ---------- 训练计时 ----------
@@ -171,6 +175,20 @@ public class SettingsActivity extends AppCompatActivity {
         backgroundRow = ItemMenuRowBinding.inflate(getLayoutInflater(), b.timerContainer, true);
         backgroundRow.title.setText("后台保持计时");
         backgroundRow.getRoot().setOnClickListener(v -> BackgroundAccess.openBatterySettings(this));
+
+        if (BackgroundAccess.needsExactAlarmAccess()) {
+            addRowDivider(b.timerContainer);
+            exactAlarmRow = ItemMenuRowBinding.inflate(getLayoutInflater(), b.timerContainer, true);
+            exactAlarmRow.title.setText("息屏准时提醒");
+            exactAlarmRow.getRoot().setOnClickListener(v -> BackgroundAccess.openExactAlarmSettings(this));
+        }
+    }
+
+    private void renderExactAlarm() {
+        if (exactAlarmRow == null) return;
+        exactAlarmRow.subtitle.setText(BackgroundAccess.canScheduleExactAlarms(this)
+                ? "已允许「闹钟和提醒」：息屏时休息结束也会准时震动"
+                : "没有允许「闹钟和提醒」，息屏较久时休息结束的震动可能晚到。点这里去开启");
     }
 
     private void renderLockScreen() {

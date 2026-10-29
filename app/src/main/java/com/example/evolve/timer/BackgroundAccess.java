@@ -1,5 +1,6 @@
 package com.example.evolve.timer;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
@@ -84,6 +85,28 @@ public final class BackgroundAccess {
                     .putExtra("package_name", pkg)
                     .putExtra("package_label", "Evolve");
             if (start(context, miui)) return;
+        }
+        openAppDetails(context);
+    }
+
+    /** Android 12 起才有「闹钟和提醒」这个特殊权限 */
+    public static boolean needsExactAlarmAccess() {
+        return Build.VERSION.SDK_INT >= 31;
+    }
+
+    /** 能不能定精确闹钟：息屏时休息结束准时震动靠它 */
+    public static boolean canScheduleExactAlarms(Context context) {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        AlarmManager am = context.getSystemService(AlarmManager.class);
+        return am != null && am.canScheduleExactAlarms();
+    }
+
+    /** 系统的「闹钟和提醒」授权页；打不开就去应用信息页 */
+    public static void openExactAlarmSettings(Context context) {
+        if (Build.VERSION.SDK_INT >= 31
+                && start(context, new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.parse("package:" + context.getPackageName())))) {
+            return;
         }
         openAppDetails(context);
     }
