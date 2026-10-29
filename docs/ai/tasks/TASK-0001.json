@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0001",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Make AI coach complete and verify requested actions before confirming success",
+  "objective": "Fix the user-reported AI coach behavior where it replies as if changes were done while no intended change was persisted. Implement an explicit plan, tool execution and per-action verification loop, with truthful completion/partial/failure results, while preserving existing Android reply/changed compatibility.",
+  "architecture": [
+    "The current Codex session owns design, trusted host checks and review; Claude implements this authorized backend repair. Read backend/app/ai.py chat, _execute_tool_calls, _run_tool and services.py first. Current guard is one regex nudge and a turn-wide changed boolean; either unrecognized wording, a repeated false confirmation or one unrelated successful write bypasses it.",
+    "Stay with the existing synchronous OpenAI Responses API and configured MODEL, store=False, encrypted reasoning continuity, existing service/database APIs and bounded tool rounds. Consult the fetched official function-calling guide https://developers.openai.com/api/docs/guides/function-calling : execute tools in application code, return function_call_output using call_id, carry all output items into subsequent requests; use required/forced tools for necessary steps and parallel_tool_calls=False for dependent mutations.",
+    "Introduce a small explicit turn plan before action execution: distinguish an actionable request/confirmation from discussion or required clarification using current user text, history and live context, not keyword-only heuristics. Identify individually tracked action IDs and the relevant allowed mutation tool(s)/target scope. Multiple independent requested effects must have separate obligations; today-session changes and weekly templates are distinct. Do not use planner output itself as proof that a mutation happened.",
+    "During action execution, clone or wrap existing tool definitions so a mutating call is bound to a planned action ID without leaking the action ID into svc business arguments. Keep original standalone helper tools and non-chat AI features compatible. Read-only tool calls and unrelated writes never discharge an action. Reject unplanned mutations before effects and ensure per-action completion cannot be forged by a plain model reply or claimed completed=true flag.",
+    "Record per-call outcome/receipt, including action ID, tool/call ID, success/error, actual business change and concise persisted-state evidence. Verify writes by reading current-user SQLite/service state after the operation; a service returning normally or a JSON ok flag alone is insufficient. Cover all chat mutators, including today session vs weekly program, profile, strength, equipment, diet plan, meals and set logging. Detect empty/no-op updates honestly; an already-satisfied verified state can be complete but changed=false.",
+    "Use server-owned action completion state and confirmations tied to verified receipts. For action turns, do not pass an unverified free-form success reply through to the user; build truthful concise Chinese completion/partial/failure/needs-input text from verified results and missing obligations, with useful actual target/value details. Read-only coaching answers may remain conversational. A final reply is never evidence. Do not merely add regex synonyms or repeat a prompt once.",
+    "Bound recovery and malformed outputs. Never force tools off on the last round and then trust a success claim for pending work. Exhaustion, bad args, missing entities, quota/API failures and partial effects must be reported honestly. Persist useful chat history even after an already-applied mutation when later model synthesis fails, return actual changed=true for partial effects rather than a retryable generic 502 that hides completed writes. If no changes happened, never say completed. Keep model request budget/daily quota accounting and configuration intact.",
+    "Deduplicate repeated function call_id within the same turn without executing effects twice. Do not deduplicate solely by equal arguments: recording two legitimate identical sets with different call IDs/action IDs is valid. Do not claim cross-HTTP idempotency unless actually implemented; no new request-ID schema is required here.",
+    "Test harness: python3 scripts/verify_project.py backend-tests runs real application imports with network/dotenv blocked and temporary EVOLVE_DB, EVOLVE_USERS, EVOLVE_RELEASES. Create test SQLite databases beneath Path(os.environ[\"EVOLVE_DB\"]).parent, initialize via db.use/init_db, restore context after each case. Stub only model/API responses and chosen fault injections; exercise real service writes/readback and assert persisted state. Tests may import main for API checks; no real API key or models. Runtime selected by host EVOLVE_VERIFY_PYTHON. Host handles environments; Claude has file tools only.",
+    "Keep scope focused and readable. An optional backend/app/coach_agent.py helper can contain orchestration/verification if useful; avoid circular imports and generic frameworks. README or docs/ai/coach-agent.md should explain the concrete behavior, limitations and offline checks. Root host has added only regression-check infrastructure and will not implement business code for Claude."
+  ],
+  "non_goals": [
+    "No deployment, real model calls, cloud resources, production data/keys or APK release. No model/provider migration, new dependencies or changes to budget/subscription configuration.",
+    "No Android UI overhaul, schema migration, unrelated lint cleanup, background agents, autonomous workouts or actions outside the current user request.",
+    "No bypassing daily quota, weakening test isolation, skipping required tests, changing this frozen Spec, workflow scripts/settings, or claiming deterministic language understanding for every possible utterance."
+  ],
+  "allowed_paths": [
+    "backend/app/ai.py",
+    "backend/app/coach_agent.py",
+    "backend/app/services.py",
+    "backend/tests/*.py",
+    "README.md",
+    "docs/ai/coach-agent.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Action requests (including contextual short confirmations) become explicit pending actions; pure questions, negations/hypothetical discussion and missing essential information do not cause speculative writes. Existing coaching advice remains usable.",
+      "verification": "Scripted planner/model tests with real temporary DB cover actionable request, follow-up confirmation, read-only question and clarification/negative examples; assert no mutation in non-action cases."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "A model text response such as 安排好了/搞定 or repeated false success cannot close an action without a corresponding verified tool effect. The loop either executes remaining necessary tools or returns truthful incomplete/failed status at its bound.",
+      "verification": "Reproduce the original no-write false-confirmation defect with scripted Responses outputs, including unrecognized and repeated phrasing. Assert actual state changed before success, or truthful failure/no changed; assert bounded calls and correct tool_choice/call_id continuity."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Per-action tool receipts use read-after-write current-user state, distinguish actual changes from no-op/failed writes, and do not let read-only tools or wrong-scope/unrelated mutations satisfy a requested effect.",
+      "verification": "Use real SQLite to verify meals insert/update/delete, today-session change without only editing weekly template, profile/strength/equipment/diet/set effects; inject a service false-ok return and assert verification failure; cover missing IDs and no-op updates."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "For multi-action turns, one successful write never masks another missing or failed effect. Dependent add-exercise then log-set uses actual returned IDs. Repeated call IDs never duplicate effects, while legitimate identical sets with distinct calls/actions remain valid.",
+      "verification": "Test mixed success/failure and omitted second action, an unrelated tool, dependency using generated IDs, replayed call_id and two identical legitimate sets; assert exact final row counts and per-action status."
+    },
+    {
+      "id": "AC-5",
+      "requirement": "Model/API/quota failure or round exhaustion after a mutation preserves real persisted changes, truthful partial reply and chat history. No text-only fallback pretends all actions finished, and no automatic replay duplicates completed mutations.",
+      "verification": "Stub failures immediately after a real write and before any write, final-round plain text, malformed arguments and tool exceptions; assert exact DB state, reply/status/changed, saved history and bounded model calls. At least one HTTP /api/chat/{thread} regression validates compatibility and current-user isolation."
+    },
+    {
+      "id": "AC-6",
+      "requirement": "Existing clients still receive nonempty Chinese reply and a correct boolean changed. Additive status/actions metadata may describe completed/partial/failed/needs-input; confirmations for action turns derive from verified server receipts and never imply unsatisfied actions completed.",
+      "verification": "API/service tests assert original reply/changed fields for action, discussion, partial and failure cases; check grounded target/value details and no generic successful status for an unfulfilled plan."
+    },
+    {
+      "id": "AC-7",
+      "requirement": "Offline behavior regressions pass without real API calls, credentials or production DB access. Existing backend smoke and workflow regressions remain intact.",
+      "verification": "Run all required trusted host checks listed below; tests must exercise persistence rather than only search source or mirror helpers. Document defects reproduced before repair, actual cases run, and remaining live-model/real-device limitations."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py backend-tests",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/verify_project.py backend",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 -m unittest discover -s scripts/tests -v",
+      "required": true
+    },
+    {
+      "id": "CHECK-4",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-5",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Intent classification is model-based, so offline scripted tests prove control flow and persistence guarantees, not general real-model semantic accuracy. Never present them as live model/production acceptance.",
+    "A planning step adds one model request and can consume the existing per-user daily API budget; keep requests bounded, preserve accurate quota accounting, and do not use multiple verification model calls per action.",
+    "Partial mutations can already be committed by existing services; do not silently roll back completed unrelated actions or repeat them on recovery. Completion verification must be scoped to the active user DB.",
+    "Known pre-existing Android lint failures are outside this backend-only repair. No Android files should be modified."
+  ],
+  "rollback": "Revert the reviewed backend repair commit(s) and task documentation to the frozen base; no database schema/data migration is introduced. Keep the host regression harness for future checks.",
+  "review_budget": {
+    "max_diff_bytes": 240000
+  }
+}

@@ -50,7 +50,7 @@ def backend_syntax():
     return 0
 
 
-def backend_smoke(python=None):
+def backend_smoke(python=None, *, tests=False):
     configured = python or os.environ.get("EVOLVE_VERIFY_PYTHON")
     local_python = ROOT / "backend" / ".venv" / "bin" / "python"
     interpreter = (Path(configured).expanduser().absolute() if configured
@@ -81,7 +81,7 @@ def backend_smoke(python=None):
                 "EVOLVE_VERIFY_CHILD_DIR": tmp,
             })
             result = subprocess.run(
-                [str(interpreter), "-B", str(Path(__file__).resolve()), "_backend-smoke"],
+                [str(interpreter), "-B", str(Path(__file__).resolve()), "_backend-tests" if tests else "_backend-smoke"],
                 cwd=tmp, env=env, timeout=90,
             )
             return result.returncode if result.returncode in (0, 1, 2) else 1
@@ -93,7 +93,7 @@ def backend_smoke(python=None):
         return 2
 
 
-def _backend_smoke_child():
+def _backend_smoke_child(*, tests=False):
     sys.dont_write_bytecode = True
     expected_dir = Path.cwd().resolve()
     # Refuse direct invocation before importing app.main, whose import initializes DBs.
@@ -140,6 +140,20 @@ def _backend_smoke_child():
         raise AssertionError("Unexpected AI client access during offline smoke")
 
     ai.client = forbidden_model
+    if tests:
+        import unittest
+        suite = unittest.defaultTestLoader.discover(
+            str(ROOT / "backend" / "tests"), pattern="test_*.py", top_level_dir=str(ROOT / "backend")
+        )
+        if suite.countTestCases() == 0:
+            report("BLOCKED", "No backend regression tests found; an empty suite is not a pass.")
+            return 2
+        report("INFO", "Running isolated backend regressions with mocked model responses.")
+        result = unittest.TextTestRunner(verbosity=2).run(suite)
+        if result.skipped:
+            report("FAIL", "Backend regressions skipped required cases; inspect the test output.")
+            return 1
+        return 0 if result.wasSuccessful() else 1
     owner_path = Path(os.environ["EVOLVE_DB"])
     for path in (Path(db.DB_PATH), Path(users.USERS_FILE), users.DATA_DIR):
         if path.resolve() != expected_dir and expected_dir not in path.resolve().parents:
@@ -250,7 +264,7 @@ def android(gradle_user_home=None, tasks=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=("backend", "backend-syntax", "backend-smoke", "android", "_backend-smoke"))
+    parser.add_argument("check", choices=("backend", "backend-syntax", "backend-smoke", "backend-tests", "android", "_backend-smoke", "_backend-tests"))
     parser.add_argument("--python", help="Existing backend Python; otherwise EVOLVE_VERIFY_PYTHON, local .venv, then current Python")
     parser.add_argument("--gradle-user-home", help="Existing Gradle cache; no distribution or dependency downloads")
     parser.add_argument("--tasks", nargs="+", choices=ANDROID_TASKS, help="Subset of the three permitted Android checks")
@@ -259,13 +273,15 @@ def main():
         return backend_syntax()
     if args.check == "backend-smoke":
         return backend_smoke(args.python)
+    if args.check == "backend-tests":
+        return backend_smoke(args.python, tests=True)
     if args.check == "backend":
         result = backend_syntax()
         return result if result else backend_smoke(args.python)
     if args.check == "android":
         return android(args.gradle_user_home, args.tasks)
     try:
-        return _backend_smoke_child()
+        return _backend_smoke_child(tests=args.check == "_backend-tests")
     except Exception as exc:
         report("FAIL", "Backend smoke: {}: {}".format(type(exc).__name__, exc))
         return 1

@@ -5,6 +5,7 @@
     "python3 -m unittest discover -s scripts/tests -v": ["python3", "-m", "unittest", "discover", "-s", "scripts/tests", "-v"],
     "python3 scripts/verify_project.py backend-syntax": ["python3", "scripts/verify_project.py", "backend-syntax"],
     "python3 scripts/verify_project.py backend-smoke": ["python3", "scripts/verify_project.py", "backend-smoke"],
+    "python3 scripts/verify_project.py backend-tests": ["python3", "scripts/verify_project.py", "backend-tests"],
     "python3 scripts/verify_project.py backend": ["python3", "scripts/verify_project.py", "backend"],
     "python3 scripts/verify_project.py android": ["python3", "scripts/verify_project.py", "android"],
     "git diff --check": ["git", "diff", "--check"]

@@ -12,6 +12,7 @@
 - 后端：`backend/app/`，FastAPI、SQLite、OpenAI Responses；`main.py` 为 HTTP 入口，`services.py` 为业务，`db.py` 为存储，`users.py` 为用户隔离，`ai.py` 为模型编排。
 - `python3 scripts/verify_project.py backend-syntax`：Python 源码语法检查。
 - `python3 scripts/verify_project.py backend-smoke`：临时数据、禁用 dotenv、禁止联网的 API/数据库冒烟。缺依赖或环境受限应写 BLOCKED；不可假称通过。
+- `python3 scripts/verify_project.py backend-tests`：同一隔离进程中运行 backend/tests 的行为回归，模型响应使用 stub，SQLite 必须位于 `Path(os.environ["EVOLVE_DB"]).parent` 下；空套件或跳过不能算通过。
 - `python3 scripts/verify_project.py android`：选择 JDK 17/21 与 SDK，离线构建 debug、运行 JVM 测试和 lint。依赖未缓存时由宿主处理环境；不要自行下载或安装。
 - `python3 scripts/ai_workflow.py validate` 和 `python3 -m unittest discover -s scripts/tests -v`：工作流契约与回归检查。
 - 现有 Android 测试主要是模板示例；功能变更需要相关行为回归。APK 构建通过不等于界面、计时、通知、悬浮窗或升级在真实设备验证通过。
