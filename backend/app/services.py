@@ -4,6 +4,7 @@ import re
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from . import clock
 from .db import connect
 
 
@@ -12,7 +13,25 @@ class NotFound(Exception):
 
 
 def today() -> str:
-    return date.today().isoformat()
+    """用户时区的业务日期"""
+    return clock.today().isoformat()
+
+
+# ---------- 设置 ----------
+
+def get_setting(key: str) -> str | None:
+    with connect() as conn:
+        row = conn.execute("SELECT value FROM app_setting WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_setting(key: str, value: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO app_setting (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE value != excluded.value",
+            (key, value),
+        )
 
 
 # ---------- 个人资料 ----------
@@ -119,7 +138,7 @@ DAY_TYPES = ("strength", "cardio", "rest")
 
 def today_index() -> int:
     """周计划里今天是第几天：周一 0 … 周日 6"""
-    return date.today().weekday()
+    return clock.today().weekday()
 
 
 def is_weekly(program: dict | None) -> bool:
@@ -174,16 +193,17 @@ def update_program_day(day_index: int, day: dict) -> dict:
 
 def week_overview(program: dict) -> list[dict]:
     """本周一到周日：计划内容 + 那天实际的训练"""
-    monday = date.today() - timedelta(days=today_index())
+    monday = clock.today() - timedelta(days=today_index())
     dates = [(monday + timedelta(days=i)).isoformat() for i in range(7)]
     with connect() as conn:
         rows = conn.execute(
-            "SELECT date, title, status FROM session WHERE date BETWEEN ? AND ? ORDER BY id",
+            "SELECT date, title, status FROM session WHERE date BETWEEN ? AND ? AND status != 'cancelled' ORDER BY id",
             (dates[0], dates[-1]),
         ).fetchall()
     done: dict[str, list[dict]] = {}
     for r in rows:
         done.setdefault(r["date"], []).append({"title": r["title"], "status": r["status"]})
+    cancelled = {o["date"]: o for o in overrides_between(dates[0], dates[-1])}
     return [
         {
             "index": i,
@@ -194,9 +214,60 @@ def week_overview(program: dict) -> list[dict]:
             "focus": d.get("focus", ""),
             "is_today": i == today_index(),
             "sessions": done.get(dates[i], []),
+            "cancelled": dates[i] in cancelled,
+            "cancel_reason": cancelled[dates[i]]["reason"] if dates[i] in cancelled else "",
         }
         for i, d in enumerate(program["days"])
     ]
+
+
+# ---------- 按日期取消 / 恢复训练 ----------
+# 只影响那一天，不改周计划模板；已经记录的组不删
+
+def day_override(day: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM day_override WHERE date = ?", (clock.parse_day(day),)).fetchone()
+    return dict(row) if row else None
+
+
+def overrides_between(start: str, end: str) -> list[dict]:
+    with connect() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM day_override WHERE date BETWEEN ? AND ? ORDER BY date", (start, end))]
+
+
+def is_cancelled(day: str) -> bool:
+    return day_override(day) is not None
+
+
+def cancel_day(day: str, reason: str = "") -> dict:
+    """取消某一天的训练。重复取消不会有变化。那天还没记录任何组的进行中训练标记为 cancelled（不删除）；
+    已经记录了组的进行中训练不能悄悄取消，要先完成它"""
+    day = clock.parse_day(day)
+    with connect() as conn:
+        active = conn.execute(
+            "SELECT id FROM session WHERE status = 'active' AND date = ? ORDER BY id", (day,)).fetchall()
+        logged = [r["id"] for r in active if conn.execute(
+            "SELECT 1 FROM set_log l JOIN session_exercise e ON e.id = l.exercise_id WHERE e.session_id = ? LIMIT 1",
+            (r["id"],)).fetchone()]
+        if logged:
+            raise ValueError(f"{day} 的训练（session_id={logged[0]}）已经记录了内容，不能直接取消；先在训练页点「完成训练」")
+        existed = conn.execute("SELECT 1 FROM day_override WHERE date = ?", (day,)).fetchone() is not None
+        if not existed:
+            conn.execute("INSERT INTO day_override (date, status, reason, created_at) VALUES (?, 'cancelled', ?, ?)",
+                         (day, reason or "", clock.stamp()))
+        ids = [r["id"] for r in active]
+        for i in ids:
+            conn.execute("UPDATE session SET status = 'cancelled' WHERE id = ?", (i,))
+    return {"date": day, "cancelled": True, "already_cancelled": existed and not ids, "cancelled_session_ids": ids}
+
+
+def restore_day(day: str) -> dict:
+    """恢复某一天：只删这一天的取消标记，其他日期和周计划不变。重复恢复不会有变化"""
+    day = clock.parse_day(day)
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM day_override WHERE date = ?", (day,))
+    return {"date": day, "cancelled": False, "restored": cur.rowcount > 0}
 
 
 # ---------- 训练记录 ----------
@@ -259,7 +330,7 @@ def get_current_session() -> dict | None:
     active = get_active_session()
     if active:
         return active
-    since = (datetime.now() - timedelta(hours=RECENT_FINISH_HOURS)).strftime("%Y-%m-%d %H:%M:%S")
+    since = clock.stamp(clock.now() - timedelta(hours=RECENT_FINISH_HOURS))
     with connect() as conn:
         row = conn.execute(
             "SELECT id FROM session WHERE status = 'done' AND finished_at >= ? ORDER BY finished_at DESC LIMIT 1",
@@ -289,9 +360,12 @@ def create_session(
     return get_session(session_id)
 
 
-def replan_session(session_id: int, title: str, exercises: list[dict], notes: str | None = None) -> dict:
+def replan_session(session_id: int, title: str, exercises: list[dict], notes: str | None = None,
+                   day_index: int | None = None, program_id: int | None = None) -> dict:
     """整体重新安排一次训练：已经记录过组的动作保留（记录不能丢），其余换成新的安排。
-    新安排里和已记录动作同名的，直接改那个动作的目标，不重复添加。一次都还没记录时，日期改成今天"""
+    新安排里和已记录动作同名的，直接改那个动作的目标，不重复添加。
+    一次都还没记录时，这次训练就是今天的：日期改成今天，day_index 和 program_id 也跟着改成今天的，三者保持一致；
+    已经记录过的训练保留原来的日期、day_index 和 program_id"""
     session = get_session(session_id)
     logged = {ex["name"]: ex for ex in session["exercises"] if ex["sets"]}
     with connect() as conn:
@@ -312,10 +386,15 @@ def replan_session(session_id: int, title: str, exercises: list[dict], notes: st
                 )
             else:
                 _insert_exercise(conn, session_id, i, ex)
-        conn.execute(
-            "UPDATE session SET title = ?, notes = COALESCE(?, notes)" + ("" if logged else ", date = ?") + " WHERE id = ?",
-            (title, notes, *(() if logged else (today(),)), session_id),
-        )
+        if logged:
+            conn.execute("UPDATE session SET title = ?, notes = COALESCE(?, notes) WHERE id = ?",
+                         (title, notes, session_id))
+        else:
+            conn.execute(
+                "UPDATE session SET title = ?, notes = COALESCE(?, notes), date = ?, day_index = ?, program_id = ? "
+                "WHERE id = ?",
+                (title, notes, today(), day_index if day_index in range(7) else today_index(), program_id, session_id),
+            )
         _touch(conn, session_id)
     return get_session(session_id)
 
@@ -452,8 +531,8 @@ def log_set(exercise_id: int, weight: float, reps: int, rpe: float | None = None
         if not row:
             raise NotFound(f"动作 {exercise_id} 不存在")
         conn.execute(
-            "INSERT INTO set_log (exercise_id, weight, reps, rpe) VALUES (?, ?, ?, ?)",
-            (exercise_id, weight, reps, rpe),
+            "INSERT INTO set_log (exercise_id, weight, reps, rpe, created_at) VALUES (?, ?, ?, ?, ?)",
+            (exercise_id, weight, reps, rpe, clock.stamp()),
         )
         _touch(conn, row["session_id"])
     return get_session(row["session_id"])
@@ -477,9 +556,8 @@ def finish_session(session_id: int, notes: str | None = None) -> dict:
     get_session(session_id)
     with connect() as conn:
         conn.execute(
-            "UPDATE session SET status = 'done', finished_at = datetime('now', 'localtime'), "
-            "notes = COALESCE(?, notes) WHERE id = ?",
-            (notes, session_id),
+            "UPDATE session SET status = 'done', finished_at = ?, notes = COALESCE(?, notes) WHERE id = ?",
+            (clock.stamp(), notes, session_id),
         )
     return get_session(session_id)
 
@@ -499,7 +577,8 @@ def list_sessions(limit: int = 30) -> list[dict]:
     with connect() as conn:
         ids = [
             r["id"]
-            for r in conn.execute("SELECT id FROM session ORDER BY date DESC, id DESC LIMIT ?", (limit,))
+            for r in conn.execute(
+                "SELECT id FROM session WHERE status != 'cancelled' ORDER BY date DESC, id DESC LIMIT ?", (limit,))
         ]
     return [get_session(i) for i in ids]
 
@@ -509,7 +588,8 @@ def sessions_between(start: str, end: str) -> list[dict]:
         ids = [
             r["id"]
             for r in conn.execute(
-                "SELECT id FROM session WHERE date BETWEEN ? AND ? ORDER BY date DESC, id DESC",
+                "SELECT id FROM session WHERE date BETWEEN ? AND ? AND status != 'cancelled' "
+                "ORDER BY date DESC, id DESC",
                 (start, end),
             )
         ]
@@ -816,34 +896,77 @@ def meal_totals(meals: list[dict]) -> dict[str, float]:
 
 # ---------- 聊天记录 ----------
 
-def chat_history(thread: str, limit: int = 40) -> list[dict]:
+# 日常对话（"coach"）按业务日期分开：每天从头开始，以前的记录保留但不再显示、不再发给 AI；
+# 训练中的对话（"session-<id>"）跟着那次训练，跨过午夜也是同一段
+
+def is_daily_thread(thread: str) -> bool:
+    return not thread.startswith("session-")
+
+
+def chat_history(thread: str, limit: int = 40, day: str | None = None) -> list[dict]:
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT id, role, content, created_at FROM chat_message WHERE thread = ? "
-            "ORDER BY id DESC LIMIT ?",
-            (thread, limit),
-        ).fetchall()
+        if is_daily_thread(thread):
+            rows = conn.execute(
+                "SELECT id, role, content, created_at, day FROM chat_message WHERE thread = ? AND day = ? "
+                "ORDER BY id DESC LIMIT ?",
+                (thread, day or today(), limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, role, content, created_at, day FROM chat_message WHERE thread = ? "
+                "ORDER BY id DESC LIMIT ?",
+                (thread, limit),
+            ).fetchall()
     return [dict(r) for r in reversed(rows)]
 
 
-def add_chat_message(thread: str, role: str, content: str) -> None:
+def add_chat_message(thread: str, role: str, content: str, day: str | None = None) -> None:
     with connect() as conn:
         conn.execute(
-            "INSERT INTO chat_message (thread, role, content) VALUES (?, ?, ?)",
-            (thread, role, content),
+            "INSERT INTO chat_message (thread, role, content, created_at, day) VALUES (?, ?, ?, ?, ?)",
+            (thread, role, content, clock.stamp(), day or today()),
         )
 
 
 def clear_chat(thread: str) -> None:
+    """日常对话只清今天的，以前的记录保留"""
     with connect() as conn:
-        conn.execute("DELETE FROM chat_message WHERE thread = ?", (thread,))
+        if is_daily_thread(thread):
+            conn.execute("DELETE FROM chat_message WHERE thread = ? AND day = ?", (thread, today()))
+        else:
+            conn.execute("DELETE FROM chat_message WHERE thread = ?", (thread,))
+
+
+# ---------- 回读（AI 改完数据后由服务端核对） ----------
+
+def get_meal(meal_id: int) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM meal_log WHERE id = ?", (meal_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def get_exercise(exercise_id: int) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM session_exercise WHERE id = ?", (exercise_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def count_sets(exercise_id: int) -> int:
+    with connect() as conn:
+        return conn.execute("SELECT COUNT(*) AS n FROM set_log WHERE exercise_id = ?", (exercise_id,)).fetchone()["n"]
+
+
+def get_strength(exercise: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM strength WHERE exercise = ?", (exercise.strip(),)).fetchone()
+    return dict(row) if row else None
 
 
 def recent_days(days: int = 7) -> list[dict]:
-    since = (date.today() - timedelta(days=days)).isoformat()
+    since = (clock.today() - timedelta(days=days)).isoformat()
     with connect() as conn:
         ids = [r["id"] for r in conn.execute(
-            "SELECT id FROM session WHERE date >= ? ORDER BY date, id", (since,))]
+            "SELECT id FROM session WHERE date >= ? AND status != 'cancelled' ORDER BY date, id", (since,))]
     return [get_session(i) for i in ids]
 
 

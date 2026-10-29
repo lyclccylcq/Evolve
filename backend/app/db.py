@@ -156,6 +156,20 @@ CREATE TABLE IF NOT EXISTS body_weight (
     date   TEXT PRIMARY KEY,
     weight REAL NOT NULL
 );
+
+-- 某一天的临时安排（目前只有取消训练），和周计划模板无关；恢复时删掉这一行
+CREATE TABLE IF NOT EXISTS day_override (
+    date       TEXT PRIMARY KEY,
+    status     TEXT NOT NULL DEFAULT 'cancelled',
+    reason     TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+-- 简单的键值设置，例如用户设备的时区
+CREATE TABLE IF NOT EXISTS app_setting (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 # 旧数据库升级：给已有表补列
@@ -167,6 +181,10 @@ MIGRATIONS = {
     "session_exercise": {
         # warmup 热身 | strength 力量 | core 核心 | cardio 有氧
         "kind": "TEXT NOT NULL DEFAULT 'strength'",
+    },
+    "chat_message": {
+        # 日常对话属于哪一天（用户时区的业务日期）；旧记录为空，保留但不出现在「今天」的对话里
+        "day": "TEXT",
     },
 }
 
@@ -182,6 +200,7 @@ def init_db() -> set[str]:
                 if name not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
                     added.add(f"{table}.{name}")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_chat_day ON chat_message(thread, day, id)")
         # 旧版手动录入的 1RM 转成力量数据（按 1 次记）
         conn.execute(
             "INSERT OR IGNORE INTO strength (exercise, weight, reps, source, date, note) "

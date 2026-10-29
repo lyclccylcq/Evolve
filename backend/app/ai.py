@@ -11,7 +11,7 @@ from datetime import date, timedelta
 
 from openai import OpenAI
 
-from . import equipment, muscles, services as svc, stats
+from . import agent_execution as agent, clock, equipment, muscles, services as svc, stats
 
 log = logging.getLogger("evolve.ai")
 
@@ -64,6 +64,9 @@ SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计�
 9. 所有数据变更都必须通过工具完成。回复里说「已记录」「已加上」「已完成」「已修改」之前，这一轮必须已经调用了对应的工具并且成功；没调用就不能这么说。重量单位 kg。
    - 用户说某个项目已经做完（例如「椭圆机做完了 30 分钟」），先确认它在当前训练里（没有就用 add_session_exercise 加上），再用 log_set 记录完成情况。
    - 已经点了「完成训练」的训练也可以继续加动作、补记，训练报告会根据新记录自动重新生成。你不能直接编辑报告，也不要说「报告已更新」，可以说「报告会按新记录重新生成」。
+   - 每一步修改都由服务端回读核对，工具返回的 host_check 是 verified / noop 才算成功；failed、rejected 就是没改成，如实说明。
+   - 用户说某一天不练了（「今天不练了」「明天休息」）：用 cancel_day 取消那一天（date 填具体日期），只影响那一天，不要改周计划；
+     用户又想练了，用 restore_day 恢复那一天。已经记录了内容的训练不能取消，让用户先点「完成训练」。
 10. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。
 11. App 里点动作名称可以看到这个动作的做法和真人示意图。用户问某个动作怎么做时，简要说明要点，并提醒可以点动作名看图示。
 12. 回复显示在手机聊天界面里：不要用 Markdown 标题、表格和分隔线；需要列举时用简短的「- 」列表，重点可以用 **加粗**。"""
@@ -304,12 +307,28 @@ TOOLS = [
         },
         ["start"],
     ),
+    _tool(
+        "cancel_day",
+        "取消某一天的训练（只影响这一天，不改周计划模板，已经记录的组不删）。重复取消没有影响。",
+        {
+            "date": {"type": "string", "description": "YYYY-MM-DD，按上下文里今天的日期换算"},
+            "reason": {"type": "string", "description": "取消原因，可选"},
+        },
+        ["date"],
+    ),
+    _tool(
+        "restore_day",
+        "恢复之前取消的某一天，只影响这一天。",
+        {"date": {"type": "string", "description": "YYYY-MM-DD"}},
+        ["date"],
+    ),
 ]
 
 TOOLS_BY_NAME = {t["name"]: t for t in TOOLS}
 
 # 只读工具，调用它们不算“数据有变化”
-READ_ONLY_TOOLS = {"get_exercise_history", "get_meals"}
+READ_ONLY_TOOLS = agent.READ_ONLY_TOOLS
+MUTATING_TOOLS = [t["name"] for t in TOOLS if t["name"] not in READ_ONLY_TOOLS]
 
 
 def _run_tool(name: str, args: dict) -> object:
@@ -325,8 +344,12 @@ def _run_tool(name: str, args: dict) -> object:
             if current["date"] != svc.today() and any(ex["sets"] for ex in current["exercises"]):
                 raise ValueError(f"进行中的训练是 {current['date']} 开始的，已经记录了内容但还没点完成。"
                                  "先让用户在训练页点「完成训练」，再安排今天的")
-            return svc.replan_session(current["id"], args["title"], args["exercises"], args.get("notes"))
+            program = svc.get_active_program()
+            return svc.replan_session(current["id"], args["title"], args["exercises"], args.get("notes"),
+                                      day_index=args.get("day_index"), program_id=program["id"] if program else None)
         program = svc.get_active_program()
+        # 用户明确要安排今天的训练，等于恢复今天（只清今天的取消标记）
+        svc.restore_day(svc.today())
         return svc.create_session(
             args["title"],
             args["exercises"],
@@ -363,12 +386,19 @@ def _run_tool(name: str, args: dict) -> object:
         return {"ok": True, "deleted_meal_id": args["meal_id"]}
     if name == "get_meals":
         return svc.meals_between(args["start"], args.get("end") or args["start"])
+    if name == "cancel_day":
+        return svc.cancel_day(args["date"], args.get("reason") or "")
+    if name == "restore_day":
+        return svc.restore_day(args["date"])
     raise ValueError(f"未知工具 {name}")
 
 
 def build_context(thread: str) -> str:
-    d = date.today()
-    lines = [f"今天是 {d.isoformat()} 星期{WEEKDAYS[d.weekday()]}。"]
+    d = clock.today()
+    lines = [f"今天是 {d.isoformat()} 星期{WEEKDAYS[d.weekday()]}（用户时区 {clock.zone().key}）。"
+             f"明天是 {(d + timedelta(days=1)).isoformat()}。"]
+    if svc.is_cancelled(d.isoformat()):
+        lines.append("今天的训练已经取消（用户说今天不练）。用户又想练时用 restore_day 恢复今天。")
 
     lines.append("## 用户资料\n" + (json.dumps(svc.get_profile(), ensure_ascii=False) or "{}"))
 
@@ -409,7 +439,8 @@ def build_context(thread: str) -> str:
             ex = "; ".join(f"{e['name']} {e['sets']}x{e['reps']} @{e.get('weight', 0)}kg" for e in program["days"][w["index"]]["exercises"])
             done = "，".join(f"{x['title']}（{'已完成' if x['status'] == 'done' else '进行中'}）" for x in w["sessions"])
             days.append(
-                f"[{w['index']}] {w['weekday']} {w['date']}{' ← 今天' if w['is_today'] else ''} "
+                f"[{w['index']}] {w['weekday']} {w['date']}{' ← 今天' if w['is_today'] else ''}"
+                f"{'（这一天已取消训练）' if w['cancelled'] else ''} "
                 f"{type_names[w['type']]}「{w['name']}」{w['focus']}\n    计划：{ex or '无'}\n    实际：{done or '无'}"
             )
         lines.append(f"## 本周训练计划：{program['name']}\n{program['description']}\n" + "\n".join(days))
@@ -437,6 +468,8 @@ def build_context(thread: str) -> str:
         lines.append("## 这次训练的分析报告\n" + svc.get_report(session["id"])["content"])
     if session and session["status"] == "active":
         title = f"## 当前训练（进行中，session_id={session['id']}，{session['date']} 开始）"
+        if session["date"] != d.isoformat():
+            title += "\n这是之前开始、跨过午夜还没点完成的训练，仍然是同一次训练，不要把它当成今天新的训练"
     elif session:
         # 刚完成的训练会在训练页上再挂十几个小时，可能是昨天的，别让模型当成今天的去改
         title = (f"## {'今天' if session['date'] == d.isoformat() else '之前的训练：'}"
@@ -480,23 +513,6 @@ def build_context(thread: str) -> str:
     return "\n\n".join(lines)
 
 
-def _execute_tool_calls(tool_calls, messages: list) -> bool:
-    changed = False
-    for call in tool_calls:
-        name = call.name
-        try:
-            args = json.loads(call.arguments or "{}")
-            result = _run_tool(name, args)
-            content = json.dumps(result, ensure_ascii=False, default=svc.json_default)
-            if name not in READ_ONLY_TOOLS:
-                changed = True
-        except Exception as e:  # 把错误交给模型自己修正
-            log.warning("tool %s failed: %s", name, e)
-            content = json.dumps({"error": str(e)}, ensure_ascii=False)
-        messages.append({"type": "function_call_output", "call_id": call.call_id, "output": content})
-    return changed
-
-
 class QuotaExceeded(Exception):
     """今天的 AI 次数用完了"""
 
@@ -522,15 +538,40 @@ def _call(messages: list, tool: dict) -> dict:
     return json.loads(_function_calls(resp)[0].arguments)
 
 
-# 回复里声称已经改了数据的说法
-_CLAIMS_CHANGE = re.compile(r"(已经?|帮你|给你)(记|加|改|更新|完成|写|替换|删|调整|换)|记上了|加进|写进|记下")
+# 回复里声称已经改了数据的说法。只用来给只读回复加一句说明；改没改成以服务端核对为准
+_CLAIMS_CHANGE = re.compile(r"(已经?|帮你|给你)(记|加|改|更新|完成|写|替换|删|调整|换|取消)|记上了|加进|写进|记下")
 
-NUDGE = ("你上一条回复说已经修改或记录了数据，但这一轮没有调用任何修改数据的工具，数据实际没有变。"
-         "如果用户确实需要修改，现在调用对应的工具完成，然后重新回复；如果不需要修改，请重新回复并去掉「已记录 / 已加上」这类说法。")
+EXECUTE_PROMPT = ("计划已确认（见 plan_actions 的结果）。按计划逐项调用工具执行，不能做计划以外的修改。"
+                  "工具结果里的 host_check 是服务端核对结果：verified / noop 才算成功。全部做完后简短回复用户。")
+READ_PROMPT = "这一轮不修改任何数据，直接回答用户；需要时可以用查询工具。"
+
+
+def _decide(messages: list) -> agent.Plan:
+    """强制模型先给出计划（只读 / 先问清楚 / 修改，以及每一步改什么）。
+    这一步的输出（含推理）和对应的 function_call_output 原样留在对话里"""
+    messages.append({"role": "system", "content": agent.PLAN_PROMPT})
+    resp = _complete(messages, tools=[agent.plan_tool(MUTATING_TOOLS)],
+                     tool_choice={"type": "function", "name": "plan_actions"})
+    messages.extend(resp.output)
+    calls = _function_calls(resp)
+    plan_call = next((c for c in calls if c.name == "plan_actions"), None)
+    plan = agent.parse_plan(plan_call.arguments if plan_call else None, set(MUTATING_TOOLS))
+    answered = set()
+    for c in calls:
+        if c.call_id in answered:
+            continue
+        answered.add(c.call_id)
+        out = ({"mode": plan.mode, "actions": [a.receipt() for a in plan.actions], "notes": plan.notes}
+               if c is plan_call else {"error": "这一步只能调用 plan_actions，没有执行"})
+        messages.append({"type": "function_call_output", "call_id": c.call_id,
+                         "output": json.dumps(out, ensure_ascii=False)})
+    return plan
 
 
 def chat(thread: str, user_message: str) -> dict:
-    history = svc.chat_history(thread, limit=30)
+    """计划 → 执行 → 回读核对。回复里改了什么以服务端核对的结果为准，不以模型的说法为准"""
+    day = svc.today()
+    history = svc.chat_history(thread, limit=30, day=day)
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "system", "content": build_context(thread)},
@@ -538,32 +579,75 @@ def chat(thread: str, user_message: str) -> dict:
         {"role": "user", "content": user_message},
     ]
 
-    changed = False
-    reply = ""
-    nudged = False
-    for i in range(MAX_TOOL_ROUNDS):
-        # 最后一轮不再给工具调用，让模型按已经执行的结果如实回复，而不是直接中止、丢掉已经做的修改说明
-        last = i == MAX_TOOL_ROUNDS - 1
-        resp = _complete(messages, tools=TOOLS, tool_choice="none" if last else "auto")
-        calls = _function_calls(resp)
-        # 推理、工具调用这些输出原样带回下一轮：推理模型接着上一步的推理继续
-        messages.extend(resp.output)
-        if not calls:
-            reply = resp.output_text
-            if not last and not changed and not nudged and _CLAIMS_CHANGE.search(reply):
-                # 模型说改了数据，但这一轮一个修改工具都没调用：让它补上工具调用或更正说法
-                nudged = True
-                messages.append({"role": "system", "content": NUDGE})
-                continue
-            break
-        changed |= _execute_tool_calls(calls, messages)
+    plan = _decide(messages)  # 这一步出错直接抛出：还没有改任何数据
+    ex = agent.Executor(plan, _run_tool, set(TOOLS_BY_NAME))
+    text, interrupted, exhausted = "", False, False
+    if plan.mode == "clarify" and plan.question:
+        text = plan.question
     else:
-        reply = "（这次要改的地方太多，没能全部完成。训练页上是目前已经改好的内容，可以再告诉我还要改什么。）"
+        messages.append({"role": "system", "content": EXECUTE_PROMPT if plan.mode == "mutate" else READ_PROMPT})
+        allowed = ex.allowed_tools()
+        tools = [t for t in TOOLS if t["name"] in allowed]
+        nudged = False
+        try:
+            for i in range(MAX_TOOL_ROUNDS):
+                # 最后一轮不再给工具调用，让模型按已经执行的结果回复
+                last = i == MAX_TOOL_ROUNDS - 1
+                resp = _complete(messages, tools=tools, tool_choice="none" if last else "auto")
+                calls = _function_calls(resp)
+                # 推理、工具调用这些输出原样带回下一轮：推理模型接着上一步的推理继续
+                messages.extend(resp.output)
+                if not calls:
+                    output = getattr(resp, "output_text", "")
+                    text = output.strip() if isinstance(output, str) else ""
+                    pending = ex.pending()
+                    if pending and not last and not nudged:
+                        # 计划里还有没做完的：提醒一次，让模型补上工具调用或说明原因
+                        nudged = True
+                        messages.append({"role": "system", "content": (
+                            "计划里还有这些修改没有完成：" + "；".join(a.label() for a in pending)
+                            + "。现在调用对应的工具执行；确实做不了的，回复里说明原因。")})
+                        continue
+                    break
+                if last:
+                    exhausted = True
+                    break
+                messages.extend(ex.handle(calls))
+        except Exception as e:
+            # 已经改了数据之后 AI 再出错（额度用完、网络）：不能报一个笼统的失败让用户以为什么都没改
+            if not ex.has_effects():
+                raise
+            interrupted = True
+            log.warning("chat interrupted after applying changes: %s", type(e).__name__)
 
-    # AI 成功回复后才保存这一轮，避免历史里留下没有回复的消息
-    svc.add_chat_message(thread, "user", user_message)
-    svc.add_chat_message(thread, "assistant", reply)
-    return {"reply": reply, "changed": changed}
+    ex.finish()
+    status = ex.status()
+    if plan.mode == "mutate":
+        if status == "completed" and text and not interrupted and not exhausted:
+            receipt = ex.short_receipt()
+            reply = text + (f"\n\n{receipt}" if receipt else "")
+        else:
+            # 有失败、没执行到、没回复或中断：用服务端核对的结果代替模型的说法
+            reply = ex.report()
+            if interrupted:
+                reply += "\n\n（AI 后面的回复失败了，上面是服务端核对过的实际结果。）"
+        if ex.rejected:
+            reply += f"\n\n（有 {len(ex.rejected)} 个计划外或无效的修改请求被拦下，没有执行。）"
+    else:
+        reply = text or "（这次没能得到回复，请再说一次。）"
+        if ex.rejected or (plan.mode == "read_only" and _CLAIMS_CHANGE.search(reply)):
+            reply += "\n\n（这次没有修改任何数据。）"
+
+    svc.add_chat_message(thread, "user", user_message, day=day)
+    svc.add_chat_message(thread, "assistant", reply, day=day)
+    return {
+        "reply": reply,
+        "changed": ex.changed(),
+        "execution_status": status,
+        "interrupted": interrupted,
+        "actions": ex.receipts(),
+        "rejected": ex.rejected,
+    }
 
 
 # 「上肢A」「上肢A（胸）」「下肢 2」「Day1」这类编号式名称
@@ -678,7 +762,7 @@ def plan_today() -> dict:
     done_today = [s["title"] for s in svc.week_overview(program)[idx]["sessions"] if s["status"] == "done"]
     extra = bool(done_today)
     # 用户点「开始」之前可能已经和教练说过今天想怎么练，这些话要带上，否则 AI 只按计划模板安排
-    talk = [m for m in svc.chat_history("coach", limit=20) if m["created_at"].startswith(svc.today())]
+    talk = svc.chat_history("coach", limit=20, day=svc.today())
     if extra:
         task = (f"今天已经练过「{'、'.join(done_today)}」了，这是加练。不要重复今天已经练过的肌群，"
                 "安排热身 + 中低强度有氧 20-30 分钟 + 核心；如果用户在对话里提过想补练的部位，可以少量安排，在 notes 里说明。"

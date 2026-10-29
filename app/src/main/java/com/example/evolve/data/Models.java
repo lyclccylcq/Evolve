@@ -57,6 +57,8 @@ public final class Models {
         public String type;
         public String focus;
         public boolean isToday;
+        /** 这一天的训练被取消了（只影响这一天，周计划不变） */
+        public boolean cancelled;
         public List<SessionBrief> sessions = new ArrayList<>();
 
         public boolean isRest() {
@@ -84,6 +86,10 @@ public final class Models {
         public boolean hasProgram;
         public PlanDay planDay;
         public List<PlanDay> week = new ArrayList<>();
+        /** 服务器按设备时区算的今天 */
+        public String date;
+        public boolean cancelled;
+        public String cancelReason;
     }
 
     public static class ProgramExercise {
@@ -170,7 +176,21 @@ public final class Models {
 
     public static class ChatReply {
         public String reply;
+        /** 服务器核对过、确实保存了的修改 */
         public boolean changed;
+        /** completed / partial / failed / read_only / clarify */
+        public String executionStatus;
+        public List<ActionReceipt> actions = new ArrayList<>();
+    }
+
+    /** 教练这一轮每一步修改的结果，由服务器回读核对 */
+    public static class ActionReceipt {
+        public String tool;
+        public String summary;
+        public String date;
+        /** verified / noop / failed / unexecuted */
+        public String status;
+        public String detail;
     }
 
     public static class Ok {

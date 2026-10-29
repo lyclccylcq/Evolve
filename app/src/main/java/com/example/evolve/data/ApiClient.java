@@ -7,6 +7,7 @@ import com.google.gson.FieldNamingPolicy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
+import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.HttpUrl;
@@ -71,6 +72,9 @@ public final class ApiClient {
                 .addInterceptor(chain -> {
                     Request.Builder req = chain.request().newBuilder();
                     if (!token.isEmpty()) req.header("Authorization", "Bearer " + token);
+                    // 服务器按设备时区算「今天」；每次请求现取，换了时区马上生效
+                    String zone = timezoneId();
+                    if (zone != null) req.header("X-Timezone", zone);
                     return chain.proceed(req.build());
                 })
                 .build();
@@ -80,5 +84,18 @@ public final class ApiClient {
                 .addConverterFactory(GsonConverterFactory.create(GSON))
                 .build()
                 .create(Api.class);
+    }
+
+    /** 设备当前的 IANA 时区，例如 Australia/Sydney；手动设置的「GMT+10:00」这类不是 IANA 名称，
+     *  返回 null 不发，服务器用上次保存的时区 */
+    public static String timezoneId() {
+        return ianaOrNull(TimeZone.getDefault().getID());
+    }
+
+    static String ianaOrNull(String id) {
+        if (id == null) return null;
+        id = id.trim();
+        if (id.equals("UTC") || id.matches("[A-Za-z][A-Za-z0-9_+\\-]*(/[A-Za-z0-9_+\\-]+)+")) return id;
+        return null;
     }
 }

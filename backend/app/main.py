@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from . import ai, db, equipment, guides, services as svc, stats, users  # noqa: E402
+from . import ai, clock, db, equipment, guides, services as svc, stats, users  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 
@@ -43,15 +43,40 @@ def _prepare(path: str) -> None:
         _ready.add(path)
 
 
-async def require_user(authorization: str = Header(default="")) -> None:
-    """按口令选择这个用户的数据库。用 async 依赖是为了在请求本身的上下文里设置，
-    之后在线程池里跑的接口和后台任务都能继承到"""
+TIMEZONE_SETTING = "timezone"
+
+
+def _resolve_zone(header: str) -> clock.ZoneInfo:
+    """App 每次请求都带设备的 IANA 时区（X-Timezone），记下来；旧版 App 不带时，用这个用户上次保存的时区，
+    都没有时用默认时区。时区无效时返回 400"""
+    if header.strip():
+        try:
+            zone = clock.parse_zone(header)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if svc.get_setting(TIMEZONE_SETTING) != zone.key:
+            svc.set_setting(TIMEZONE_SETTING, zone.key)
+        return zone
+    saved = svc.get_setting(TIMEZONE_SETTING)
+    if saved:
+        try:
+            return clock.parse_zone(saved)
+        except ValueError:
+            pass
+    return clock.parse_zone(clock.DEFAULT_TZ)
+
+
+async def require_user(authorization: str = Header(default=""), x_timezone: str = Header(default="")) -> None:
+    """按口令选择这个用户的数据库，再绑定这个请求的时区和「现在」。用 async 依赖是为了在请求本身的上下文里设置，
+    之后在线程池里跑的接口和后台任务都能继承到；不改进程的时区，不同用户的请求互不影响"""
     token = authorization.removeprefix("Bearer ").strip()
     path = users.resolve(token)
     if path is None:
         raise HTTPException(401, "token 错误")
     db.use(path)
     await run_in_threadpool(_prepare, path)
+    zone = await run_in_threadpool(_resolve_zone, x_timezone)
+    clock.bind(zone)
 
 
 db.use(db.DB_PATH)
@@ -112,11 +137,17 @@ def get_today() -> dict:
     if program:
         week = svc.week_overview(program)
         plan_day = week[svc.today_index()]
+    day = svc.today()
+    override = svc.day_override(day)
     return {
         "session": svc.get_current_session(),
         "has_program": program is not None,
         "plan_day": plan_day,
         "week": week,
+        "date": day,
+        # 今天的训练被取消了（只影响今天，周计划不变）；点「开始训练」会恢复今天
+        "cancelled": override is not None,
+        "cancel_reason": override["reason"] if override else "",
         # 兼容 1.5 及以前的 App
         "next_day": {"index": plan_day["index"], "name": plan_day["name"]} if plan_day else None,
     }
@@ -124,11 +155,29 @@ def get_today() -> dict:
 
 @api.post("/today/start")
 def start_today() -> dict:
-    """开始一次新的训练。已经有进行中的训练时直接返回它：一次训练必须点「完成」才算结束，不按日期切换"""
+    """开始一次新的训练。已经有进行中的训练时直接返回它：一次训练必须点「完成」才算结束，不按日期切换（跨过午夜也是同一次）。
+    今天被取消过的，点开始就是明确要练：只清掉今天的取消标记"""
     existing = svc.get_active_session()
     if existing:
         return existing
-    return ai.plan_today()
+    session = ai.plan_today()
+    return session | {"day_restored": svc.restore_day(session["date"])["restored"]}
+
+
+def _check_day(day: str) -> str:
+    return clock.parse_day(day)
+
+
+@api.post("/days/{day}/cancel")
+def cancel_day(day: str, reason: str = "") -> dict:
+    """取消某一天的训练（YYYY-MM-DD），重复取消没有影响"""
+    return svc.cancel_day(_check_day(day), reason)
+
+
+@api.delete("/days/{day}/cancel")
+def restore_day(day: str) -> dict:
+    """恢复某一天，只影响这一天"""
+    return svc.restore_day(_check_day(day))
 
 
 def _finish(session_id: int, notes: str | None, background: BackgroundTasks) -> dict:
