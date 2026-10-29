@@ -218,11 +218,21 @@ def capabilities(config_dir=None):
 
 
 def doctor(_args):
-    result = capabilities()
     config = load_config((root() / "scripts/ai_dispatch_config.json").read_bytes())
+    surface = getattr(_args, "surface", None) or config.get("claude_surface", "cli")
+    result = capabilities() if surface == "cli" else desktop_capabilities(config)
     result.update(status="READY", schema_version=1, controller=str(root()), verify_python=verification_python(root()),
-                  implementation_surface=config.get("claude_surface", "cli"), desktop_login_checked=False)
+                  implementation_surface=surface, desktop_login_checked=False)
     return result
+
+
+def desktop_capabilities(config):
+    """Preparing a native app task must not require a separate CLI login."""
+    return {"claude_path": shutil.which("claude"), "claude_version": None,
+            "claude_config_dir": configured_claude_dir(config), "subscription_type": None,
+            "auth_method": "native Desktop account must be observed in the UI", "logged_in": None,
+            "claude_route_policy": "desktop-app-subscription-v1", "live_model_request_verified": False,
+            "usage_note": "No CLI authentication or inference performed. Verify the actual Desktop subscription account before sending the task."}
 
 
 def login(args):
@@ -716,7 +726,10 @@ def open_desktop(state, _args):
     current(state, clean=False)
     need(not state.get("desktop_open_requested"), "reuse the existing visible Desktop session; do not open a second conversation")
     need(sys.stdout.isatty(), "Desktop launcher requires an interactive terminal; run open-desktop with a TTY, then verify the app UI")
-    require_claude_route(state)  # The CLI is only the official app launcher here.
+    # This optional launcher needs its own CLI login. Native UI opening remains
+    # available when only the Desktop app is signed in; never ask it to re-login.
+    caps = capabilities(state["claude_config_dir"])
+    need(caps["claude_path"] == state["claude_path"], "Claude launcher changed; use the native Desktop folder picker")
     code, help_raw, _ = run([state["claude_path"], "--help"], state["workspace"], env=clean_env())
     need(code == 0 and b"--desktop" in help_raw, "Claude CLI must support --desktop; update it before opening the workspace")
     argv = [state["claude_path"], *claude_startup_args(state["claude_config_dir"]), "--desktop"]
@@ -781,7 +794,7 @@ def start(args):
     need(all(row["command"] in config["allowed_checks"] for row in spec["checks"]), "Spec contains an unapproved check command")
     base_sha = snapshot(args.base, repo)
     baseline_ready(repo, base_sha)
-    caps = capabilities(configured_claude_dir(config))
+    caps = capabilities(configured_claude_dir(config)) if surface == "cli" else desktop_capabilities(config)
     with working(repo):
         previous_raw = workflow.at(base_sha, task, optional=True)
     if previous_raw is not None and previous_raw != raw:
@@ -799,7 +812,7 @@ def start(args):
              "round": 0, "max_rounds": args.max_rounds, "max_turns": args.max_turns, "timeout": args.timeout,
              "session_id": str(uuid.uuid4()) if surface == "cli" else None, "session_started": False,
              "claude_path": caps["claude_path"], "claude_version": caps["claude_version"], "status": "RUNNING",
-             "claude_route_policy": CLAUDE_ROUTE_POLICY,
+             "claude_route_policy": caps.get("claude_route_policy", CLAUDE_ROUTE_POLICY),
              "claude_config_dir": caps["claude_config_dir"], "claude_subscription_type": caps["subscription_type"],
              "claude_surface": surface, "desktop_session_title": "Evolve · " + spec["task_id"] + " · " + spec["title"],
              "verify_python": verification_python(repo),
@@ -1197,7 +1210,9 @@ def operate(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("doctor").set_defaults(handler=doctor)
+    doctor_parser = sub.add_parser("doctor")
+    doctor_parser.add_argument("--surface", choices=("cli", "desktop"))
+    doctor_parser.set_defaults(handler=doctor)
     sub.add_parser("login", help="sign in to a personal Claude subscription with gateway settings excluded; sends no prompt").set_defaults(handler=login)
     budget_parser = sub.add_parser("budget", help="read or record manual account quota observations; never queries a billing API")
     budget_parser.add_argument("--provider", choices=("codex", "claude"))

@@ -443,6 +443,7 @@ class LocalPipelineTests(unittest.TestCase):
         state = self.start(surface="desktop")
         with dispatch.working(self.repo), mock.patch.object(dispatch, "current"), \
                 mock.patch.object(dispatch.sys.stdout, "isatty", return_value=True), \
+                mock.patch.object(dispatch, "capabilities", return_value={**self.caps, "claude_path": state["claude_path"]}), \
                 mock.patch.object(dispatch, "run", return_value=(0, b"--desktop", b"")), \
                 mock.patch.object(dispatch.subprocess, "call", return_value=0) as launch_call:
             state = dispatch.open_desktop(state, SimpleNamespace())
@@ -463,6 +464,15 @@ class LocalPipelineTests(unittest.TestCase):
             with self.assertRaisesRegex(dispatch.DispatchError, "interactive terminal"):
                 dispatch.open_desktop(state, SimpleNamespace())
         launch.assert_not_called()
+
+    def test_desktop_preparation_does_not_require_or_attempt_cli_login(self):
+        with dispatch.working(self.repo), \
+                mock.patch.object(dispatch, "capabilities", side_effect=AssertionError("must not require CLI credentials")):
+            state = dispatch.start(SimpleNamespace(task=TASK, base=self.base, max_rounds=2, max_turns=30, timeout=20, surface="desktop"))
+        self.assertEqual(state["status"], "AWAITING_DESKTOP")
+        self.assertEqual(state["claude_route_policy"], "desktop-app-subscription-v1")
+        self.assertIsNone(state["claude_subscription_type"])
+        self.assertFalse(self.calls.exists())
 
     def review(self, state, verdict):
         manifest_raw = (Path(state["packet_dir"]) / "manifest.json").read_bytes()

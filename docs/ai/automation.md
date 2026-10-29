@@ -22,13 +22,13 @@ CLI 退出码：0 为操作成功，1 为阻塞/失败，2 为可恢复暂停；
 
 ## 桌面实时工作流
 
-1. GPT 读取 start 返回的工作目录、分支、`desktop_session_title` 和 `desktop_prompt_path`。在执行工具中启用交互终端（TTY）运行下列命令，只打开官方 Claude 桌面入口，不提交模型提示词；官方入口会拒绝重定向输出，不能用捕获 stdout 的后台调用代替：
+1. GPT 读取 start 返回的工作目录、分支、`desktop_session_title` 和 `desktop_prompt_path`。原生 UI 可以直接在 Code 页选择该工作目录，不要求另一份 CLI 登录。若 CLI 也已登录，可在执行工具中启用交互终端（TTY）运行下列可选入口，只打开 Claude 桌面，不提交模型提示词；官方入口会拒绝重定向输出，不能用捕获 stdout 的后台调用代替：
 
 ```sh
 python3 scripts/ai_dispatch.py open-desktop --run <RUN_DIR>
 ```
 
-2. GPT 用原生 UI 工具确认 Code 页已选中该工作目录与分支、账户为预期的订阅账户，将标题改为 `desktop_session_title`，再粘贴冻结的 desktop-prompt.md 并发送。用户在 Claude 中实时看到读取、编辑与回复。启动器只记录“请求打开”；必须实际检查 UI，不能将 exit 0 当成桌面会话已经就绪。CLI 个人登录只认证启动器，不认证实际桌面会话。桌面执行使用应用自身的登录。
+2. GPT 用原生 UI 工具确认 Code 页已选中该工作目录与分支、账户为预期的订阅账户，将标题改为 `desktop_session_title`，再粘贴冻结的 desktop-prompt.md 并发送。用户在 Claude 中实时看到读取、编辑与回复。启动器只记录“请求打开”；必须实际检查 UI，不能将 exit 0 当成桌面会话已经就绪。CLI 个人登录只认证启动器，不认证实际桌面会话。桌面执行使用应用自身的登录；桌面模式的 doctor/start 不检查或更改 CLI 认证，不能因 CLI 未登录而要求已登录桌面的用户再授权。
 3. 实现只使用文件工具。桌面端没有 CLI `--tools` 白名单的等效开关，GPT 必须观察权限请求，不批准命令、部署、真实模型测试、额外代理或超出范围的读取；原生窗口保留工作记录。首次授权后，修订和修复继续使用同一个可见会话，不对仍运行的会话执行 `--desktop --resume`，也不再打开第二个会话。
 4. Claude 停止工作后，GPT 核实文件和会话输出，并在工作树以外写宿主 assessment。assessment 是待宿主检查完成的评估输入，不冒充 Claude 结构化输出；其中包含当前完整 `head_sha`、`round`、`summary`、`acceptance`、`risks`，以及 `desktop_observation` 的精确标题、工作目录、带时区的 `observed_at`、`implementation_finished=true` 和 `subscription_account_confirmed=true`。没有看到的内容不能填写为已确认。
 5. GPT 执行以下命令。宿主重新核对工作树、范围和 assessment 所属轮次，运行所有可信检查，只有实际通过后才提交并生成 packet。检查失败会产生下一轮桌面反馈；GPT 将其送回原可见会话。原始宿主 assessment 单独留档，不伪装为模型日志。
