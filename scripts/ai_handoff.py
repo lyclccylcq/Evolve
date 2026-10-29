@@ -44,16 +44,22 @@ def prepare(state, spec, folder, feedback, max_bytes):
     if feedback:
         sections.append('## Batch revision\n' + feedback)
     content = '\n\n'.join(sections) + '\n'
-    workflow.need(len(content.encode()) <= max_bytes,
+    target = ai_trace.worker_dir(state) / 'HANDOFF.md'
+    relative = target.relative_to(workspace)
+    bootstrap = ('Round ' + str(state['round']) + ', handoff SHA256 ' + workflow.digest(content.encode())
+                 + '. Use Read to freshly reread ' + str(relative)
+                 + ' now, even if you read this path in an earlier round. Its contents have changed. '
+                 + 'A previous completion response does not answer this revision. Work in ' + str(workspace)
+                 + ' on branch ' + state['branch'] + '. Follow the task-local context and return contract.')
+    if feedback:
+        bootstrap += '\nNew revision preview (read the file for the complete feedback):\n' + feedback[:1000]
+    workflow.need(len(content.encode()) + len(bootstrap.encode()) <= max_bytes,
                   'handoff exceeds context budget; controller must split or narrow the work order')
     ai_trace.put(folder, 'HANDOFF.md', content)
-    target = ai_trace.worker_dir(state) / 'HANDOFF.md'
     ai_trace.put(target.parent, target.name, content)
     state.update(handoff_path=str(target), handoff_sha256=workflow.digest(content.encode()),
                  handoff_bytes=len(content.encode()), review_mode=spec.get('review_mode', 'full'))
-    relative = target.relative_to(workspace)
-    return ('Read only ' + str(relative) + ' for your complete work order. Work in ' + str(workspace)
-            + ' on branch ' + state['branch'] + '. Follow its task-local context and return contract.')
+    return bootstrap
 
 
 def worker_result(state, folder, answer):

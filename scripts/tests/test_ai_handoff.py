@@ -51,6 +51,21 @@ class HandoffTests(unittest.TestCase):
         self.assertFalse((self.folder / 'HANDOFF.md').exists())
         self.assertNotIn('handoff_path', self.state)
 
+    def test_revision_bootstrap_changes_and_exposes_new_feedback_within_budget(self):
+        first = self.prepare()
+        first_hash = self.state['handoff_sha256']
+        self.state['round'] = 2
+        second = ai_handoff.prepare(self.state, self.spec, self.run / 'round-2',
+                                   'Host check failed: add the missing test package entry.', 24000)
+        self.assertNotEqual(first, second)
+        self.assertNotEqual(first_hash, self.state['handoff_sha256'])
+        self.assertIn('Round 2', second)
+        self.assertIn(self.state['handoff_sha256'], second)
+        self.assertIn('freshly reread', second)
+        self.assertIn('missing test package entry', second)
+        size = len(Path(self.state['handoff_path']).read_bytes()) + len(second.encode())
+        self.assertLessEqual(size, 24000)
+
     def test_spec_rejects_sensitive_or_unbounded_context(self):
         for item in ({'path': '../outside', 'start_line': 1, 'end_line': 2},
                      {'path': '.env', 'start_line': 1, 'end_line': 2},
