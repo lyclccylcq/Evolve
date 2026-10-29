@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0005",
-  "spec_version": 1,
+  "spec_version": 2,
   "status": "READY",
   "title": "Verified coach actions and local-day lifecycle",
   "objective": "Implement bounded plan-execute-verify reporting, date-scoped cancellation and local-day chat isolation instead of verbal acknowledgements without mutations.",
@@ -9,6 +9,7 @@
     "Use existing Responses function calling and services; do not add a new framework/provider. Preserve reply/changed fields; additive action receipts/execution_status are allowed. Extending only _CLAIMS_CHANGE regex or prompting alone is insufficient.",
     "Use a forced structured decision stage to classify read_only/clarify/mutate and list intended actions with targets/dates. Then execute tools, track each action independently and verify persisted state by service readback. The model cannot assign success. Reads perform zero writes; clear user requests execute autonomously, missing essential targets prompt clarification. Preserve response items/reasoning and matching call_id outputs.",
     "Verified, failed and unexecuted actions must be reported separately. Any one successful mutation cannot mask other failures. Host-derived receipts must replace unsupported completion claims, including tool exhaustion, empty/malformed replies and the final round. changed derives from verified persisted changes. Deduplicate call_id/step execution within a request; bounded retries cannot repeat successful inserts. Do not log personal payloads.",
+    "If a later model/quota/synthesis call fails after persisted effects, return truthful host-derived partial receipts and actual changed state rather than a generic retryable 502 hiding applied writes. Persist a useful turn result. Reject unplanned mutation tools before effects. No-op already-satisfied state may complete with changed=false. Distinct legitimate identical set logs must not be deduplicated merely by equal arguments.",
     "Add an explicit cancellation tool/service targeting a validated YYYY-MM-DD. Store a date-scoped skip/override independent of the weekly template, not destructive session deletion. Repeated cancellation is idempotent; retain actual sets. Expose cancellation in get_today/week/start. Explicit resume/restart clears the intended date only. A previous-day active session with logs must retain its identity and cannot silently be cancelled or moved.",
     "Only explicit long-term user requests may call set_program/update_program_day. A one-day cancellation must not alter a weekly template. Fix replan_session of an unlogged old session so date/day_index/program_id stay consistent.",
     "Android ApiClient sends current device IANA X-Timezone on every request. require_user binds validated ZoneInfo and one fixed request-now in ContextVar after selecting the user; threadpool/background tasks inherit it. Missing header falls back to saved user timezone or explicit Australia/Sydney compatibility default; invalid zones return 400. Never change process-wide TZ or leak between users. Services, AI context, week/diet/quota/stats business dates share the helper. Do not blindly reinterpret legacy timestamps; new timestamps/comparisons need an explicit compatible convention.",
