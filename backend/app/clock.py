@@ -3,8 +3,10 @@
 每个请求在 require_user 里绑定一次时区和这个请求的「现在」（ContextVar），线程池和后台任务会继承，
 不同用户的请求互不影响，也不改进程的 TZ。没有绑定时（启动、命令行）用默认时区。
 
-时间戳约定：新写入的时间戳（完成训练、记录组、聊天）用这个时区的本地时间，格式和旧数据一样
-「YYYY-MM-DD HH:MM:SS」。旧数据是服务器本地时间写的，不做换算。
+时间戳约定：新写入的时间戳（完成训练、记录组、聊天、取消）是带时区偏移的绝对时间，
+例如「2026-10-30T22:05:00+11:00」，换了时区也能正确比较、相减。
+旧数据是「YYYY-MM-DD HH:MM:SS」，当时按服务器本地时间写的：读的时候按服务器本地时间解释成绝对时间，
+不按用户时区平移，也不改写数据库里的旧值。比较、计算时长都先用 parse_instant 转成绝对时间。
 """
 import re
 from contextlib import contextmanager
@@ -14,7 +16,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # 旧版 App 不发时区，用户也没保存过时区时按这个算（兼容原来部署的服务器时区）
 DEFAULT_TZ = "Australia/Sydney"
-STAMP = "%Y-%m-%d %H:%M:%S"
 
 _zone: ContextVar[ZoneInfo | None] = ContextVar("evolve_zone", default=None)
 _now: ContextVar[datetime | None] = ContextVar("evolve_now", default=None)
@@ -66,8 +67,21 @@ def today() -> date:
 
 
 def stamp(value: datetime | None = None) -> str:
-    """本地时间的时间戳字符串，和旧数据的格式一致"""
-    return (value or now()).astimezone(zone()).strftime(STAMP)
+    """新写入的时间戳：带偏移的绝对时间（按用户时区显示）"""
+    return (value or now()).astimezone(zone()).isoformat(timespec="seconds")
+
+
+def parse_instant(text: str | None) -> datetime | None:
+    """时间戳 → 带时区的绝对时间。带偏移的直接用；旧的无偏移时间戳按服务器本地时间解释"""
+    if not text:
+        return None
+    try:
+        value = datetime.fromisoformat(str(text).strip().replace(" ", "T", 1))
+    except ValueError:
+        return None
+    if value.tzinfo is None:
+        value = value.astimezone()  # 无时区：Python 按服务器（进程）本地时间解释，和旧数据写入时一致
+    return value
 
 
 def parse_day(value) -> str:

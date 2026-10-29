@@ -191,6 +191,10 @@ public final class Models {
         /** verified / noop / failed / unexecuted */
         public String status;
         public String detail;
+        /** 数据库里确实有变化（包括没完全按要求写对的） */
+        public boolean changed;
+        /** 结果不确定，需要在 App 里核对 */
+        public boolean uncertain;
     }
 
     public static class Ok {

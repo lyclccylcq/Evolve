@@ -116,6 +116,106 @@ class CancellationTest(unittest.TestCase):
         self.assertFalse(svc.is_cancelled("2026-10-30"))
         self.assertTrue(svc.is_cancelled("2026-10-31"))
 
+    def test_failed_creation_keeps_cancellation(self):
+        svc.cancel_day("2026-10-30")
+        with self.assertRaises(Exception):
+            ai._run_tool("set_today_session", {"title": "上肢", "day_index": 4, "exercises": [{"kind": "strength"}]})
+        self.assertTrue(svc.is_cancelled("2026-10-30"))
+        self.assertEqual(svc.sessions_on("2026-10-30"), [])
+
+    def test_prior_day_unlogged_replan_clears_only_today(self):
+        with clock.using(SYD, at(2026, 10, 28, 23, 0)):  # 10-29 开始、没记录
+            old = svc.create_session("旧的", BENCH, day_index=3)
+        svc.cancel_day("2026-10-30")
+        svc.cancel_day("2026-10-31")
+        s = ai._run_tool("set_today_session", {"title": "上肢", "day_index": 4, "exercises": BENCH})
+        self.assertEqual((s["id"], s["date"]), (old["id"], "2026-10-30"))
+        self.assertFalse(svc.is_cancelled("2026-10-30"))
+        self.assertTrue(svc.is_cancelled("2026-10-31"))
+
+    def test_failed_replan_keeps_cancellation(self):
+        with clock.using(SYD, at(2026, 10, 28, 23, 0)):
+            svc.create_session("旧的", BENCH, day_index=3)
+        svc.cancel_day("2026-10-30")
+        with self.assertRaises(Exception):
+            ai._run_tool("set_today_session", {"title": "上肢", "day_index": 4, "exercises": [{"kind": "strength"}]})
+        self.assertTrue(svc.is_cancelled("2026-10-30"))
+        self.assertEqual(svc.get_active_session()["date"], "2026-10-29")
+
+    def test_start_restores_today_atomically(self):
+        svc.cancel_day("2026-10-30")
+        svc.cancel_day("2026-10-31")
+        with mock.patch.object(ai, "_complete", Script(RuntimeError("offline"), RuntimeError("offline"))):
+            s = ai.plan_today()  # AI 不可用时按模板安排
+        self.assertEqual(s["date"], "2026-10-30")
+        self.assertFalse(svc.is_cancelled("2026-10-30"))
+        self.assertTrue(svc.is_cancelled("2026-10-31"))
+
+    def test_start_without_program_keeps_cancellation(self):
+        svc.reset("plans")
+        svc.cancel_day("2026-10-30")
+        with self.assertRaises(svc.NotFound):
+            ai.plan_today()
+        self.assertTrue(svc.is_cancelled("2026-10-30"))
+
+    def test_stale_exercise_id_cannot_record_into_cancelled_session(self):
+        s = svc.create_session("上肢", BENCH)
+        ex_id = s["exercises"][0]["id"]
+        svc.cancel_day("2026-10-30")
+        with self.assertRaises(ValueError):
+            svc.log_set(ex_id, 60, 8)
+        with self.assertRaises(ValueError):
+            svc.add_exercise(s["id"], {"name": "深蹲", "kind": "strength", "sets": 3, "reps": "5", "weight": 80})
+        self.assertEqual(svc.count_sets(ex_id), 0)
+        self.assertEqual(svc.get_session(s["id"])["status"], "cancelled")
+
+    def test_cancel_and_record_race_is_consistent(self):
+        for _ in range(8):
+            svc.restore_day("2026-10-30")
+            s = svc.create_session("上肢", BENCH)
+            ex_id = s["exercises"][0]["id"]
+            errors = {}
+            barrier = threading.Barrier(2)
+
+            def run(name, fn):
+                barrier.wait()
+                try:
+                    fn()
+                except ValueError as e:
+                    errors[name] = e
+
+            threads = [threading.Thread(target=contextvars.copy_context().run, args=(run, n, f)) for n, f in (
+                ("cancel", lambda: svc.cancel_day("2026-10-30")),
+                ("log", lambda: svc.log_set(ex_id, 60, 8)),
+            )]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            status, n = svc.get_session(s["id"])["status"], svc.count_sets(ex_id)
+            if status == "cancelled":
+                self.assertEqual((n, set(errors)), (0, {"log"}))
+                self.assertTrue(svc.is_cancelled("2026-10-30"))
+            else:
+                self.assertEqual((status, n, set(errors)), ("active", 1, {"cancel"}))
+                self.assertFalse(svc.is_cancelled("2026-10-30"))
+                svc.finish_session(s["id"])
+
+    def test_reset_clears_cancellations_per_user(self):
+        svc.cancel_day("2026-10-30", "出差")
+        other = db._current.get()
+        mine = fresh_db()
+        svc.cancel_day("2026-10-31", "出差")
+        svc.reset("sessions")
+        self.assertEqual(svc.overrides_between("2000-01-01", "2100-01-01"), [])
+        svc.cancel_day("2026-11-01")
+        svc.reset("all")
+        self.assertEqual(svc.overrides_between("2000-01-01", "2100-01-01"), [])
+        db.use(other)  # 另一个用户的数据不受影响
+        self.assertTrue(svc.is_cancelled("2026-10-30"))
+        self.assertEqual(svc.day_override("2026-10-30")["reason"], "出差")
+        db.use(mine)
+
 
 class BusinessDateTest(unittest.TestCase):
     def setUp(self):
@@ -174,13 +274,68 @@ class BusinessDateTest(unittest.TestCase):
         with clock.using(SYD, at(2026, 10, 30, 14, 0)):  # 01:00 第二天，同一次训练
             self.assertEqual(svc.get_active_session()["id"], s["id"])
             svc.finish_session(s["id"])
-            self.assertEqual(svc.get_session(s["id"])["finished_at"], "2026-10-31 01:00:00")
+            self.assertEqual(svc.get_session(s["id"])["finished_at"], "2026-10-31T01:00:00+11:00")
         with clock.using(SYD, at(2026, 10, 31, 4, 0)):  # 15:00，完成 14 小时
             self.assertEqual(svc.get_current_session()["id"], s["id"])
         with clock.using(SYD, at(2026, 10, 31, 8, 0)):  # 19:00，超过 16 小时
             self.assertIsNone(svc.get_current_session())
         with clock.using(SYD, at(2026, 10, 31, 8, 0)):
             self.assertEqual(stats.summarize("week", 0, stats.sessions_in("week", 0))["totals"]["sessions"], 1)
+
+    @staticmethod
+    def legacy(instant: datetime) -> str:
+        """升级前的写法：服务器本地时间、不带偏移"""
+        return instant.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+    def test_mixed_legacy_and_new_set_times(self):
+        with clock.using(SYD, at(2026, 10, 30, 1, 0)):
+            s = svc.create_session("上肢", BENCH)
+            ex_id = s["exercises"][0]["id"]
+        with db.connect() as conn:  # 旧版写的一组：UTC 01:00 时刻，按服务器本地时间存
+            conn.execute("INSERT INTO set_log (exercise_id, weight, reps, created_at) VALUES (?, 60, 8, ?)",
+                         (ex_id, self.legacy(at(2026, 10, 30, 1, 0))))
+        with clock.using(SYD, at(2026, 10, 30, 1, 5)):  # 5 分钟后新版按悉尼时间记一组
+            svc.log_set(ex_id, 60, 8)
+            self.assertEqual(svc.get_session(s["id"])["minutes"], 8)  # 5 分钟跨度 + 3
+
+    def test_sets_across_zone_change(self):
+        with clock.using(SYD, at(2026, 10, 30, 1, 0)):
+            s = svc.create_session("上肢", BENCH)
+            ex_id = s["exercises"][0]["id"]
+            svc.log_set(ex_id, 60, 8)
+        with clock.using("Asia/Tokyo", at(2026, 10, 30, 1, 10)):  # 中途换了时区，10 分钟后
+            svc.log_set(ex_id, 60, 8)
+            svc.log_set(ex_id, 60, 8)
+            self.assertEqual(svc.get_session(s["id"])["minutes"], 13)
+        with clock.using("America/Los_Angeles", at(2026, 10, 30, 7, 0)):  # 完成后补记的一组不拉长时长
+            svc.finish_session(s["id"])
+        with clock.using(SYD, at(2026, 10, 30, 8, 0)):
+            svc.log_set(ex_id, 60, 8)
+            self.assertEqual(svc.get_session(s["id"])["minutes"], 13)
+
+    def test_recent_finish_across_zones_and_legacy_rows(self):
+        with clock.using(SYD, at(2026, 10, 30, 1, 0)):
+            s = svc.create_session("上肢", BENCH)
+            svc.log_set(s["exercises"][0]["id"], 60, 8)
+            svc.finish_session(s["id"])
+        # 6 小时后在洛杉矶时区查看：还在 16 小时内
+        with clock.using("America/Los_Angeles", at(2026, 10, 30, 7, 0)):
+            self.assertEqual(svc.get_current_session()["id"], s["id"])
+        with clock.using("Pacific/Kiritimati", at(2026, 10, 30, 18, 0)):  # 17 小时后
+            self.assertIsNone(svc.get_current_session())
+        # 旧版写的 finished_at（服务器本地时间）按绝对时间比较
+        with db.connect() as conn:
+            conn.execute("UPDATE session SET finished_at = ? WHERE id = ?", (self.legacy(at(2026, 10, 30, 1, 0)), s["id"]))
+        with clock.using(SYD, at(2026, 10, 30, 7, 0)):
+            self.assertEqual(svc.get_current_session()["id"], s["id"])
+        with clock.using(SYD, at(2026, 10, 30, 18, 0)):
+            self.assertIsNone(svc.get_current_session())
+
+    def test_parse_instant(self):
+        self.assertEqual(clock.parse_instant("2026-10-30T12:00:00+11:00"), at(2026, 10, 30, 1, 0))
+        self.assertEqual(clock.parse_instant(self.legacy(at(2026, 10, 30, 1, 0))), at(2026, 10, 30, 1, 0))
+        self.assertIsNone(clock.parse_instant("garbage"))
+        self.assertIsNone(clock.parse_instant(None))
 
     def test_invalid_zone(self):
         for bad in ("Mars/Olympus", "GMT+10:00", "../etc/passwd", ""):

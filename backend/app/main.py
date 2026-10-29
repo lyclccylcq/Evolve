@@ -160,8 +160,9 @@ def start_today() -> dict:
     existing = svc.get_active_session()
     if existing:
         return existing
-    session = ai.plan_today()
-    return session | {"day_restored": svc.restore_day(session["date"])["restored"]}
+    was_cancelled = svc.is_cancelled(svc.today())
+    session = ai.plan_today()  # 建训练时在同一个事务里清掉今天的取消标记；失败时标记保留
+    return session | {"day_restored": was_cancelled}
 
 
 def _check_day(day: str) -> str:

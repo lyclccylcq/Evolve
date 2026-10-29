@@ -329,6 +329,8 @@ TOOLS_BY_NAME = {t["name"]: t for t in TOOLS}
 # 只读工具，调用它们不算“数据有变化”
 READ_ONLY_TOOLS = agent.READ_ONLY_TOOLS
 MUTATING_TOOLS = [t["name"] for t in TOOLS if t["name"] not in READ_ONLY_TOOLS]
+# 计划里每个修改工具必须写全的参数
+MUTATING_REQUIRED = {t["name"]: t["parameters"]["required"] for t in TOOLS if t["name"] in MUTATING_TOOLS}
 
 
 def _run_tool(name: str, args: dict) -> object:
@@ -345,17 +347,18 @@ def _run_tool(name: str, args: dict) -> object:
                 raise ValueError(f"进行中的训练是 {current['date']} 开始的，已经记录了内容但还没点完成。"
                                  "先让用户在训练页点「完成训练」，再安排今天的")
             program = svc.get_active_program()
+            # 用户明确要安排今天的训练，等于恢复今天：和改训练在同一个事务里，只清这次训练所在那天的取消标记
             return svc.replan_session(current["id"], args["title"], args["exercises"], args.get("notes"),
-                                      day_index=args.get("day_index"), program_id=program["id"] if program else None)
+                                      day_index=args.get("day_index"), program_id=program["id"] if program else None,
+                                      restore=True)
         program = svc.get_active_program()
-        # 用户明确要安排今天的训练，等于恢复今天（只清今天的取消标记）
-        svc.restore_day(svc.today())
         return svc.create_session(
             args["title"],
             args["exercises"],
             program_id=program["id"] if program else None,
             day_index=args.get("day_index"),
             notes=args.get("notes", ""),
+            restore=True,
         )
     if name == "add_session_exercise":
         return svc.add_exercise(args["session_id"], args["exercise"], args.get("position"))
@@ -541,8 +544,9 @@ def _call(messages: list, tool: dict) -> dict:
 # 回复里声称已经改了数据的说法。只用来给只读回复加一句说明；改没改成以服务端核对为准
 _CLAIMS_CHANGE = re.compile(r"(已经?|帮你|给你)(记|加|改|更新|完成|写|替换|删|调整|换|取消)|记上了|加进|写进|记下")
 
-EXECUTE_PROMPT = ("计划已确认（见 plan_actions 的结果）。按计划逐项调用工具执行，不能做计划以外的修改。"
-                  "工具结果里的 host_check 是服务端核对结果：verified / noop 才算成功。全部做完后简短回复用户。")
+EXECUTE_PROMPT = ("计划已确认（见 plan_actions 的结果）。按计划逐项调用工具，参数必须和计划里每一步的 args 完全一致，"
+                  "不能做计划以外的修改。工具结果里的 host_check 是服务端核对结果。全部做完后简短回复；"
+                  "改了什么由服务端按核对结果告诉用户。")
 READ_PROMPT = "这一轮不修改任何数据，直接回答用户；需要时可以用查询工具。"
 
 
@@ -555,7 +559,7 @@ def _decide(messages: list) -> agent.Plan:
     messages.extend(resp.output)
     calls = _function_calls(resp)
     plan_call = next((c for c in calls if c.name == "plan_actions"), None)
-    plan = agent.parse_plan(plan_call.arguments if plan_call else None, set(MUTATING_TOOLS))
+    plan = agent.parse_plan(plan_call.arguments if plan_call else None, MUTATING_REQUIRED)
     answered = set()
     for c in calls:
         if c.call_id in answered:
@@ -623,20 +627,25 @@ def chat(thread: str, user_message: str) -> dict:
     ex.finish()
     status = ex.status()
     if plan.mode == "mutate":
-        if status == "completed" and text and not interrupted and not exhausted:
-            receipt = ex.short_receipt()
-            reply = text + (f"\n\n{receipt}" if receipt else "")
-        else:
-            # 有失败、没执行到、没回复或中断：用服务端核对的结果代替模型的说法
-            reply = ex.report()
-            if interrupted:
-                reply += "\n\n（AI 后面的回复失败了，上面是服务端核对过的实际结果。）"
+        # 改了什么只由服务端核对结果生成，不保留模型自己说的「已经改好了」
+        reply = ex.report()
+        if interrupted:
+            reply += "\n\n（AI 后面的回复失败了，上面是服务端核对过的实际结果。）"
+        elif exhausted:
+            reply += "\n\n（这次要做的步骤太多，没能全部完成。）"
         if ex.rejected:
-            reply += f"\n\n（有 {len(ex.rejected)} 个计划外或无效的修改请求被拦下，没有执行。）"
+            reply += f"\n\n（有 {len(ex.rejected)} 个计划外或和计划不一致的修改请求被拦下，没有执行。）"
+    elif plan.mode == "clarify" and plan.question:
+        reply = plan.question
+    elif ex.rejected or plan.notes or _CLAIMS_CHANGE.search(text):
+        # 没有可执行的修改计划，但模型想改数据或者说自己改了：不保留它的说法，只如实说明
+        reply = "这次没有修改任何数据。"
+        if any(n.startswith("dropped_template") for n in plan.notes):
+            reply += "修改每周的训练计划模板需要你明确说以后每周都这样；只改某一天的话告诉我是哪一天。"
+        else:
+            reply += "如果需要改，请具体说一下要改哪一项、改成什么。"
     else:
         reply = text or "（这次没能得到回复，请再说一次。）"
-        if ex.rejected or (plan.mode == "read_only" and _CLAIMS_CHANGE.search(reply)):
-            reply += "\n\n（这次没有修改任何数据。）"
 
     svc.add_chat_message(thread, "user", user_message, day=day)
     svc.add_chat_message(thread, "assistant", reply, day=day)
@@ -814,7 +823,8 @@ def plan_today() -> dict:
     if numbered and not extra and title != day["name"] and not _NUMBERED_NAME.search(title):
         svc.update_program_day(idx, {**day, "name": title})
 
-    return svc.create_session(svc.clean_day_name(title), exercises, program["id"], idx, notes)
+    # 只有点「开始训练」会走到这里，是明确要练今天：建训练和清掉今天的取消标记在同一个事务里
+    return svc.create_session(svc.clean_day_name(title), exercises, program["id"], idx, notes, restore=True)
 
 
 # ---------- 训练报告 ----------
