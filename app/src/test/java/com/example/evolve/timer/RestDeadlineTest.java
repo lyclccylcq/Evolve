@@ -114,6 +114,50 @@ public class RestDeadlineTest {
     }
 
     @Test
+    public void restoreRejectsRestFromPreviousBootEvenWhenElapsedTimesOverlap() {
+        // 开机 7 时 60 s 保存了一个到 180 s 结束的休息；重启（开机 8）后 90 s 打开 App
+        long savedAt = 60_000;
+        long now = 90_000;
+        assertFalse(RestDeadline.mayRestore(true, savedAt, BOOT, now, BOOT + 1));
+        assertTrue(RestDeadline.mayRestore(true, savedAt, BOOT, now, BOOT));
+        // 正向计时也一样
+        assertFalse(RestDeadline.mayRestore(false, savedAt, BOOT, now, BOOT + 1));
+        assertTrue(RestDeadline.mayRestore(false, savedAt, BOOT, now, BOOT));
+    }
+
+    @Test
+    public void restoreWithUnknownBootIsConservativeForRest() {
+        // 旧版本保存的没有开机次数，或者系统读不到
+        assertFalse(RestDeadline.mayRestore(true, 60_000, -1, 90_000, BOOT));
+        assertFalse(RestDeadline.mayRestore(true, 60_000, BOOT, 90_000, -1));
+        assertTrue(RestDeadline.mayRestore(false, 60_000, -1, 90_000, BOOT));
+        // 保存时刻在现在之后：一定重启过
+        assertFalse(RestDeadline.mayRestore(false, 120_000, -1, 90_000, BOOT));
+        assertFalse(RestDeadline.mayRestore(true, 120_000, BOOT, 90_000, BOOT));
+    }
+
+    @Test
+    public void resumeKeepsPreviousBootDeadlineUnbound() {
+        RestDeadline old = RestDeadline.NONE.arm(180_000, "", BOOT);
+        RestDeadline resumed = old.resume(180_000, "", BOOT + 1);
+        assertSame(old, resumed);
+        assertFalse(resumed.armedOn(BOOT + 1));
+        assertEquals(Verdict.STALE, resumed.check(old.generation, 180_000, BOOT + 1));
+        assertEquals(Verdict.STALE, resumed.check(RestDeadline.ANY, 180_000, BOOT + 1));
+    }
+
+    @Test
+    public void resumeOnSameBootKeepsTokenAndNewRestBindsCurrentBoot() {
+        RestDeadline d = RestDeadline.NONE.arm(180_000, "", BOOT);
+        assertSame(d, d.resume(180_000, "", BOOT));
+        // 重启后用户新开始的休息：新代号，绑定当前开机次数
+        RestDeadline fresh = d.arm(30_000, "", BOOT + 1);
+        assertTrue(fresh.generation > d.generation);
+        assertTrue(fresh.armedOn(BOOT + 1));
+        assertEquals(Verdict.FIRE, fresh.check(fresh.generation, 30_000, BOOT + 1));
+    }
+
+    @Test
     public void restoredStateRoundTripsAndRejectsGarbage() {
         RestDeadline d = RestDeadline.NONE.arm(60_000, "深蹲", BOOT);
         RestDeadline back = RestDeadline.fromStored(d.generation, d.endAt, d.label, d.bootId, d.state.name());

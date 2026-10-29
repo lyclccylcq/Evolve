@@ -51,6 +51,25 @@ final class RestDeadline {
         return new RestDeadline(generation + 1, endAt, label, bootId, State.ARMED);
     }
 
+    /**
+     * 进程重建后恢复休息：截止时间相同但开机次数不同，说明是上次开机留下的，保持原样（不会再定闹钟）；
+     * 其余情况同 arm。只有新开始的休息才绑定当前的开机次数
+     */
+    RestDeadline resume(long endAt, String label, int bootId) {
+        if (this.endAt == endAt && this.bootId != bootId) return this;
+        return arm(endAt, label, bootId);
+    }
+
+    /**
+     * WorkoutTimer 能不能恢复保存的计时。开机次数都知道时必须相同（重启后 elapsedRealtime 从 0 重新走，
+     * 只看保存时刻分不出重启过没有）；任一方不知道时，休息要会提醒，保守起见不恢复，正向计时照旧只看保存时刻
+     */
+    static boolean mayRestore(boolean rest, long savedAt, int savedBoot, long now, int currentBoot) {
+        if (savedAt > now) return false;
+        if (savedBoot >= 0 && currentBoot >= 0) return savedBoot == currentBoot;
+        return !rest;
+    }
+
     /** 跳过、切到正向计时等：还在等的休息作废 */
     RestDeadline cancel() {
         return state == State.ARMED ? new RestDeadline(generation + 1, endAt, label, bootId, State.IDLE) : this;

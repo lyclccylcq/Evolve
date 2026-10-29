@@ -62,7 +62,8 @@ public final class WorkoutTimer {
 
     /**
      * App 被系统杀掉后重新打开时恢复计时（小米等系统后台管得严）。
-     * 时间用的是开机以来的 elapsedRealtime，进程重启也不受影响；手机重启过就作废。
+     * 时间用的是开机以来的 elapsedRealtime，进程重启也不受影响；手机重启过就作废（按开机次数判断，
+     * 只比 elapsedRealtime 的话重启后时间重新走到保存时刻之后就分不出来了）。
      */
     public void restore(Context context) {
         if (restored) return;
@@ -70,9 +71,13 @@ public final class WorkoutTimer {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         long now = SystemClock.elapsedRealtime();
         long savedAt = p.getLong("saved_at", Long.MAX_VALUE);
-        if (savedAt > now) return; // 没有保存过，或者手机重启过
+        String savedMode = p.getString("mode", Mode.IDLE.name());
+        if (!RestDeadline.mayRestore(Mode.REST.name().equals(savedMode), savedAt, p.getInt("boot", -1),
+                now, RestAlarm.bootId(context))) {
+            return; // 没有保存过，或者手机重启过
+        }
         try {
-            Mode saved = Mode.valueOf(p.getString("mode", Mode.IDLE.name()));
+            Mode saved = Mode.valueOf(savedMode);
             if (saved == Mode.REST) {
                 restEndAt = p.getLong("rest_end_at", 0);
                 restNext = p.getString("rest_next", "");
@@ -91,13 +96,14 @@ public final class WorkoutTimer {
             mode = Mode.IDLE;
         }
         // 休息还没完：按原来的代号重新定一次闹钟（权限被收回时系统会杀掉进程并清掉闹钟）
-        if (mode == Mode.REST) RestAlarm.sync(context, true, restEndAt, restNext);
+        if (mode == Mode.REST) RestAlarm.resume(context, restEndAt, restNext);
         if (mode != Mode.IDLE) TimerService.sync(context.getApplicationContext());
     }
 
     private void save(Context context) {
         SharedPreferences.Editor e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear()
                 .putLong("saved_at", SystemClock.elapsedRealtime())
+                .putInt("boot", RestAlarm.bootId(context))
                 .putString("mode", mode.name());
         if (mode == Mode.REST) {
             e.putLong("rest_end_at", restEndAt).putString("rest_next", restNext);

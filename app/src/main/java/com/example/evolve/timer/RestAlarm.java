@@ -50,6 +50,18 @@ public final class RestAlarm {
         arm(app, after);
     }
 
+    /**
+     * 进程重建后恢复还没结束的休息：同一次开机按原来的代号重新定闹钟；
+     * 不会把上次开机留下的休息换成这次的开机次数（只有新开始的休息才绑定当前开机次数）
+     */
+    static synchronized void resume(Context context, long endAt, String next) {
+        Context app = context.getApplicationContext();
+        RestDeadline before = load(app);
+        RestDeadline after = before.resume(endAt, next, bootId(app));
+        if (after != before) save(app, after);
+        arm(app, after);
+    }
+
     /** 从系统设置页回来：权限可能变了，按现在的权限把当前的闹钟重新定一次 */
     public static synchronized void refresh(Context context) {
         Context app = context.getApplicationContext();
@@ -177,7 +189,8 @@ public final class RestAlarm {
                 .commit();
     }
 
-    private static int bootId(Context app) {
-        return Settings.Global.getInt(app.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+    /** 开机次数；读不到返回 -1（当作未知） */
+    static int bootId(Context context) {
+        return Settings.Global.getInt(context.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
     }
 }

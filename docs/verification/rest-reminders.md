@@ -38,7 +38,7 @@ Before starting: install the debug build, start a training session and set a sho
 | 11 | Notifications denied | Revoke notification permission, start a rest, screen off | Vibration still happens, with no notification and no crash | NOT RUN |
 | 12 | DND | Turn on DND with alarms disallowed, then with alarms allowed | Follows the user's DND alarm setting. The app does not override it | NOT RUN |
 | 13 | Screen on, page visible | Stay on the training page until the rest ends | One vibration. The page returns to idle | NOT RUN |
-| 14 | Reboot mid-rest | Start a rest, reboot, open Evolve | No stale reminder and no restored rest | NOT RUN |
+| 14 | Reboot mid-rest | Start a long rest (e.g. 5 min), reboot, and open Evolve within the old rest's remaining time, while elapsed time since boot is still below the old deadline | No stale reminder and no restored rest. Saved timer state carries the boot count, and a different or unknown boot rejects the rest | NOT RUN |
 | 15 | Foreground notification / floating timer | Rest and stopwatch with the app in background | Countdown and stopwatch display, actions and the floating timer behave as before | NOT RUN |
 
 ## Wake lock review checklist
