@@ -361,10 +361,97 @@ class LocalPipelineTests(unittest.TestCase):
         return subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=self.repo,
                               capture_output=True, text=True, check=True).stdout.strip()
 
-    def start(self, max_rounds=3):
+    def start(self, max_rounds=3, surface=None):
         with dispatch.working(self.repo), mock.patch.object(dispatch, "capabilities", return_value=self.caps), \
                 mock.patch.dict(os.environ, {"EVOLVE_VERIFY_PYTHON": sys.executable}):
-            return dispatch.start(SimpleNamespace(task=TASK, base=self.base, max_rounds=max_rounds, max_turns=30, timeout=20))
+            return dispatch.start(SimpleNamespace(task=TASK, base=self.base, max_rounds=max_rounds, max_turns=30, timeout=20, surface=surface))
+
+    def desktop_assessment(self, state):
+        value = {"head_sha": state["head_sha"], "round": state["round"], "summary": "Observed Desktop implementation",
+                 "desktop_observation": {"title": state["desktop_session_title"], "workspace": state["workspace"],
+                     "implementation_finished": True, "subscription_account_confirmed": True, "observed_at": "2026-10-29T12:00:00+11:00"},
+                 "acceptance": [{"id": "AC-1", "status": "PASS", "evidence": "Observed the file edit; required host check verifies the resulting value"}], "risks": []}
+        path = Path(state["run_dir"]) / ("assessment-" + str(state["round"]) + ".json")
+        path.write_text(json.dumps(value))
+        return path
+
+    def test_desktop_rounds_use_visible_handoffs_and_host_checks_without_cli_inference(self):
+        state = self.start(surface="desktop")
+        self.assertEqual(state["status"], "AWAITING_DESKTOP", state.get("reason"))
+        self.assertIsNone(state["session_id"])
+        self.assertFalse(self.calls.exists())
+        self.assertIn(state["workspace"], Path(state["desktop_prompt_path"]).read_text())
+        self.assertIn("CLI max-turns/timeout do not control Desktop", state["desktop_limits_note"])
+        worker = Path(state["workspace"])
+        (worker / "src/value.py").write_text("def value():\n    return 2\n")
+        with dispatch.working(self.repo):
+            state = dispatch.collect_desktop(state, SimpleNamespace(assessment=str(self.desktop_assessment(state))))
+        self.assertEqual(state["status"], "AWAITING_REVIEW", state.get("reason"))
+        self.assertTrue(state["desktop_ui_verified"])
+        title = state["desktop_session_title"]
+        state = self.review(state, "REVISE")
+        self.assertEqual(state["status"], "AWAITING_DESKTOP")
+        self.assertEqual(state["round"], 2)
+        self.assertEqual(state["desktop_session_title"], title)
+        (worker / "src/value.py").write_text("def value():\n    return 3\n")
+        with dispatch.working(self.repo):
+            state = dispatch.collect_desktop(state, SimpleNamespace(assessment=str(self.desktop_assessment(state))))
+        self.assertEqual(self.review(state, "PASS")["status"], "READY_TO_PUBLISH")
+        self.assertFalse(self.calls.exists())
+
+    def test_desktop_collection_rejects_stale_or_wrong_workspace_observations(self):
+        state = self.start(surface="desktop")
+        path = self.desktop_assessment(state)
+        assessment = json.loads(path.read_text())
+        assessment["desktop_observation"]["workspace"] = str(self.repo)
+        path.write_text(json.dumps(assessment))
+        with dispatch.working(self.repo), mock.patch.object(dispatch, "finish_implementation") as finish:
+            with self.assertRaisesRegex(dispatch.DispatchError, "verify the visible"):
+                dispatch.collect_desktop(state, SimpleNamespace(assessment=str(path)))
+            assessment["round"] = 0
+            path.write_text(json.dumps(assessment))
+            with self.assertRaisesRegex(dispatch.DispatchError, "stale turn"):
+                dispatch.collect_desktop(state, SimpleNamespace(assessment=str(path)))
+        finish.assert_not_called()
+        self.assertFalse(self.calls.exists())
+
+    def test_desktop_failed_host_check_queues_feedback_instead_of_calling_cli(self):
+        state = self.start(surface="desktop")
+        (Path(state["workspace"]) / "src/value.py").write_text("def value():\n    return 0\n")
+        with dispatch.working(self.repo):
+            state = dispatch.collect_desktop(state, SimpleNamespace(assessment=str(self.desktop_assessment(state))))
+        self.assertEqual(state["status"], "AWAITING_DESKTOP")
+        self.assertEqual(state["round"], 2)
+        self.assertIn("Required host checks failed", state["pending_feedback"])
+        self.assertFalse(self.calls.exists())
+
+    def test_desktop_quota_pause_resumes_same_turn_without_opening_or_calling_claude(self):
+        state = self.start(surface="desktop")
+        prompt = state["desktop_prompt_path"]
+        with dispatch.working(self.repo):
+            state = dispatch.pause_desktop(state, SimpleNamespace(kind="limit", reason="Observed subscription limit in Desktop"))
+            self.assertEqual(state["status"], "PAUSED_LIMIT")
+            with mock.patch.object(dispatch, "capabilities") as capabilities:
+                state = dispatch.resume(state, SimpleNamespace(additional_rounds=0))
+        self.assertEqual(state["status"], "AWAITING_DESKTOP")
+        self.assertEqual(state["desktop_prompt_path"], prompt)
+        self.assertEqual(state["round"], 1)
+        capabilities.assert_not_called()
+        self.assertFalse(self.calls.exists())
+
+    def test_desktop_open_only_launches_app_and_cannot_duplicate_the_conversation(self):
+        state = self.start(surface="desktop")
+        with dispatch.working(self.repo), mock.patch.object(dispatch, "current"), \
+                mock.patch.object(dispatch, "run", side_effect=[(0, b"--desktop", b""), (0, b"Opening Claude Desktop", b"")]) as run:
+            state = dispatch.open_desktop(state, SimpleNamespace())
+            launch = run.call_args.args[0]
+            self.assertIn("--desktop", launch)
+            self.assertNotIn("-p", launch)
+            self.assertNotIn("--resume", launch)
+            self.assertFalse(state["desktop_ui_verified"])
+            with self.assertRaisesRegex(dispatch.DispatchError, "reuse the existing"):
+                dispatch.open_desktop(state, SimpleNamespace())
+        self.assertFalse(self.calls.exists())
 
     def review(self, state, verdict):
         manifest_raw = (Path(state["packet_dir"]) / "manifest.json").read_bytes()

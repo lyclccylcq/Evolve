@@ -1,6 +1,6 @@
 # 自动调度与恢复
 
-用户直接向 Codex 提开发需求。当前 GPT 完成设计和任务边界，通过本机 Claude Code 实现，再独立审查与验证。双方订阅登录复用现有账户，不需要新增 API Key。
+用户直接向 Codex 提开发需求。当前 GPT 完成设计和任务边界，在 Claude 桌面 Code 页的可见会话中交接实现，再独立审查与验证。双方复用现有订阅账户，不需要新增 API Key。
 
 ## 开始任务
 
@@ -16,9 +16,41 @@ python3 scripts/ai_dispatch.py start --task docs/ai/tasks/TASK-NNNN.json --base 
 
 `--base` 使用实际确认的已提交基线。面向远端 PR 时先 fetch 并使用最新 `origin/main`；不能无声排除需求依赖的未提交内容。
 
-start 在 `.ai-workflow/runs/<task>-<unique>/` 建立独立 Git worktree 和 `codex/` 分支，冻结 Spec 和可信配置。默认最多 3 轮、每轮 30 turns、900 秒；可用 `--max-rounds`、`--max-turns`、`--timeout` 按任务调整。这些值不等于账户用量。
+start 在 `.ai-workflow/runs/<task>-<unique>/` 建立独立 Git worktree 和 `codex/` 分支，冻结 Spec 和可信配置。默认 `claude_surface=desktop`：返回 AWAITING_DESKTOP 和 desktop-prompt.md，不启动隐藏模型进程。最多 3 轮实现批次；桌面会话的实际执行由当前 GPT 通过原生 UI 调度与观察，CLI 的 max-turns/timeout 不能限制桌面执行。仅用户选择 `--surface cli` 时才使用每轮 30 turns、900 秒的终端自动调用。
 
 CLI 退出码：0 为操作成功，1 为阻塞/失败，2 为可恢复暂停；退出 2 后读取 state 的具体原因并保留检查点。
+
+## 桌面实时工作流
+
+1. GPT 读取 start 返回的工作目录、分支、`desktop_session_title` 和 `desktop_prompt_path`。执行下列命令只打开官方 Claude 桌面入口，不提交模型提示词：
+
+```sh
+python3 scripts/ai_dispatch.py open-desktop --run <RUN_DIR>
+```
+
+2. GPT 用原生 UI 工具确认 Code 页已选中该工作目录与分支、账户为预期的订阅账户，将标题改为 `desktop_session_title`，再粘贴冻结的 desktop-prompt.md 并发送。用户在 Claude 中实时看到读取、编辑与回复。启动器只记录“请求打开”；必须实际检查 UI，不能将 exit 0 当成桌面会话已经就绪。CLI 个人登录只认证启动器，不认证实际桌面会话。桌面执行使用应用自身的登录。
+3. 实现只使用文件工具。桌面端没有 CLI `--tools` 白名单的等效开关，GPT 必须观察权限请求，不批准命令、部署、真实模型测试、额外代理或超出范围的读取；原生窗口保留工作记录。首次授权后，修订和修复继续使用同一个可见会话，不对仍运行的会话执行 `--desktop --resume`，也不再打开第二个会话。
+4. Claude 停止工作后，GPT 核实文件和会话输出，并在工作树以外写宿主 assessment。assessment 是待宿主检查完成的评估输入，不冒充 Claude 结构化输出；其中包含当前完整 `head_sha`、`round`、`summary`、`acceptance`、`risks`，以及 `desktop_observation` 的精确标题、工作目录、带时区的 `observed_at`、`implementation_finished=true` 和 `subscription_account_confirmed=true`。没有看到的内容不能填写为已确认。
+5. GPT 执行以下命令。宿主重新核对工作树、范围和 assessment 所属轮次，运行所有可信检查，只有实际通过后才提交并生成 packet。检查失败会产生下一轮桌面反馈；GPT 将其送回原可见会话。原始宿主 assessment 单独留档，不伪装为模型日志。
+
+```sh
+python3 scripts/ai_dispatch.py collect-desktop --run <RUN_DIR> --assessment <HOST_ASSESSMENT_JSON>
+```
+
+之后按下节执行 GPT 独立审查。REVISE 返回 AWAITING_DESKTOP，反馈写入新一轮 desktop-prompt.md，仍使用同一会话与工作树。`open-desktop` 会拒绝重复打开。
+
+桌面出现真实限额或中断时，GPT 记录界面上的具体原因，不进行隐藏重试：
+
+```sh
+python3 scripts/ai_dispatch.py pause-desktop --run <RUN_DIR> --kind limit --reason '<实际界面限额说明>'
+python3 scripts/ai_dispatch.py resume --run <RUN_DIR>
+```
+
+resume 恢复当前桌面交接轮次，不调用 CLI 模型、不生成虚假的 Claude session UUID、不切换计费方式。环境暂停仍只重跑宿主检查。聊天结束后没有额外进程自动操纵桌面；下一次由 GPT 按记录接续。
+
+官方依据：[桌面 Code、工作树与会话](https://code.claude.com/docs/en/desktop)。原生桌面执行与终端会话导入是不同方式；本流程采用原生桌面执行以满足工作中实时可见。
+
+## 可选 CLI 模式
 
 Claude safe-mode 禁用自动加载的扩展和 Hooks，但**不会隔离认证和 settings.env**。本项目配置的 `claude_config_dir=~/.claude-personal` 复用已登录的个人账户，与用户终端的 `claude-personal` 一致；学校账户和默认目录不作为回退。其他机器应明确选择自己的个人账户目录，不需要复制凭据。选定目录写入 run，续接保持同一账户。
 
@@ -56,6 +88,7 @@ REVISE 自动交回原 session，重跑必要检查，产生新 head 和新 pack
 
 | 状态 | 当前 GPT 的下一步 |
 | --- | --- |
+| AWAITING_DESKTOP | 核实真实 Code 窗口与账户，将冻结任务或反馈送入同一可见会话，观察完成后 collect-desktop |
 | AWAITING_REVIEW | 审查完整稳定批次，记录真实结论 |
 | READY_TO_PUBLISH | 交付已审分支及验证结果；按当前授权决定是否发布 PR |
 | PAUSED_LIMIT | 保留现场，核对实际重置时间，额度恢复后显式 resume |
