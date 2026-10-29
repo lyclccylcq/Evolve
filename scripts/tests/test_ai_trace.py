@@ -78,6 +78,7 @@ class StreamTraceTests(unittest.TestCase):
         ai_trace.sync(self.state)
         trace = ai_trace.worker_dir(self.state)
         self.assertIn("AWAITING_REVIEW", (trace / "README.md").read_text())
+        self.assertEqual((trace / "RESULT.md").read_text().splitlines()[0], "STATUS: AWAITING_REVIEW")
         self.assertIn(self.state["session_id"], (trace / "SESSION.md").read_text())
         self.assertIn("open-history", (trace / "SESSION.md").read_text())
         self.assertTrue((Path(self.state["controller"]) / "AI_WORK/README.md").is_file())

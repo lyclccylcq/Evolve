@@ -3,6 +3,8 @@
   "claude_config_dir": "~/.claude-personal",
   "claude_surface": "cli",
   "workspace_trace": true,
+  "require_worker_handoff": true,
+  "max_handoff_bytes": 24000,
   "worktree_root": "~/.claude-worktrees/Evolve",
   "desktop_worktree_root": "~/.claude-worktrees/Evolve",
   "allowed_checks": {

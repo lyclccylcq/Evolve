@@ -5,7 +5,7 @@
 ## 开始任务
 
 1. 读取 `AGENTS.md`、`CLAUDE.md` 和相关代码，确认需求与 Git 基线。首次保存本工作流后，须让相关工作流文件进入正确的已提交基线；start 会检查这些前提，避免从缺少脚本的旧 HEAD 启动。不要自动把用户无关改动一起提交。
-2. GPT 从模板创建 `docs/ai/tasks/TASK-NNNN.json`，写目标、架构、非目标、允许路径、AC、检查、风险和回滚。具备真实执行授权时设 READY；仅讨论时保持 DRAFT。已有 Spec 变更须提升版本。
+2. Codex 负责人从模板创建 `docs/ai/tasks/TASK-NNNN.json`，写目标、实现要求、非目标、允许路径、AC、可信检查、风险和回滚；把项目必需约束提炼进去。`worker_context` 只列所需文件和 `start_line/end_line`，新建任务可为 `[]`。`review_mode=focused` 适用于边界清楚且检查充分的小任务；数据写入、模型工具、认证、跨层或不确定改动使用 `full`。具备真实执行授权时设 READY；仅讨论时保持 DRAFT。已有 Spec 变更须提升版本。
 3. 查看额度及记录的快照，确保留下 GPT 复核余量。主动执行 doctor 与 start，不把命令交给用户代办：
 
 ```sh
@@ -22,11 +22,24 @@ start 在 `.ai-workflow/runs/<task>-<unique>/` 保存冻结 Spec、可信配置�
 
 CLI 退出码：0 为操作成功，1 为阻塞/失败，2 为可恢复暂停；退出 2 后读取 state 的具体原因并保留检查点。
 
+## 负责人派工单与最小上下文
+
+Codex 管理整个项目、Git、CLI、工作树和验收；Claude 只实现当前工单。脚本在该工作树的 `AI_WORK/<run-id>/HANDOFF.md` 写明准确目录、分支、起始 head、目标、允许修改、必要代码片段、约束、验收与返回协议，并在私有轮次目录归档、绑定哈希。默认总预算 24 KB，超限先缩小上下文或拆单，不无声截断。新 start 必须明确 `worker_context`；历史冻结 run 保持原模式。
+
+CLI 只收到读取该工单的短启动指令，不再内嵌整份 Spec、完整源文件或项目历史，也不要求再读 CLAUDE.md、README 和全局说明。Claude 需要继续读取时限定于列出的文件或允许修改的路径，并采用必要行范围；其他上下文不足时返回 BLOCKED，给出路径、行范围和原因，由 Codex 补单。此读取范围是工单约定；文件工具本身仍由 restricted 限制到工作目录，不声称实现逐文件 OS ACL。
+
+每个新工单新会话，同一工单的集中修订才续接原 UUID。完成回复包含 `status`（首项）、短摘要、每个 AC 一条证据和剩余风险，避免长篇工作复述。宿主独立执行检查、范围核验与证据生成：
+
+1. `WORKER_RESULT.md` 首行为 `STATUS: COMPLETED|BLOCKED`，只表示 Claude 的实现交接。
+2. `RESULT.md` 首行为宿主状态，随后负责人下一步及检查汇总；`manager-brief.json` 是相同的精简机器入口。长摘要裁为预览，全文仍在原始记录中。
+3. Codex 先看该回执。正常任务按工单风险读取必要 AC 证据和相关差异，不读完整过程；失败、缺上下文、风险或异常时再展开对应片段。宿主通过不会自动生成 GPT PASS。完整证据仍绑定当前 head/Spec，可随时展开。
+
 ## 项目记录与 Claude 历史
 
 项目根目录 `AI_WORK/README.md` 是入口，链接每个独立工作树的 `AI_WORK/<run-id>/README.md`。任务运行时自动更新：
 
-- `task.json`：冻结任务；`progress.json`：宿主当前状态、轮次、会话和证据位置。
+- `HANDOFF.md`：执行者唯一初始交接；`task.json`：完整冻结任务，供负责人核查；`progress.json`：宿主当前状态、轮次、会话和证据位置。
+- `WORKER_RESULT.md`：Claude 交接；`RESULT.md` / `manager-brief.json`：负责人先读的宿主回执。
 - `activity.log` / `events.jsonl`：实时文件工具名称、相对路径、宿主检查与状态；不复制代码参数、工具返回内容或模型思考。
 - `SESSION.md`：会话名称、原始 UUID、账户配置目录和打开历史的命令。
 - README 链接各轮完整 prompt、原始 JSONL 流、stderr、实现方交接、宿主检查报告、完整 Diff 包及 GPT 审查。原始流沿用 `claude.json` 文件名，内容为逐行 JSON。
@@ -85,7 +98,7 @@ Claude safe-mode 禁用自动加载的扩展和 Hooks，但**不会隔离认证�
 python3 scripts/ai_dispatch.py login
 ```
 
-宿主明确要求读取 CLAUDE.md 和冻结 Spec。启用 restricted，并只提供 Read/Glob/Grep/Edit/Write，把内置文件工具限于工作目录；不开放 Bash、MCP、GitHub，也不使用权限绕过。仍须避免将凭据或真实数据放入上下文。宿主负责写 `AI_WORK/`，Claude 只改任务允许的实现文件。
+新工单只要求读取 HANDOFF.md；项目约束由 Codex 提炼到工单。启用 restricted，并只提供 Read/Glob/Grep/Edit/Write，把内置文件工具限于工作目录；不开放 Bash、MCP、GitHub，也不使用权限绕过。仍须避免将凭据或真实数据放入上下文。宿主负责写 `AI_WORK/`，Claude 只改任务允许的实现文件。
 
 Codex 的受限 shell 可能阻止 Git 元数据写入、Claude 本机会话保存或 Gradle 缓存/原生库访问。遇到这类真实错误时，GPT 使用执行工具现有的审批机制取得必要访问；不要反复调用模型或改用权限绕过参数。初始真实 CLI 验证证明了文件实现能力，但后来发现全局学校代理，不能作为订阅链路通过的证据，见 [验证更正](verification.md)。
 
@@ -101,7 +114,7 @@ Codex 的受限 shell 可能阻止 Git 元数据写入、Claude 本机会话保�
 python3 scripts/ai_dispatch.py status --run <RUN_DIR>
 ```
 
-`AWAITING_REVIEW` 时 GPT 读取 packet 中的 Spec、report、manifest、摘要和完整 Diff，核对原始检查日志并按风险独立验证。然后按 [审查提示](prompts/review.md) 写真实 review JSON：
+`AWAITING_REVIEW` 时 Codex 先读 RESULT/manager-brief，再核对 packet 的身份与证据绑定，按工单风险读取必要 AC 证据和相关差异。`focused` 不回读完整过程，`full` 展开完整 Diff 和必要调用链；失败或异常才读相关原始日志，不能把没看的材料说成已审查。然后按 [审查提示](prompts/review.md) 写真实 review JSON：
 
 ```sh
 python3 scripts/ai_dispatch.py review --run <RUN_DIR> --review <REVIEW_JSON>

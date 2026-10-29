@@ -47,6 +47,29 @@ def worker_dir(state):
     return Path(state["workspace"]) / "AI_WORK" / Path(state["run_dir"]).name
 
 
+def brief(state):
+    """Status first; long reports and logs remain behind explicit artifact paths."""
+    fields = ("status", "task_id", "round", "run_dir", "summary", "reason", "resume_error", "history_open_error",
+              "workspace", "session_id", "session_name", "trace_dir", "handoff_path", "handoff_bytes", "review_mode",
+              "packet_dir", "report_path", "review_path", "desktop_history_open_requested",
+              "desktop_prompt_path", "desktop_session_title", "limits")
+    result = {key: state[key] for key in fields if key in state}
+    for key in ("summary", "reason", "resume_error", "history_open_error"):
+        if key in result:
+            value = str(result[key]).replace("\n", " ")
+            result[key] = value[:400] + ("… (see saved record)" if len(value) > 400 else "")
+    if state.get("check_round") == state.get("round"):
+        result["checks"] = state.get("check_summary", {})
+    result["risk_count"] = state.get("worker_risk_count")
+    result["next_action"] = {"AWAITING_REVIEW": "controller_review", "READY_TO_PUBLISH": "deliver_reviewed_result",
+        "RUNNING": "wait_for_worker", "CHECKING": "wait_for_host_checks", "AWAITING_DESKTOP": "desktop_handoff"}.get(
+            state["status"], "inspect_checkpoint" if state["status"].startswith("PAUSED_") else "inspect_status")
+    result["state_path"] = str(Path(state["run_dir"]) / "state.json")
+    if state.get("trace_enabled"):
+        result["result_path"] = str(Path(state["run_dir"]) / "RESULT.md")
+    return result
+
+
 def destinations(state):
     yield Path(state["run_dir"])
     if (Path(state["workspace"]) / ".git").exists():
@@ -128,6 +151,18 @@ def sync(state):
     if previous != snapshot:
         event(state, "host_state", state["status"] + (": " + str(state["reason"]) if state.get("reason") else ""))
     put(run, "progress.json", snapshot)
+    receipt = brief(state)
+    header = ('STATUS: ' + state["status"] + '\n'
+              + 'SOURCE: host dispatcher; Claude completion alone is not a review verdict\n'
+              + 'NEXT: ' + receipt["next_action"] + '\n')
+    if receipt.get("summary"):
+        header += 'SUMMARY: ' + receipt["summary"] + '\n'
+    if receipt.get("checks") is not None:
+        header += 'HOST_CHECKS: ' + json.dumps(receipt["checks"]) + '\n'
+    header += '\nDetails: ' + str(run / 'state.json') + '\n'
+    for directory in destinations(state):
+        put(directory, "RESULT.md", header)
+        put(directory, "manager-brief.json", receipt)
     controller = Path(state["controller"]) / "AI_WORK"
     pointer = controller / ident
     trace = worker_dir(state)
@@ -155,13 +190,14 @@ def sync(state):
             f'```sh\n{command}\n```\n\n'
             "只记录请求打开，不据此声称桌面已显示。打开后不要与 CLI 同时继续编辑。\n")
     put(trace, "SESSION.md", "# Claude 会话\n\n" + session_text)
-    links = [f'- [冻结任务](task.json)', '- [操作摘要](activity.log)', '- [机器可读进度](progress.json)',
+    links = ['- [先读结果状态](RESULT.md)', '- [负责人简报](manager-brief.json)',
+             f'- [冻结任务](task.json)', '- [操作摘要](activity.log)', '- [机器可读进度](progress.json)',
              '- [原始会话入口](SESSION.md)', f'- [完整宿主状态]({run / "state.json"})']
     for key, label in (("report_path", "检查报告"), ("packet_dir", "审查证据包"), ("review_path", "GPT 审查")):
         if state.get(key):
             links.append(f'- [{label}]({state[key]})')
     for folder in sorted(run.glob("round-*")):
-        for name in ("prompt.md", "claude.json", "claude.stderr", "completed-answer.json"):
+        for name in ("HANDOFF.md", "WORKER_RESULT.md", "prompt.md", "claude.json", "claude.stderr", "completed-answer.json"):
             if (folder / name).is_file():
                 links.append(f'- [{folder.name}/{name}]({folder / name})')
     put(trace, "README.md", f'# {state["task_id"]} 工作记录\n\n'

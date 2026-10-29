@@ -8,6 +8,8 @@
   "architecture": ["TODO: 相关 Android/后端入口、接口和数据约束"],
   "non_goals": ["TODO: 本轮不处理的范围"],
   "allowed_paths": ["backend/app/TODO.py", "backend/tests/TODO.py"],
+  "worker_context": [{"path": "backend/app/TODO.py", "start_line": 1, "end_line": 80}],
+  "review_mode": "full",
   "acceptance_criteria": [
     {"id": "AC-1", "requirement": "TODO: 可判定的行为要求", "verification": "TODO: 行为测试或实际验收步骤"}
   ],

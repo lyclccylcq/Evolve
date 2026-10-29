@@ -562,6 +562,49 @@ class LocalPipelineTests(unittest.TestCase):
             with self.assertRaisesRegex(dispatch.DispatchError, "trace policy mismatch"):
                 dispatch.load_state(state["run_dir"])
 
+    def test_minimal_work_order_reuses_session_without_global_project_context(self):
+        task = spec()
+        task["checks"][0]["command"] = "python3 verify_value.py"
+        task["worker_context"] = [{"path": "src/value.py", "start_line": 1, "end_line": 2}]
+        task["review_mode"] = "focused"
+        self.write(TASK, json.dumps(task))
+        state = self.start()
+        self.assertEqual(state["status"], "AWAITING_REVIEW", state.get("reason"))
+        raw = Path(state["handoff_path"]).read_text()
+        self.assertIn("return 1", raw)
+        self.assertNotIn("Read CLAUDE.md", raw)
+        self.assertEqual(Path(state["trace_dir"], "RESULT.md").read_text().splitlines()[0], "STATUS: AWAITING_REVIEW")
+        self.assertEqual(state["check_summary"], {"PASS": 1, "FAIL": 0, "BLOCKED": 0})
+        state = self.review(state, "REVISE")
+        self.assertEqual(state["status"], "AWAITING_REVIEW", state.get("reason"))
+        self.assertIn("return 2", Path(state["handoff_path"]).read_text())
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+        self.assertEqual(calls[0]["session"], calls[1]["session"])
+        for call in calls:
+            bootstrap = call["args"][call["args"].index("-p") + 1]
+            self.assertIn("HANDOFF.md", bootstrap)
+            self.assertNotIn("Frozen Spec", bootstrap)
+
+    def test_worker_context_block_stops_before_host_checks_and_preserves_return(self):
+        self.fake.write_text(self.fake.read_text().replace("'status': 'COMPLETED'", "'status': 'BLOCKED'"))
+        state = self.start()
+        self.assertEqual(state["status"], "BLOCKED")
+        self.assertEqual(len(self.calls.read_text().splitlines()), 1)
+        self.assertNotIn("check_artifacts", state)
+        returned = Path(state["run_dir"]) / "round-1/WORKER_RESULT.md"
+        self.assertEqual(returned.read_text().splitlines()[0], "STATUS: BLOCKED")
+
+    def test_required_work_order_context_stops_before_auth_or_model_without_a_handoff(self):
+        config_path = self.repo / "scripts/ai_dispatch_config.json"
+        config = json.loads(config_path.read_text())
+        config["require_worker_handoff"] = True
+        config_path.write_text(json.dumps(config))
+        with dispatch.working(self.repo), mock.patch.object(dispatch, "capabilities") as caps, \
+                self.assertRaisesRegex(dispatch.DispatchError, "explicit worker_context"):
+            dispatch.start(SimpleNamespace(task=TASK, base=self.base, max_rounds=3, max_turns=30, timeout=20))
+        caps.assert_not_called()
+        self.assertFalse(self.calls.exists())
+
     def test_cli_history_opens_exact_finished_session_without_another_model_call(self):
         state = self.start()
         self.assertEqual(state["status"], "AWAITING_REVIEW", state.get("reason"))

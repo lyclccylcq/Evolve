@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0003",
-  "spec_version": 1,
+  "spec_version": 2,
   "status": "READY",
   "title": "持久 Claude 会话与项目记录联调",
   "objective": "通过一次个人订阅 CLI 文件实现，为宿主验证流式项目记录、持久会话及结束后的桌面历史提供真实证据。仅创建简短联调文档，AI 教练修复继续暂停。",
   "architecture": [
-    "读取 CLAUDE.md、docs/ai/automation.md 和本任务 Spec，只使用文件工具。",
+    "只读取宿主生成的 HANDOFF.md，只使用文件工具；本次新建文档所需信息已完整列在交接文件中。",
     "新增 docs/ai/traced-cli-visibility.md，以 10 到 25 行中文记录 TASK-0003、标记 EVOLVE-TRACED-CLI-20261029、实际当前工作目录，以及 GPT 规划审查、Claude 实现、宿主检查的分工。",
     "记录已经执行的读取和写入，说明 AI_WORK 由宿主生成。宿主测试、订阅 Usage 变化和桌面历史导入在当前实现回复之后验证，不得提前宣称通过。",
     "本任务基于用户要求保留 Claude 会话历史和项目工作记录、其余向 CLI 自动串联方案靠拢的授权。"
@@ -17,6 +17,8 @@
     "不推送、合并或部署，不读取任何凭据或用户数据库。"
   ],
   "allowed_paths": ["docs/ai/traced-cli-visibility.md"],
+  "worker_context": [],
+  "review_mode": "focused",
   "acceptance_criteria": [
     {
       "id": "AC-1",

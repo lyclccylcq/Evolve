@@ -124,6 +124,16 @@ def validate_spec(spec, path=None, template=False):
         need(strings(spec.get(field), nonempty=field == "architecture"), field + " must be a string array")
     need(strings(spec.get("allowed_paths"), nonempty=True), "allowed_paths must be a nonempty string array")
     need(all(safe_path(x) for x in spec["allowed_paths"]), "allowed_paths contains an unsafe path")
+    if "worker_context" in spec:
+        context = spec["worker_context"]
+        need(isinstance(context, list), "worker_context must be an array")
+        for item in context:
+            need(isinstance(item, dict) and safe_path(item.get("path"))
+                 and not any(char in item["path"] for char in "*?[") and not sensitive(item["path"]),
+                 "worker_context contains an unsafe or sensitive path")
+            need(positive(item.get("start_line")) and positive(item.get("end_line"))
+                 and item["start_line"] <= item["end_line"], "worker_context needs an explicit valid line range")
+    need(spec.get("review_mode", "full") in ("focused", "full"), "review_mode must be focused or full")
     rows(spec.get("acceptance_criteria"), "AC", ("requirement", "verification"))
     rows(spec.get("checks"), "CHECK", ("command",))
     need(all(type(x.get("required")) is bool for x in spec["checks"]), "checks need a boolean required")
@@ -135,6 +145,8 @@ def validate_spec(spec, path=None, template=False):
     if spec["status"] == "READY":
         substantive = {key: spec[key] for key in ("title", "objective", "architecture", "non_goals",
                        "allowed_paths", "acceptance_criteria", "checks", "risks", "rollback")}
+        if "worker_context" in spec:
+            substantive["worker_context"] = spec["worker_context"]
         need(not re.search(r"\b(?:TODO|TBD|PLACEHOLDER)\b|\{\{", json.dumps(substantive), re.I),
              "READY spec contains a placeholder")
     return spec
