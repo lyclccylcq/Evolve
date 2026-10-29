@@ -25,6 +25,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlencode
 
 import ai_workflow as workflow
 
@@ -721,7 +722,8 @@ def desktop_round(state, feedback=""):
     prompt = ("你正在执行由 Codex/GPT 指导与独立审查的 Evolve 任务。请在当前 Claude 桌面端 Code 会话中实现，保留可见的读取、编辑和回复记录。\n"
               "工作目录必须是：" + state["workspace"] + "\n分支：" + state["branch"]
               + "\n先读取 CLAUDE.md 和任务 Spec：" + state["task_path"]
-              + "\n仅使用 Read/Glob/Grep/Edit/Write 文件工具，只修改 Spec.allowed_paths。"
+              + "\n如原生会话尚未绑定工作区，可使用桌面目录选择工具绑定上述精确目录；不得选择其他目录。"
+              "文件实现仅使用 Read/Glob/Grep/Edit/Write，只修改 Spec.allowed_paths。"
               "不要运行 Bash、Git、测试、部署，不要调用子代理、外部服务或真实模型。宿主负责运行可信检查、提交和生成证据包。"
               "不要读取凭据、真实数据库、环境文件或个人记录。不要改 Spec、既有工作流约束、权限设置或验收条件。"
               "完成后在此会话报告修改文件、每个 AC 的实现证据、风险及宿主尚未运行的检查；不要把未运行检查写为通过。"
@@ -739,17 +741,17 @@ def open_desktop(state, _args):
     need(state.get("claude_surface") == "desktop" and state["status"] == "AWAITING_DESKTOP", "run is not awaiting Claude Desktop")
     current(state, clean=False)
     need(not state.get("desktop_open_requested"), "reuse the existing visible Desktop session; do not open a second conversation")
-    need(sys.stdout.isatty(), "Desktop launcher requires an interactive terminal; run open-desktop with a TTY, then verify the app UI")
-    # This optional launcher needs its own CLI login. Native UI opening remains
-    # available when only the Desktop app is signed in; never ask it to re-login.
-    caps = capabilities(state["claude_config_dir"])
-    need(caps["claude_path"] == state["claude_path"], "Claude launcher changed; use the native Desktop folder picker")
-    code, help_raw, _ = run([state["claude_path"], "--help"], state["workspace"], env=clean_env())
-    need(code == 0 and b"--desktop" in help_raw, "Claude CLI must support --desktop; update it before opening the workspace")
-    argv = [state["claude_path"], *claude_startup_args(state["claude_config_dir"]), "--desktop"]
-    # --desktop refuses redirected output. Inherit the host terminal rather
-    # than passing through run(), which intentionally captures CLI/model output.
-    code = subprocess.call(argv, cwd=state["workspace"], env=claude_env(state["claude_config_dir"]))
+    prompt_path = Path(state["desktop_prompt_path"])
+    raw = prompt_path.read_bytes()
+    need(workflow.digest(raw) == state.get("desktop_prompt_sha256"), "Desktop handoff changed before opening")
+    prompt = raw.decode("utf-8")
+    need(len(prompt) <= 12000, "Desktop prompt exceeds the supported deep-link budget; paste the complete frozen handoff through the native UI")
+    launcher = "/usr/bin/open" if sys.platform == "darwin" else shutil.which("xdg-open")
+    need(launcher, "open Claude Code through the native UI on this platform")
+    # Official Desktop API: fills the composer, asks to confirm the folder,
+    # and never sends the prompt. No separate CLI login or TTY is involved.
+    url = "claude://code/new?" + urlencode({"folder": state["workspace"], "q": prompt})
+    code, _, _ = run([launcher, url], state["workspace"], env=clean_env())
     write(Path(state["desktop_prompt_path"]).parent / "desktop-open.log",
           "Official Desktop launcher exit=" + str(code) + "; native UI still requires verification.\n")
     need(code == 0, "Desktop launch failed; inspect desktop-open.log")

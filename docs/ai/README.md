@@ -21,6 +21,6 @@
 - [GPT 设计提示](prompts/design.md) 与 [审查提示](prompts/review.md)。
 - [项目约束](../../CLAUDE.md) 与 [可信检查](../../scripts/ai_dispatch_config.json)。
 
-默认最多 3 轮实现批次。桌面模式由当前 GPT 操作真实 Code UI，不启动隐藏模型进程；CLI 仅作为打开桌面工作目录的官方入口。可选 CLI 模式才有每轮 30 turns、900 秒限制，这些限制不能用于声称控制了桌面会话。GPT 使用当前 Codex 会话，不另开 GPT API 或递归会话。
+默认最多 3 轮实现批次。桌面模式通过官方任务链接预填工作目录与提示词，由当前 GPT 操作真实 Code UI，不启动隐藏模型进程，也不要求 CLI 另行登录。可选 CLI 模式才有每轮 30 turns、900 秒限制，这些限制不能用于声称控制了桌面会话。GPT 使用当前 Codex 会话，不另开 GPT API 或递归会话。
 
 此配置不启动后台定时任务，不会在聊天结束后自行调度。新需求由 GPT 建立真实 READY Spec；模板保持 DRAFT。任务在 Claude 桌面中保留可见记录，额度与中断按真实界面记录后续接。

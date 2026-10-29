@@ -10,6 +10,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
+from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ai_dispatch as dispatch
@@ -442,13 +443,16 @@ class LocalPipelineTests(unittest.TestCase):
     def test_desktop_open_only_launches_app_and_cannot_duplicate_the_conversation(self):
         state = self.start(surface="desktop")
         with dispatch.working(self.repo), mock.patch.object(dispatch, "current"), \
-                mock.patch.object(dispatch.sys.stdout, "isatty", return_value=True), \
-                mock.patch.object(dispatch, "capabilities", return_value={**self.caps, "claude_path": state["claude_path"]}), \
-                mock.patch.object(dispatch, "run", return_value=(0, b"--desktop", b"")), \
-                mock.patch.object(dispatch.subprocess, "call", return_value=0) as launch_call:
+                mock.patch.object(dispatch.sys, "platform", "darwin"), \
+                mock.patch.object(dispatch, "run", return_value=(0, b"", b"")) as launch_call:
             state = dispatch.open_desktop(state, SimpleNamespace())
             launch = launch_call.call_args.args[0]
-            self.assertIn("--desktop", launch)
+            self.assertEqual(launch[0], "/usr/bin/open")
+            link = urlparse(launch[1])
+            self.assertEqual((link.scheme, link.netloc, link.path), ("claude", "code", "/new"))
+            query = parse_qs(link.query)
+            self.assertEqual(query["folder"], [state["workspace"]])
+            self.assertEqual(query["q"], [Path(state["desktop_prompt_path"]).read_text()])
             self.assertNotIn("-p", launch)
             self.assertNotIn("--resume", launch)
             self.assertFalse(state["desktop_ui_verified"])
@@ -456,14 +460,20 @@ class LocalPipelineTests(unittest.TestCase):
                 dispatch.open_desktop(state, SimpleNamespace())
         self.assertFalse(self.calls.exists())
 
-    def test_desktop_open_rejects_redirected_output_before_launching(self):
+    def test_desktop_deep_link_needs_no_cli_login_and_never_truncates_handoff(self):
         state = self.start(surface="desktop")
         with dispatch.working(self.repo), mock.patch.object(dispatch, "current"), \
-                mock.patch.object(dispatch.sys.stdout, "isatty", return_value=False), \
-                mock.patch.object(dispatch.subprocess, "call") as launch:
-            with self.assertRaisesRegex(dispatch.DispatchError, "interactive terminal"):
+                mock.patch.object(dispatch.sys, "platform", "darwin"), \
+                mock.patch.object(dispatch, "capabilities", side_effect=AssertionError("no CLI login")), \
+                mock.patch.object(dispatch, "run", return_value=(0, b"", b"")) as launch:
+            dispatch.open_desktop(state, SimpleNamespace())
+            state.pop("desktop_open_requested")
+            prompt = Path(state["desktop_prompt_path"])
+            prompt.write_text("x" * 12001)
+            state["desktop_prompt_sha256"] = dispatch.workflow.digest(prompt.read_bytes())
+            with self.assertRaisesRegex(dispatch.DispatchError, "deep-link budget"):
                 dispatch.open_desktop(state, SimpleNamespace())
-        launch.assert_not_called()
+        self.assertEqual(launch.call_count, 1)
 
     def test_desktop_preparation_does_not_require_or_attempt_cli_login(self):
         with dispatch.working(self.repo), \
