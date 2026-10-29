@@ -502,6 +502,17 @@ def pause(state, status, reason, folder, details=None):
 
 
 def resume(state, args):
+    # Older hosts classified max-turns as BLOCKED. Recover only from the exact
+    # stopped session's explicit result, never from a generic failure message.
+    if (state["status"] == "BLOCKED" and state.get("claude_surface", "cli") == "cli"
+            and state.get("session_started") and state.get("round", 0) > 0):
+        folder = Path(state["run_dir"]) / ("round-" + str(state["round"]))
+        raw = (folder / "claude.json").read_bytes()
+        stderr = (folder / "claude.stderr").read_bytes()
+        result, events = decode_claude_output(raw)
+        if turn_exhausted(result, state) and not quota_limit(events, raw, stderr):
+            state["recovered_blocked_reason"] = state.get("reason", "")
+            pause(state, "PAUSED_INTERRUPTED", "Claude reached its per-call turn limit; partial work preserved.", folder)
     need(state["status"] in ("PAUSED_LIMIT", "PAUSED_INTERRUPTED", "PAUSED_ENVIRONMENT"), "only a paused implementation can resume")
     current(state, clean=False)
     spec, _ = frozen(state)
@@ -663,6 +674,12 @@ def finish_implementation(state, answer, folder):
     return state, ""
 
 
+def turn_exhausted(result, state):
+    return (isinstance(result, dict) and result.get("type") == "result"
+            and result.get("subtype") == "error_max_turns" and result.get("is_error") is True
+            and result.get("session_id") == state.get("session_id"))
+
+
 def implement(state, feedback=""):
     if state.get("claude_surface", "cli") == "desktop":
         return desktop_round(state, feedback)
@@ -715,6 +732,8 @@ def implement(state, feedback=""):
         limited = quota_limit(events, out, err)
         if limited:
             return pause(state, "PAUSED_LIMIT", "Claude reported a usage/rate limit. Inspect Claude /usage and explicitly resume after capacity returns; no automatic retries or billing fallback.", folder, limited)
+        if turn_exhausted(result, state):
+            return pause(state, "PAUSED_INTERRUPTED", "Claude reached its per-call turn limit; partial work preserved. Explicitly resume the same session within the remaining round budget.", folder)
         need(code == 0, "Claude failed; inspect private round logs")
         need(isinstance(result, dict), "Claude did not return a JSON result")
         need(result.get("is_error") is not True and not result.get("permission_denials"),

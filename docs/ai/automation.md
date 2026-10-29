@@ -139,6 +139,8 @@ REVISE 自动交回原 session，重跑必要检查，产生新 head 和新 pack
 
 显式 Claude 限额信号导致 PAUSED_LIMIT，不连发重试、不新开 session 绕限额、不切换付费 API。超时/可捕获中断会保存部分输出、head、session ID、反馈及未提交文件。原始日志仅定位故障时读取，不反复灌入 GPT。
 
+CLI 的 `error_max_turns` 是每轮工具调用预算耗尽，不代表订阅限额：宿主保存为 `PAUSED_INTERRUPTED`，由负责人检查后显式续接原会话。旧版误记为 `BLOCKED` 的 run，仅在当前轮原始结果含同一 session ID 的明确 `error_max_turns` 且没有额度拒绝信号时允许恢复；不放宽其他阻塞，也不自动增加轮数。
+
 ```sh
 python3 scripts/ai_dispatch.py status --run <RUN_DIR>
 python3 scripts/ai_dispatch.py resume --run <RUN_DIR>

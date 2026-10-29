@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0007",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Checkpoint and resume exact-session CLI turn exhaustion",
+  "objective": "Unblock TASK-0005 without losing its partial implementation or treating per-call tool exhaustion as subscription quota. Manager implements this dispatcher-only repair directly under the AGENTS exception.",
+  "architecture": [
+    "Classify explicit error_max_turns from the bound CLI session as PAUSED_INTERRUPTED after checking real quota signals first. Preserve logs, worktree, UUID, feedback and bounded round budget. Do not retry automatically.",
+    "On explicit resume, recover legacy BLOCKED only if the exact current round logs contain the bound session error_max_turns with no quota rejection. Keep all normal auth, scope, base and frozen-spec checks. Generic failures and mismatched sessions remain blocked.",
+    "Add offline regressions for interrupted checkpoints, same-session recovery, mismatched/generic failures and quota priority. Document the behavior. No model calls in tests."
+  ],
+  "non_goals": [
+    "No business implementation, authentication changes, new billing route, automatic extra rounds or production operations."
+  ],
+  "allowed_paths": [
+    "scripts/ai_dispatch.py",
+    "scripts/tests/test_ai_dispatch.py",
+    "docs/ai/automation.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Turn exhaustion saves a resumable checkpoint and never automatically retries or asserts subscription exhaustion.",
+      "verification": "Offline fake CLI result tests with preserved partial file and exact session."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Legacy recovery requires matching result evidence and cannot override quota rejection, auth or scope gates.",
+      "verification": "Positive and negative resume regressions; full dispatcher suite."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 -m unittest discover -s scripts/tests -v",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Existing interrupted business run remains unreviewed until implementation and host checks complete."
+  ],
+  "rollback": "Revert this dispatcher-only commit; retain the interrupted business run and logs. No user data changes.",
+  "review_budget": {
+    "max_diff_bytes": 20000
+  }
+}

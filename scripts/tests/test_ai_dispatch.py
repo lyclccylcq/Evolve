@@ -220,6 +220,66 @@ class QuotaCheckpointTests(unittest.TestCase):
         self.assertEqual((Path(self.temp.name) / "round-1/claude.json").read_bytes(), b"partial output")
         self.assertEqual((Path(self.temp.name) / "round-1/claude.stderr").read_bytes(), b"partial error")
 
+    def test_max_turns_preserves_work_without_automatic_retry_or_quota_claim(self):
+        raw = json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True,
+                          "session_id": self.state["session_id"]}).encode()
+        with self.model_call((1, raw, b"")) as (run, _, _):
+            result = dispatch.implement(self.state)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(result["status"], "PAUSED_INTERRUPTED")
+        self.assertEqual(result["checkpoint"]["session_id"], self.state["session_id"])
+        self.assertNotIn("limit_event", result)
+        self.assertEqual((Path(self.state["workspace"]) / "unfinished.txt").read_text(), "preserve this work")
+
+    def test_legacy_blocked_max_turns_resumes_exact_session(self):
+        self.state.update(status="BLOCKED", round=1, session_started=True, reason="Claude failed")
+        folder = Path(self.temp.name) / "round-1"
+        folder.mkdir()
+        raw = json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True,
+                          "session_id": self.state["session_id"]}).encode()
+        (folder / "claude.json").write_bytes(raw)
+        (folder / "claude.stderr").write_bytes(b"")
+        caps = {"claude_path": self.state["claude_path"]}
+        with self.model_call((1, raw, b"")) as (run, current, changed), \
+                mock.patch.object(dispatch, "capabilities", return_value=caps):
+            result = dispatch.resume(self.state, SimpleNamespace(additional_rounds=0))
+        self.assertEqual(result["status"], "PAUSED_INTERRUPTED")
+        self.assertEqual(result["round"], 2)
+        self.assertEqual(result["recovered_blocked_reason"], "Claude failed")
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[argv.index("--resume") + 1], self.state["session_id"])
+        changed.assert_called_once()
+        self.assertGreaterEqual(current.call_count, 2)
+
+    def test_unrelated_or_mismatched_failure_cannot_be_relabelled_for_resume(self):
+        self.state.update(status="BLOCKED", round=1, session_started=True)
+        folder = Path(self.temp.name) / "round-1"
+        folder.mkdir()
+        (folder / "claude.stderr").write_bytes(b"")
+        for subtype, session in (("error_max_turns", "other-session"),
+                                 ("error_during_execution", self.state["session_id"])):
+            with self.subTest(subtype=subtype, session=session):
+                (folder / "claude.json").write_text(json.dumps({"type": "result", "subtype": subtype,
+                    "is_error": True, "session_id": session}))
+                with self.model_call() as (run, _, _), \
+                        self.assertRaisesRegex(dispatch.DispatchError, "only a paused"):
+                    dispatch.resume(self.state, SimpleNamespace(additional_rounds=0))
+                run.assert_not_called()
+
+    def test_legacy_turn_result_with_quota_rejection_never_calls_model(self):
+        self.state.update(status="BLOCKED", round=1, session_started=True)
+        folder = Path(self.temp.name) / "round-1"
+        folder.mkdir()
+        events = [{"type": "rate_limit_event", "rate_limit_info": {"status": "rejected"}},
+                  {"type": "result", "subtype": "error_max_turns", "is_error": True,
+                   "session_id": self.state["session_id"]}]
+        (folder / "claude.json").write_text("\n".join(json.dumps(x) for x in events))
+        (folder / "claude.stderr").write_bytes(b"")
+        with self.model_call() as (run, _, _), \
+                self.assertRaisesRegex(dispatch.DispatchError, "only a paused"):
+            dispatch.resume(self.state, SimpleNamespace(additional_rounds=0))
+        run.assert_not_called()
+
     def test_resume_targets_same_session_and_rechecks_preserved_scope(self):
         self.state.update(status="PAUSED_LIMIT", round=1, session_started=True, pending_feedback="Repair previous findings")
         raw = json.dumps({"type": "result", "is_error": True, "error": {"type": "rate_limit_error"}}).encode()
