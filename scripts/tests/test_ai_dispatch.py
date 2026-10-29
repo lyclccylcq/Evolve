@@ -442,9 +442,11 @@ class LocalPipelineTests(unittest.TestCase):
     def test_desktop_open_only_launches_app_and_cannot_duplicate_the_conversation(self):
         state = self.start(surface="desktop")
         with dispatch.working(self.repo), mock.patch.object(dispatch, "current"), \
-                mock.patch.object(dispatch, "run", side_effect=[(0, b"--desktop", b""), (0, b"Opening Claude Desktop", b"")]) as run:
+                mock.patch.object(dispatch.sys.stdout, "isatty", return_value=True), \
+                mock.patch.object(dispatch, "run", return_value=(0, b"--desktop", b"")), \
+                mock.patch.object(dispatch.subprocess, "call", return_value=0) as launch_call:
             state = dispatch.open_desktop(state, SimpleNamespace())
-            launch = run.call_args.args[0]
+            launch = launch_call.call_args.args[0]
             self.assertIn("--desktop", launch)
             self.assertNotIn("-p", launch)
             self.assertNotIn("--resume", launch)
@@ -452,6 +454,15 @@ class LocalPipelineTests(unittest.TestCase):
             with self.assertRaisesRegex(dispatch.DispatchError, "reuse the existing"):
                 dispatch.open_desktop(state, SimpleNamespace())
         self.assertFalse(self.calls.exists())
+
+    def test_desktop_open_rejects_redirected_output_before_launching(self):
+        state = self.start(surface="desktop")
+        with dispatch.working(self.repo), mock.patch.object(dispatch, "current"), \
+                mock.patch.object(dispatch.sys.stdout, "isatty", return_value=False), \
+                mock.patch.object(dispatch.subprocess, "call") as launch:
+            with self.assertRaisesRegex(dispatch.DispatchError, "interactive terminal"):
+                dispatch.open_desktop(state, SimpleNamespace())
+        launch.assert_not_called()
 
     def review(self, state, verdict):
         manifest_raw = (Path(state["packet_dir"]) / "manifest.json").read_bytes()

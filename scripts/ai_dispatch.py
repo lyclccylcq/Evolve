@@ -715,12 +715,16 @@ def open_desktop(state, _args):
     need(state.get("claude_surface") == "desktop" and state["status"] == "AWAITING_DESKTOP", "run is not awaiting Claude Desktop")
     current(state, clean=False)
     need(not state.get("desktop_open_requested"), "reuse the existing visible Desktop session; do not open a second conversation")
+    need(sys.stdout.isatty(), "Desktop launcher requires an interactive terminal; run open-desktop with a TTY, then verify the app UI")
     require_claude_route(state)  # The CLI is only the official app launcher here.
     code, help_raw, _ = run([state["claude_path"], "--help"], state["workspace"], env=clean_env())
     need(code == 0 and b"--desktop" in help_raw, "Claude CLI must support --desktop; update it before opening the workspace")
     argv = [state["claude_path"], *claude_startup_args(state["claude_config_dir"]), "--desktop"]
-    code, out, err = run(argv, state["workspace"], env=claude_env(state["claude_config_dir"]))
-    write(Path(state["desktop_prompt_path"]).parent / "desktop-open.log", out + err)
+    # --desktop refuses redirected output. Inherit the host terminal rather
+    # than passing through run(), which intentionally captures CLI/model output.
+    code = subprocess.call(argv, cwd=state["workspace"], env=claude_env(state["claude_config_dir"]))
+    write(Path(state["desktop_prompt_path"]).parent / "desktop-open.log",
+          "Official Desktop launcher exit=" + str(code) + "; native UI still requires verification.\n")
     need(code == 0, "Desktop launch failed; inspect desktop-open.log")
     state.update(desktop_open_requested=True, desktop_ui_verified=False)
     save(state)

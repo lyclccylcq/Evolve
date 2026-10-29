@@ -22,7 +22,7 @@ CLI 退出码：0 为操作成功，1 为阻塞/失败，2 为可恢复暂停；
 
 ## 桌面实时工作流
 
-1. GPT 读取 start 返回的工作目录、分支、`desktop_session_title` 和 `desktop_prompt_path`。执行下列命令只打开官方 Claude 桌面入口，不提交模型提示词：
+1. GPT 读取 start 返回的工作目录、分支、`desktop_session_title` 和 `desktop_prompt_path`。在执行工具中启用交互终端（TTY）运行下列命令，只打开官方 Claude 桌面入口，不提交模型提示词；官方入口会拒绝重定向输出，不能用捕获 stdout 的后台调用代替：
 
 ```sh
 python3 scripts/ai_dispatch.py open-desktop --run <RUN_DIR>

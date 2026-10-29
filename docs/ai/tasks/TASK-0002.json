@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0002",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "桌面可见工作流验证",
+  "objective": "在用户实时可见的 Claude 桌面 Code 会话中完成一次小型文件读取和写入，验证 GPT 指导、Claude 实现、宿主检查和 GPT 审查闭环。仅新增一份简短验证记录，不修改 Evolve 业务代码。",
+  "architecture": [
+    "先用文件工具读取 CLAUDE.md、docs/ai/automation.md 和本任务 Spec。",
+    "只新增 docs/ai/desktop-visibility.md，以 10 到 25 行中文简要记录此次联调，包含 TASK-0002、标记 EVOLVE-DESKTOP-VISIBLE-20261029、当前独立工作目录与分支，以及 GPT 指导审查、Claude 桌面实现、宿主执行检查的分工。",
+    "仅使用文件工具，不运行任何命令，不调用子代理，不读取真实配置、数据库或个人记录。可以记录已做的读取和写入；宿主检查尚未运行时明确写待宿主验证，不声称 AI 教练修复完成或已推送部署。",
+    "本任务由用户于 2026-10-29 要求 Claude 桌面实时可见的工作流而授权；工作目录与分支以 GPT 交接消息提供的精确信息为准。"
+  ],
+  "non_goals": [
+    "不修改应用、后端或训练数据。",
+    "不继续暂停中的 AI 教练任务，不推送、合并或部署。",
+    "不创建隐藏 CLI 模型进程或额外代理。"
+  ],
+  "allowed_paths": [
+    "docs/ai/desktop-visibility.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "新增的验证记录含指定任务 ID、精确标记、实际工作目录与分支，并如实区分 Claude 文件实现和宿主待执行检查。",
+      "verification": "宿主逐字读取文件，核对标记、state 工作目录和分支；确认没有虚报测试、推送或业务修复。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Claude 读取与写入发生在用户可见的桌面 Code 会话；只新增 allowed_paths 中的文档，原目录保持原样。",
+      "verification": "GPT 原生 UI 观察任务标题、项目工作目录、订阅账户、文件工具记录与完成回复；宿主检查完整 Git diff 和范围。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "git diff --check",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    }
+  ],
+  "risks": [
+    "本次仅验证桌面交接和文件实现闭环，不代表 AI 教练业务验收或五小时用量变化已经验证。"
+  ],
+  "rollback": "丢弃本任务独立工作树中的验证记录提交；保留可见会话供用户查看，不改变已有实现和学校配置。",
+  "review_budget": {
+    "max_diff_bytes": 30000
+  }
+}
