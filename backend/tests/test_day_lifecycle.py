@@ -507,7 +507,7 @@ class ChatIsolationTest(unittest.TestCase):
             script = Script(plan("read_only"), say("早上好"))
             with mock.patch.object(ai, "_complete", script):
                 out = ai.chat("coach", "早")
-            self.assertEqual(out["reply"], "早上好\n\n" + ai.READ_ONLY_FOOTER)
+            self.assertEqual(out["reply"], "早上好")
             for call in script.calls:
                 self.assertNotIn("昨天：取消明天的训练", str(call["input"]))
             self.assertEqual([m["content"] for m in svc.chat_history("coach")], ["早", out["reply"]])

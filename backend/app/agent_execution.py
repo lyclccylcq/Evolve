@@ -1,10 +1,11 @@
-"""教练改数据：先计划、再执行、最后由服务端回读核对。
+"""教练改数据：先计划、再由服务端执行、最后由服务端回读核对。
 
 - 计划里每一步都写明完整的工具参数，并按工具的参数定义校验（不认识的字段、类型不对、没有实际要改的内容都不接受）。
-  执行时的调用必须和计划逐字段一致，目标、日期或数值对不上的在执行前就拦下。
+- 计划确认后由服务端按顺序直接执行每一步，不再让模型自己去调用修改工具：
+  不会出现模型说要做、却没调用（或调用时改了目标、数值）的情况。模型在回答问题时只能用查询工具。
 - 后一步要用前一步新建出来的记录（例如先加一个动作再记录它）时，计划里写 {"from_action": N}，
-  只能从服务端核对过的新记录取 id，不用模型猜的或模型自己说的 id。
-- 同一个目标上的几步按计划顺序执行：前面的没成功，后面的不执行，避免旧的重试覆盖后面的结果。
+  执行时换成服务端核对过的新记录 id。
+- 同一个目标上的几步按计划顺序执行：前面的没成功，后面的不执行。
 - 每一步执行前后都对相关数据取快照：有没有真的写入数据库（effect）和是否按要求写对（verified）分开记录；
   执行前读不到数据就不执行；执行后读不到就当作结果不确定，提醒 App 刷新，不再重试。
 - 回复里改了什么只由这里的核对结果生成，模型不能自己宣布成功。
@@ -58,12 +59,12 @@ PLAN_PROMPT = f"""先不要调用任何修改数据的工具。判断用户这�
 - clarify：用户想改数据，但缺少必要信息（例如没说取消哪一天、要改的动作不明确），在 question 里问清楚。
 - mutate：用户明确要求改数据。actions 里每个要做的修改单独一项（记 3 组就是 3 项 log_set），写清楚 tool、
   args（之后调用这个工具时要用的完整参数，只能用工具列表里这个工具定义的字段和类型；目标 id、日期 YYYY-MM-DD、要改成的值都要写全，
-  按上下文里今天的日期换算「明天」「下周一」）和一句话 summary。之后的工具调用必须和 args 完全一致，不一致的不会执行。
+  按上下文里今天的日期换算「明天」「下周一」）和一句话 summary。服务端会按 args 原样执行并核对，所以 args 必须完整准确。
 - 后面一步要用前面一步新建的记录时（例如先 add_session_exercise 加一个动作，再 log_set 记录它），id 写成
   {{"from_action": N}}，N 是前面那一步在 actions 里的序号（从 1 开始）。能引用的：add_session_exercise 的 exercise_id、
-  log_meal 的 meal_id、set_today_session 的 session_id。执行时用服务端返回的 produced 里的 id，
-  或者原样照抄 {{"from_action": N}}，服务端会换成核对过的 id。
+  log_meal 的 meal_id、set_today_session 的 session_id。服务端执行时换成前一步核对过的新记录 id。
 规则：
+- 用户告诉你做完了什么（例如「卧推 60kg 做了 8 个」「椭圆机做完了 30 分钟」）就是要记录：用 mutate 列出 log_set 等步骤。
 - 用户说某一天不练了、取消某天的训练：用 cancel_day 并在 args 里填 date，不要改周计划；恢复某天用 restore_day。
 - set_program / update_program_day 会改以后每周的模板，只有用户明确说以后都这样、长期调整计划时才列入，并把 long_term 设为 true。
 - 同一个目标的多次修改按顺序执行，前面一步没成功后面的不会执行。
@@ -86,7 +87,7 @@ def plan_tool(mutating_tools: list[str]) -> dict:
                         "type": "object",
                         "properties": {
                             "tool": {"type": "string", "enum": mutating_tools},
-                            "args": {"type": "object", "description": "调用这个工具的完整参数，执行时必须完全一致；"
+                            "args": {"type": "object", "description": "调用这个工具的完整参数，服务端按它原样执行；"
                                                                      "引用前面步骤新建的记录用 {\"from_action\": N}"},
                             "summary": {"type": "string", "description": "一句话说明这一步"},
                             "long_term": {"type": "boolean", "description": "用户明确要求长期修改周计划"},
@@ -112,10 +113,6 @@ def canonical(value):
     if isinstance(value, (int, float)):
         return float(value)
     return value
-
-
-def _key(args: dict) -> str:
-    return json.dumps(canonical(args), ensure_ascii=False, sort_keys=True)
 
 
 def valid(value, schema: dict) -> bool:
@@ -260,9 +257,14 @@ def _check_args(tool: str, args, schema: dict, earlier: dict[int, "Action"]) -> 
     return args, refs
 
 
-def parse_plan(arguments: str | None, schemas: dict[str, dict]) -> Plan:
+def _targets_exist(args: dict, refs: dict, exists) -> bool:
+    """计划里直接写的目标 id 现在就必须存在；还不存在的只可能是模型猜的新记录 id，要用 from_action 引用"""
+    return all(exists(k, args[k]) for k in ("exercise_id", "meal_id", "session_id") if k in args and k not in refs)
+
+
+def parse_plan(arguments: str | None, schemas: dict[str, dict], exists=None) -> Plan:
     """校验模型给出的计划。格式不对时按只读处理：不改任何数据，比乱改安全。
-    schemas：每个修改工具的参数定义"""
+    schemas：每个修改工具的参数定义；exists(参数名, id)：目标记录现在是否存在"""
     try:
         data = json.loads(arguments or "")
         if not isinstance(data, dict):
@@ -290,7 +292,7 @@ def parse_plan(arguments: str | None, schemas: dict[str, dict]) -> Plan:
             notes.append("dropped_template_change_not_long_term")
             continue
         checked = _check_args(tool, item.get("args"), schemas[tool], actions)
-        if checked is None:
+        if checked is None or (exists is not None and not _targets_exist(*checked, exists)):
             unclear = True
             continue
         args, refs = checked
@@ -602,7 +604,7 @@ def _verify(tool: str, args: dict, result, before, expect, produced: dict) -> st
 
 
 class Executor:
-    """按计划执行一轮对话里的工具调用"""
+    """服务端按计划执行修改；回答问题时模型只能调用查询工具"""
 
     def __init__(self, plan: Plan, run_tool, known_tools: set[str]):
         self.plan = plan
@@ -611,10 +613,6 @@ class Executor:
         self.outputs: dict[str, str] = {}
         self.rejected: list[dict] = []
         self.by_id = {a.id: a for a in plan.actions}
-
-    def allowed_tools(self) -> set[str]:
-        planned = {a.tool for a in self.plan.actions} if self.plan.mode == "mutate" else set()
-        return READ_ONLY_TOOLS | planned
 
     def pending(self) -> list[Action]:
         return [a for a in self.plan.actions
@@ -641,8 +639,22 @@ class Executor:
                 return b
         return None
 
+    def run(self) -> None:
+        """按计划顺序逐步执行。工具报错、而且确认数据没有变化时重试一次；
+        依赖的前面步骤没成功、或者同一个目标上前面的步骤没成功时，这一步不执行"""
+        if self.plan.mode != "mutate":
+            return
+        for action in self.plan.actions:
+            while action in self.pending():
+                args = self.resolve(action)
+                if args is None or self._blocker(action, args) is not None:
+                    break
+                self._execute(action, args)
+        self.finish()
+
     def handle(self, calls) -> list[dict]:
-        """执行一轮的工具调用，返回要带回给模型的 function_call_output。同一个 call_id 只执行、只回复一次"""
+        """回答问题时模型发起的工具调用：只执行查询，返回要带回给模型的 function_call_output。
+        同一个 call_id 只执行、只回复一次"""
         items = []
         for call in calls:
             if call.call_id in self.outputs:
@@ -660,49 +672,22 @@ class Executor:
     def _handle(self, name: str, arguments: str | None) -> str:
         if name not in self.known_tools:
             return self._reject(name, f"未知工具 {name}，没有执行")
+        if name not in READ_ONLY_TOOLS:
+            return self._reject(name, "修改数据要先在 plan_actions 里列出，由服务端执行；这里只能查询，没有执行")
         try:
             args = json.loads(arguments or "{}")
             if not isinstance(args, dict):
                 raise ValueError
         except (TypeError, ValueError):
             return self._reject(name, "参数不是有效的 JSON 对象，没有执行")
-        if name in READ_ONLY_TOOLS:
-            try:
-                result = self.run_tool(name, args)
-            except Exception as e:
-                log.info("read tool %s failed: %s", name, type(e).__name__)
-                return json.dumps({"error": str(e)}, ensure_ascii=False)
-            return json.dumps(result, ensure_ascii=False, default=svc.json_default)
-        if name not in self.allowed_tools():
-            return self._reject(name, "这个修改不在本轮确认的计划里，没有执行。只能执行计划里的修改")
-        candidates = [a for a in self.pending() if a.tool == name]
-        if not candidates:
-            return self._reject(name, "计划里对应的修改已经完成或不能再重试，没有再执行")
-        args = {k: v for k, v in args.items() if v is not None}
-        if "date" in args:
-            try:
-                args["date"] = clock.parse_day(args["date"])
-            except ValueError:
-                pass  # 日期无效：和计划对不上，下面会拦下
-        key = _key(args)
-        unresolved = False
-        for a in candidates:
-            resolved = self.resolve(a)
-            if resolved is None:
-                unresolved = True
-                continue
-            # 调用可以写服务端核对过的新 id，也可以原样照抄计划里的 {"from_action": N}；执行时都用核对过的 id
-            if key not in (_key(resolved), _key(a.args)):
-                continue
-            blocker = self._blocker(a, resolved)
-            if blocker is not None:
-                return self._reject(name, f"同一个目标上前面的第 {blocker.id} 步还没有成功，这一步先不执行")
-            return self._execute(a, resolved)
-        if unresolved:
-            return self._reject(name, "要用到的前面步骤新建的记录还没有核对通过，或者 id 和服务端核对的不一致，没有执行")
-        return self._reject(name, "参数和计划不一致（目标、日期或数值不同），没有执行。请按计划里的 args 原样调用")
+        try:
+            result = self.run_tool(name, args)
+        except Exception as e:
+            log.info("read tool %s failed: %s", name, type(e).__name__)
+            return json.dumps({"error": str(e)}, ensure_ascii=False)
+        return json.dumps(result, ensure_ascii=False, default=svc.json_default)
 
-    def _execute(self, action: Action, args: dict) -> str:
+    def _execute(self, action: Action, args: dict) -> None:
         name = action.tool
         action.attempts += 1
         try:
@@ -712,7 +697,7 @@ class Executor:
             # 执行前读不到数据：不执行，数据没变，可以重试
             action.status, action.detail = "failed", "执行前读取数据失败，没有执行"
             log.info("tool %s action %s preflight failed: %s", name, action.id, type(e).__name__)
-            return json.dumps({"error": action.detail, "host_check": "failed"}, ensure_ascii=False)
+            return
         try:
             expect = _expectation(name, args, before)
         except Exception:
@@ -731,7 +716,7 @@ class Executor:
             action.effect = action.effect or effect
             action.uncertain = action.uncertain or effect
             log.info("tool %s action %s failed (effect=%s)", name, action.id, effect)
-            return json.dumps({"error": str(e), "host_check": "failed"}, ensure_ascii=False)
+            return
         produced: dict = {}
         try:
             detail = _verify(name, args, result, before, expect, produced)
@@ -751,12 +736,6 @@ class Executor:
             # 回读对不上：不管有没有写入都不再重试，避免重复插入；写入了的照实报告
             action.status, action.detail, action.uncertain = "failed", detail, True
         log.info("tool %s action %s %s (effect=%s)", name, action.id, action.status, effect)
-        return json.dumps(
-            {"result": result, "host_check": action.status,
-             **({"detail": action.detail} if action.detail else {}),
-             **({"produced": action.produced} if action.produced else {})},
-            ensure_ascii=False, default=svc.json_default,
-        )
 
     def finish(self) -> None:
         for a in self.plan.actions:
@@ -768,9 +747,6 @@ class Executor:
                 a.detail = "依赖的前面步骤没有成功"
             elif self._blocker(a, resolved) is not None:
                 a.detail = "同一个目标上前面的步骤没有成功"
-
-    def has_effects(self) -> bool:
-        return any(a.effect or a.uncertain for a in self.plan.actions)
 
     def changed(self) -> bool:
         """数据库里确实有变化或可能有变化（包括没完全按要求写对的），App 要刷新"""

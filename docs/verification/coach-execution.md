@@ -15,15 +15,13 @@
      - an empty profile or equipment change
    - `null` means "not given": `rpe`, `notes` and `position` keep their optional meaning, and `""` still clears a profile field.
    - A later action can use a record an earlier action creates by writing `{"from_action": N}` in place of `exercise_id`, `meal_id` or `session_id`. N must point to an earlier action whose tool produces that kind of id: `add_session_exercise`, `log_meal` or `set_today_session`.
+   - A literal `exercise_id`, `meal_id` or `session_id` must already exist when the plan is made. An id that doesn't exist yet can only be a guess at a future row, so the plan becomes `clarify`.
    - The same happens if there are more than 20 actions.
-2. **Bind**: an executed call must canonically equal a pending planned action's args. Canonical form means numbers are normalized, nulls dropped and dates normalized.
-   - A different exercise_id, meal_id, session_id, day_index, date or value is rejected before any effects.
-   - Unknown tools, invalid JSON and unplanned tools are rejected too.
-   - A repeated `call_id` runs once.
+2. **Execute (host)**: the host runs a `mutate` plan itself, step by step in plan order, with the planned args. The model is never asked to call a mutating tool. A mutate turn makes exactly one model call, the plan, so "the model said it would do it but never called the tool", a changed target or value at call time, tool-round exhaustion, and a model or quota failure in the middle of the writes can no longer happen.
+   - A reference resolves only to the `produced` id of an earlier action the host has already verified. That id comes from diffing the host readback, not from the model's text. If the producing step fails, its dependants end `unexecuted`.
+   - Actions on the same target (one exercise, meal, date, session, the program or the profile) run in plan order. `set_today_session` counts as the same target as any session or exercise edit, because it replaces unlogged exercises. If an earlier action on that target is permanently failed, the later one ends `unexecuted`.
    - Identical args in two planned actions run twice, once per action.
-   - References resolve only to the `produced` id of an earlier action the host has already verified. That id comes from diffing the host readback, not from the model's text. The call may carry that id or echo `{"from_action": N}` unchanged; either way the host's id is executed.
-   - A guessed id, the wrong existing id, or any call made before the producing step is verified is rejected. If the producing step fails, its dependants end `unexecuted`.
-   - Actions on the same target (one exercise, meal, date, session, the program or the profile) run in plan order. `set_today_session` counts as the same target as any session or exercise edit, because it replaces unlogged exercises. A later action is rejected while an earlier one on that target is not verified or noop. Once the earlier action is permanently failed, the later one ends `unexecuted`, so a stale retry can never overwrite a later value.
+   - When answering a `read_only` turn, the model only gets the read tools (`get_exercise_history`, `get_meals`). A mutating tool, an unknown tool or invalid JSON is rejected without effects, and a repeated `call_id` runs once.
 3. **Verify**: the affected scope is snapshotted before and after each call.
    - `effect` records an observed persisted change, independent of success.
    - The readback compares every requested field after service normalization: program days and names, session order, sets, reps, weight, rest, kind and notes, day_index and program_id, set weight, reps and RPE, meal nutrition and date, diet plan values, strength source and date, the equipment set, and the cancellation reason and date.
@@ -33,13 +31,22 @@
    - A tool exception is retryable once, but only when no effect was observed.
    - If the pre-call snapshot can't be read, the call is not executed (retryable).
    - If the post-call snapshot or readback raises, the action is `failed`, `uncertain` and `changed`, so the client refreshes. It is never retried, so a committed insert can't be duplicated.
-4. **Report**: in mutate turns the reply is generated only from the host receipts: saved and verified, already satisfied, not completed, not executed. The model's prose is never kept.
-   - In read-only and clarify turns, every sentence of model text that reads like an acknowledgement is dropped. That covers recorded, saved, updated, done, synced, `已…` and the English equivalents. The rest of the coaching is kept.
-   - The host then always appends `（这一轮没有修改任何数据。）`. A false acknowledgement that slips past the sentence filter is therefore still contradicted by a host statement.
-   - Malformed, dropped or rejected plans add a hint on how to ask for the change.
+4. **Report**: in mutate turns the reply is generated only from the host receipts: saved and verified, already satisfied, not completed, not executed. The model writes no prose in these turns.
+   - **Completion-claim recheck**: a read-only answer may claim a change, or the model may try to call a mutating tool while answering. Either means the model misread a change request as chat, so the host asks it once to plan again (`RECHECK_PROMPT`).
+     - If the new plan is `mutate`, the host executes it and replies with the receipts, so the change really happens.
+     - Otherwise the claim sentences are removed before the reply is forwarded, and an empty remainder becomes `这次没有改任何数据。要改的话，具体说一下改哪一项、改成什么。`
+     - Ordinary replies carry no extra host text.
+   - **Claim detection** (`ai._ACK`) matches completed-change statements only:
+     - `已 / 帮你 / 给你 + 动词`
+     - `动词 + 好了 / 上了 / 掉了 / 了`
+     - `保存 / 同步 / 记录 + 到 / 在 / 进`
+     - `搞定`, `算你完成`
+     - English `logged / saved / updated / done …`
+   - Nouns, suggestions and descriptions of existing data, such as `饮食记录`, `可以改成 62.5kg` or `周计划里周三安排了有氧`, are forwarded unchanged. `test_completion_claim_detection` pins both lists.
+   - A plan with a dropped template change appends a hint on how to ask for a long-term change.
    - `changed` is true whenever an effect was observed, so the client refreshes.
    - `execution_status` is `completed`, `partial` (some ok or any effect), `failed`, `read_only` or `clarify`.
-   - If a model call fails after effects, the turn is persisted with partial receipts and `interrupted: true`.
+   - `interrupted` stays in the response for old clients and is always `false`.
 
 ## Date-scoped cancellation
 
@@ -71,11 +78,12 @@
 - `backend/tests/test_coach_execution.py`:
   - the chat flow, binding mismatches and effect tracking
   - field-fault injection for every mutation family
-  - schema validation: unknown fields, wrong types, empty patches
-  - alternate false acknowledgements in read-only replies
+  - host execution with exactly one model call per mutate turn
+  - schema validation: unknown fields, wrong types, empty patches, guessed new ids
+  - completion-claim detection and recheck: claim then mutate, eight alternate claims, coaching kept, mutation attempts while answering
   - whole-session expectations: omitted deletion, lost logged set, duplicate names
-  - references: add then log, literal echo, failed predecessor, duplicate names, guessed or wrong id
-  - same-target ordering with a stale retry
+  - references: add then log, failed predecessor, duplicate names, invalid references
+  - same-target ordering: retry before the later step, permanent failure, replan before session edits
   - pre- and post-write snapshot failures
 - `backend/tests/test_day_lifecycle.py`:
   - cancellation and atomic restore

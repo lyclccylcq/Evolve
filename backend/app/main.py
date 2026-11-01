@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from . import ai, clock, db, equipment, guides, services as svc, stats, users  # noqa: E402
+from . import ai, clock, db, equipment, guides, services as svc, stats, training_review as review, users  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 
@@ -182,8 +182,9 @@ def restore_day(day: str) -> dict:
 
 
 def _finish(session_id: int, notes: str | None, background: BackgroundTasks) -> dict:
-    session = svc.finish_session(session_id, notes)
-    svc.sync_strength_from_session(session)
+    svc.finish_session(session_id, notes)
+    # 每组表现、力量数据、本周汇总和下次目标只按实际记录同步，不依赖 AI；失败也不影响已经保存的训练
+    review.after_change(session_id)
     # 这次训练结束了，教练的对话从头开始；训练中的对话等报告生成后再清（报告要用）
     svc.clear_chat("coach")
     # 热量估算和训练报告要调 AI，放到后台，不让用户等；App 看到 pending 会等报告生成
@@ -203,8 +204,8 @@ def _generate_report(session_id: int) -> None:
     try:
         session = svc.get_session(session_id)
         if session["status"] == "done":
-            # 训练完成后补记过内容时，力量数据和热量也跟着更新
-            svc.sync_strength_from_session(session)
+            # 训练完成后补记过内容时，事实数据和热量也跟着更新（同一个数据版本不会重复同步）
+            review.after_change(session_id)
             ai.ensure_calories([session])
         ai.generate_report(session_id)
     except Exception:
@@ -245,14 +246,21 @@ class ExerciseBody(BaseModel):
     notes: str = ""
 
 
+def _synced(session: dict) -> dict:
+    """训练完成后又补记、删组、改动作：按新的记录同步事实数据，返回最新的训练"""
+    if session["status"] == "done":
+        review.after_change(session["id"])
+    return session
+
+
 @api.post("/sessions/{session_id}/exercises")
 def add_exercise(session_id: int, body: ExerciseBody) -> dict:
-    return svc.add_exercise(session_id, body.model_dump())
+    return _synced(svc.add_exercise(session_id, body.model_dump()))
 
 
 @api.delete("/exercises/{exercise_id}")
 def remove_exercise(exercise_id: int) -> dict:
-    return svc.remove_exercise(exercise_id)
+    return _synced(svc.remove_exercise(exercise_id))
 
 
 class SetBody(BaseModel):
@@ -263,12 +271,12 @@ class SetBody(BaseModel):
 
 @api.post("/exercises/{exercise_id}/sets")
 def log_set(exercise_id: int, body: SetBody) -> dict:
-    return svc.log_set(exercise_id, body.weight, body.reps, body.rpe)
+    return _synced(svc.log_set(exercise_id, body.weight, body.reps, body.rpe))
 
 
 @api.delete("/sets/{set_id}")
 def delete_set(set_id: int) -> dict:
-    return svc.delete_set(set_id)
+    return _synced(svc.delete_set(set_id))
 
 
 # ---------- 训练报告 ----------
@@ -303,6 +311,19 @@ def create_report(session_id: int, background: BackgroundTasks, force: bool = Fa
     svc.set_report(session_id, "pending")
     background.add_task(_generate_report, session_id)
     return _report_view(session_id)
+
+
+@api.get("/sessions/{session_id}/review")
+def get_session_review(session_id: int) -> dict:
+    """这次训练按实际记录同步的事实：数据版本、每组表现、下次目标的评估结果和依据"""
+    svc.get_session(session_id)
+    return review.session_review(session_id)
+
+
+@api.get("/review/week")
+def get_week_review(offset: int = 0) -> dict:
+    """本周（offset=0）或之前某一周的汇总：训练次数、容量、各动作组数和最佳组，和上一周比"""
+    return review.weekly_summary(offset)
 
 
 @api.get("/reports")
@@ -340,7 +361,8 @@ def exercise_image(exercise_id: str, index: int) -> FileResponse:
 
 @api.get("/strength")
 def list_strength() -> list[dict]:
-    return svc.list_strength()
+    # 附上最近一次训练每组的实际表现和按规则采用的下次目标（新增字段，旧版 App 忽略）
+    return review.strength_details(svc.list_strength())
 
 
 class StrengthBody(BaseModel):
@@ -355,13 +377,13 @@ def set_strength(body: StrengthBody) -> list[dict]:
     if not body.exercise.strip() or body.weight < 0 or body.reps <= 0:
         raise ValueError("动作名称、重量和次数都要填")
     svc.set_strength(body.exercise, body.weight, body.reps, body.note)
-    return svc.list_strength()
+    return review.strength_details(svc.list_strength())
 
 
 @api.delete("/strength")
 def delete_strength(exercise: str) -> list[dict]:
     svc.delete_strength(exercise)
-    return svc.list_strength()
+    return review.strength_details(svc.list_strength())
 
 
 # ---------- 器材 ----------

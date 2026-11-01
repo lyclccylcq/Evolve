@@ -1,5 +1,5 @@
-"""AC-1：教练改数据先计划、再执行、服务端回读核对。
-计划和调用逐字段绑定；回读核对所有要求的字段；实际写入和是否符合要求分开报告；改了什么只由服务端生成。"""
+"""AC-1：教练改数据先计划、再由服务端执行并回读核对。
+模型只列计划，修改由服务端执行；回读核对所有要求的字段；实际写入和是否符合要求分开报告；改了什么只由服务端生成。"""
 import copy
 import json
 import sys
@@ -61,108 +61,60 @@ class Base(unittest.TestCase):
 
 
 class ChatFlowTest(Base):
-    def test_promise_without_tool_call_is_not_reported_as_done(self):
-        script = Script(plan("mutate", [act("log_set", self.log(), "记录卧推一组")]), say("已经帮你记上了"), say("已经记好了"))
+    def test_planned_action_is_executed_by_host_without_model_tool_calls(self):
+        meal = svc.add_meal({"meal": "午餐", "description": "米饭", "calories": 500})
+        script = Script(plan("mutate", [act("log_set", self.log(), "记录卧推一组")]))
         out = self.run_chat(script, "卧推 60kg 做了 8 个")
-        self.assertEqual(self.sets(), 0)
-        self.assertFalse(out["changed"])
-        self.assertEqual(out["execution_status"], "failed")
-        self.assertEqual([a["status"] for a in out["actions"]], ["unexecuted"])
-        self.assertNotIn("记好了", out["reply"])
-        self.assertIn("没有执行", out["reply"])
-        self.assertTrue(any("没有完成" in str(m) for m in script.calls[2]["input"]))
+        self.assertEqual([(s["weight"], s["reps"]) for s in svc.exercise_sets(self.ex_id)], [(60, 8)])
+        self.assertTrue(out["changed"])
+        self.assertEqual(out["execution_status"], "completed")
+        self.assertEqual([a["status"] for a in out["actions"]], ["verified"])
+        self.assertEqual(out["reply"], "已保存并核对：\n- 记录卧推一组")
+        self.assertEqual(len(script.calls), 1)  # 只有计划这一次模型调用，模型没有机会自己说改了什么
+        self.assertIsNotNone(svc.get_meal(meal["id"]))
 
     def test_partial_failure_is_reported_separately(self):
-        script = Script(
-            plan("mutate", [act("log_set", self.log(), "第一组"), act("log_set", self.log(99999), "第二组")]),
-            calls(fc("log_set", self.log(), "c1"), fc("log_set", self.log(99999), "c2")),
-            say("两组都记好了"), say("两组都记好了"),
-        )
-        out = self.run_chat(script)
+        real = ai._run_tool
+
+        def fail_65(name, args):
+            if name == "log_set" and args["weight"] == 65:
+                raise ValueError("器械被占用")
+            return real(name, args)
+
+        script = Script(plan("mutate", [act("log_set", self.log(), "第一组"), act("log_set", self.log(weight=65), "第二组")]))
+        with mock.patch.object(ai, "_run_tool", fail_65):
+            out = self.run_chat(script)
         self.assertEqual(self.sets(), 1)
         self.assertTrue(out["changed"])
         self.assertEqual(out["execution_status"], "partial")
         self.assertEqual([a["status"] for a in out["actions"]], ["verified", "failed"])
-        self.assertIn("已保存并核对", out["reply"])
-        self.assertIn("没有完成", out["reply"])
-        self.assertNotIn("两组都记好了", out["reply"])
+        self.assertIn("已保存并核对：\n- 第一组", out["reply"])
+        self.assertIn("没有完成：\n- 第二组（器械被占用）", out["reply"])
 
-    def test_bad_arguments_and_unknown_tool_do_nothing(self):
-        script = Script(
-            plan("mutate", [act("log_set", self.log())]),
-            calls(fc("log_set", "{bad json", "c1"), fc("drop_everything", {}, "c2")),
-            say("记好了"), say("记好了"),
-        )
-        out = self.run_chat(script)
-        self.assertEqual(self.sets(), 0)
-        self.assertEqual(len(out["rejected"]), 2)
-        self.assertEqual(out["actions"][0]["status"], "unexecuted")
-        self.assertFalse(out["changed"])
-
-    def test_final_round_reports_unexecuted(self):
-        script = Script(
-            plan("mutate", [act("log_set", self.log(), "第一组"), act("log_set", self.log(), "第二组")]),
-            calls(fc("log_set", self.log(), "c1")),
-            calls(fc("log_set", self.log(), "c2")),
-        )
-        with mock.patch.object(ai, "MAX_TOOL_ROUNDS", 2):
-            out = self.run_chat(script)
-        self.assertEqual(script.calls[-1]["tool_choice"], "none")
-        self.assertEqual(self.sets(), 1)
-        self.assertEqual([a["status"] for a in out["actions"]], ["verified", "unexecuted"])
-        self.assertEqual(out["execution_status"], "partial")
-        self.assertIn("没有执行", out["reply"])
-
-    def test_duplicate_call_id_executes_once(self):
-        script = Script(
-            plan("mutate", [act("log_set", self.log(), "第一组"), act("log_set", self.log(), "第二组")]),
-            calls(fc("log_set", self.log(), "same"), fc("log_set", self.log(), "same")),
-            calls(fc("log_set", self.log(), "same")),
-            say("好了"), say("好了"),
-        )
-        out = self.run_chat(script)
-        self.assertEqual(self.sets(), 1)
-        self.assertEqual([a["status"] for a in out["actions"]], ["verified", "unexecuted"])
-        outputs = [m for m in script.calls[-1]["input"] if isinstance(m, dict) and m.get("call_id") == "same"]
-        self.assertEqual(len(outputs), 1)
-
-    def test_identical_sets_with_distinct_calls_are_both_logged(self):
-        script = Script(
-            plan("mutate", [act("log_set", self.log(), "第一组"), act("log_set", self.log(), "第二组")]),
-            calls(fc("log_set", self.log(), "c1"), fc("log_set", self.log(), "c2")),
-            calls(fc("log_set", self.log(), "c3")),  # 计划外的第三次（重试）不能再插入
-            say("两组记好了"),
-        )
+    def test_identical_planned_sets_are_both_logged(self):
+        script = Script(plan("mutate", [act("log_set", self.log(), "第一组"), act("log_set", self.log(), "第二组")]))
         out = self.run_chat(script)
         self.assertEqual(self.sets(), 2)
         self.assertEqual(out["execution_status"], "completed")
-        self.assertTrue(out["changed"])
-        self.assertEqual(len(out["rejected"]), 1)
-        self.assertIn("已保存并核对", out["reply"])
 
-    def test_read_only_performs_zero_writes(self):
-        meal = svc.add_meal({"meal": "午餐", "description": "米饭", "calories": 500})
-        ai.build_context("coach")  # 先填好肌群分类缓存，下面只比较这一轮对话本身的写入
-        before = table_counts()
-        script = Script(
-            plan("read_only"),
-            calls(fc("delete_meal", {"meal_id": meal["id"]}, "c1"), fc("get_meals", {"start": TODAY}, "c2")),
-            say("已经帮你删掉了"),
-        )
-        out = self.run_chat(script, "我今天吃了什么")
-        self.assertEqual(table_counts(), before)
-        self.assertFalse(out["changed"])
-        self.assertEqual(out["execution_status"], "read_only")
-        self.assertIn("没有修改任何数据", out["reply"])
-        self.assertNotIn("删掉", out["reply"])
-        self.assertEqual([t["name"] for t in script.calls[1]["tools"]], ["get_exercise_history", "get_meals"])
-
-    def test_plain_read_only_answer_is_kept(self):
+    def test_plain_read_only_answer_is_kept_verbatim(self):
         script = Script(plan("read_only"), say("今天练胸，注意肩胛收紧。"))
         out = self.run_chat(script, "今天练什么")
-        self.assertEqual(out["reply"], "今天练胸，注意肩胛收紧。\n\n" + ai.READ_ONLY_FOOTER)
+        self.assertEqual(out["reply"], "今天练胸，注意肩胛收紧。")
+        self.assertEqual(len(script.calls), 2)
+        self.assertEqual(out["execution_status"], "read_only")
 
-    def test_alternate_false_acknowledgements_are_not_forwarded(self):
+    def test_false_acknowledgement_is_rechecked_and_executed(self):
+        # 计划判断成了聊天，回复却说记好了：重新判断一次，是要记录就由服务端真的记下来
+        script = Script(plan("read_only"), say("好的，这组已记入今天的训练。"),
+                        plan("mutate", [act("log_set", self.log(), "记录卧推一组")], call_id="plan-2"))
+        out = self.run_chat(script, "卧推 60kg 做了 8 个")
+        self.assertEqual(self.sets(), 1)
+        self.assertEqual(out["execution_status"], "completed")
+        self.assertEqual(out["reply"], "已保存并核对：\n- 记录卧推一组")
+        self.assertTrue(any(m.get("content") == ai.RECHECK_PROMPT for m in script.calls[2]["input"] if isinstance(m, dict)))
+
+    def test_alternate_false_acknowledgements_are_never_forwarded(self):
         acks = [
             "这组已记入今天的训练。",
             "好的，保存到训练记录里了",
@@ -176,17 +128,80 @@ class ChatFlowTest(Base):
         for ack in acks:
             with self.subTest(ack=ack):
                 self.reset()
-                out = self.run_chat(Script(plan("read_only"), say(ack)), "卧推 60kg 做了 8 个")
-                self.assertNotIn(ack.rstrip("。！"), out["reply"])
-                self.assertTrue(out["reply"].startswith(ai.READ_ONLY_FOOTER))
+                script = Script(plan("read_only"), say(ack), plan("read_only", call_id="plan-2"))
+                out = self.run_chat(script, "卧推 60kg 做了 8 个")
+                self.assertEqual(out["reply"], ai.NO_CHANGE_REPLY)
                 self.assertEqual(self.sets(), 0)
                 self.assertFalse(out["changed"])
+                self.assertEqual(len(script.calls), 3)
+
+    def test_completion_claim_detection(self):
+        claims = ["这组已记入今天的训练。", "好的，保存到训练记录里了", "Done, logged 60kg x 8.", "给你登记上了！",
+                  "训练页上已经有这一组了。", "OK, I've recorded that set for you.", "卧推 60kg×8 搞定",
+                  "这一组算你完成了，同步到训练页。", "已经帮你删掉了", "周一改好了", "帮你把卧推改成 70kg",
+                  "记下来了", "已取消明天的训练", "安排好了，明天练腿"]
+        # 名词、建议、对已有数据的描述不算「改了」，照常转发
+        fine = ["今天还没有饮食记录。", "报告里写了你的完成率很高。", "周计划里周三安排了有氧。", "完成 3 组后休息 90 秒。",
+                "可以把重量改成 62.5kg。", "记得先热身。", "你已经连续练了三周，很稳。", "力量数据会在训练后自动更新。",
+                "如果想取消哪天，告诉我日期。", "你的训练记录显示卧推进步了 5kg。"]
+        for text in claims:
+            self.assertEqual(ai.read_only_reply(text), ("", True), text)
+        for text in fine:
+            self.assertEqual(ai.read_only_reply(text), (text, False), text)
 
     def test_coaching_is_kept_when_separated_from_acknowledgement(self):
-        out = self.run_chat(Script(plan("read_only"), say("卧推注意收紧肩胛。这组已经记好了。下次可以试 62.5kg。")))
-        self.assertTrue(out["reply"].startswith("卧推注意收紧肩胛。下次可以试 62.5kg。"))
-        self.assertNotIn("记好", out["reply"])
-        self.assertIn(ai.READ_ONLY_FOOTER, out["reply"])
+        script = Script(plan("read_only"), say("卧推注意收紧肩胛。这组已经记好了。下次可以试 62.5kg。"),
+                        plan("read_only", call_id="plan-2"))
+        out = self.run_chat(script)
+        self.assertEqual(out["reply"], "卧推注意收紧肩胛。下次可以试 62.5kg。")
+
+    def test_mutation_attempt_while_answering_is_rejected_then_planned(self):
+        script = Script(plan("read_only"), calls(fc("log_set", self.log(), "c1")), say("好"),
+                        plan("mutate", [act("log_set", self.log(), "记录卧推一组")], call_id="plan-2"))
+        out = self.run_chat(script)
+        self.assertEqual(len(out["rejected"]), 1)
+        self.assertEqual(self.sets(), 1)  # 只有服务端按计划执行的那一次
+        self.assertEqual(out["execution_status"], "completed")
+
+    def test_read_only_performs_zero_writes(self):
+        meal = svc.add_meal({"meal": "午餐", "description": "米饭", "calories": 500})
+        ai.build_context("coach")  # 先填好肌群分类缓存，下面只比较这一轮对话本身的写入
+        before = table_counts()
+        script = Script(
+            plan("read_only"),
+            calls(fc("delete_meal", {"meal_id": meal["id"]}, "c1"), fc("get_meals", {"start": TODAY}, "c2")),
+            say("已经帮你删掉了"),
+            plan("read_only", call_id="plan-2"),
+        )
+        out = self.run_chat(script, "我今天吃了什么")
+        self.assertEqual(table_counts(), before)
+        self.assertFalse(out["changed"])
+        self.assertEqual(out["execution_status"], "read_only")
+        self.assertEqual(out["reply"], ai.NO_CHANGE_REPLY)
+        self.assertEqual([t["name"] for t in script.calls[1]["tools"]], ["get_exercise_history", "get_meals"])
+
+    def test_bad_arguments_and_unknown_tool_are_rejected(self):
+        script = Script(plan("read_only"), calls(fc("get_meals", "{bad json", "c1"), fc("drop_everything", {}, "c2")),
+                        say("今天还没有饮食记录。"), plan("read_only", call_id="plan-2"))
+        out = self.run_chat(script)
+        self.assertEqual(len(out["rejected"]), 2)
+        self.assertEqual(out["reply"], "今天还没有饮食记录。")
+        self.assertEqual(self.sets(), 0)
+
+    def test_answer_rounds_are_bounded(self):
+        script = Script(plan("read_only"), calls(fc("get_meals", {"start": TODAY}, "c1")), say("今天还没有饮食记录。"))
+        with mock.patch.object(ai, "MAX_TOOL_ROUNDS", 2):
+            out = self.run_chat(script)
+        self.assertEqual(script.calls[-1]["tool_choice"], "none")
+        self.assertEqual(out["reply"], "今天还没有饮食记录。")
+
+    def test_duplicate_call_id_runs_once(self):
+        script = Script(plan("read_only"),
+                        calls(fc("get_meals", {"start": TODAY}, "same"), fc("get_meals", {"start": TODAY}, "same")),
+                        say("今天还没有饮食记录。"))
+        self.run_chat(script)
+        outputs = [m for m in script.calls[-1]["input"] if isinstance(m, dict) and m.get("call_id") == "same"]
+        self.assertEqual(len(outputs), 1)
 
     def test_unknown_fields_wrong_types_and_empty_patches_need_clarification(self):
         meal = svc.add_meal({"meal": "午餐", "description": "米饭", "calories": 500})
@@ -212,90 +227,53 @@ class ChatFlowTest(Base):
         self.assertEqual(out["execution_status"], "clarify")
         self.assertEqual(svc.get_exercise(self.ex_id)["target_weight"], 60)
 
+    def test_guessed_new_record_id_needs_clarification(self):
+        guess = max(self.ex_id, self.ex2_id) + 1  # 还不存在、模型猜的新动作 id
+        script = Script(plan("mutate", [
+            act("add_session_exercise", {"session_id": self.session["id"], "exercise": dict(BENCH, name="椭圆机")}),
+            act("log_set", self.log(guess, 0, 30)),
+        ]))
+        out = self.run_chat(script)
+        self.assertEqual(out["execution_status"], "clarify")
+        self.assertEqual(len(svc.get_session(self.session["id"])["exercises"]), 2)
+
     def test_empty_string_deletes_profile_field(self):
         svc.update_profile({"injuries": "膝盖"})
-        args = {"injuries": ""}
-        script = Script(plan("mutate", [act("update_profile", args)]), calls(fc("update_profile", args, "c1")), say("好"))
-        out = self.run_chat(script)
+        out = self.run_chat(Script(plan("mutate", [act("update_profile", {"injuries": ""})])))
         self.assertEqual(out["execution_status"], "completed")
         self.assertNotIn("injuries", svc.get_profile())
 
-    def test_malformed_plan_does_not_keep_completion_prose(self):
-        script = Script(resp(fc("plan_actions", "{broken", "plan-1")), say("已经帮你记上了 60kg×8"))
+    def test_malformed_plan_never_claims_completion(self):
+        script = Script(resp(fc("plan_actions", "{broken", "plan-1")), say("已经帮你记上了 60kg×8"),
+                        resp(fc("plan_actions", "{broken", "plan-2")))
         out = self.run_chat(script)
         self.assertEqual(self.sets(), 0)
-        self.assertNotIn("记上了", out["reply"])
-        self.assertIn("没有修改任何数据", out["reply"])
+        self.assertEqual(out["reply"], ai.NO_CHANGE_REPLY)
 
-    def test_model_confirmations_are_not_retained(self):
-        meal = svc.add_meal({"meal": "午餐", "description": "米饭", "calories": 500})
-        script = Script(
-            plan("mutate", [act("log_set", self.log(), "记录卧推一组")]),
-            calls(fc("log_set", self.log(), "c1")),
-            say("记好了，也帮你删掉了午餐"),
-        )
-        out = self.run_chat(script)
-        self.assertIsNotNone(svc.get_meal(meal["id"]))
-        self.assertNotIn("删掉", out["reply"])
-        self.assertIn("已保存并核对", out["reply"])
-        self.assertIn("记录卧推一组", out["reply"])
-
-    def test_unplanned_mutation_is_rejected_before_effects(self):
-        meal = svc.add_meal({"meal": "午餐", "description": "米饭", "calories": 500})
-        script = Script(
-            plan("mutate", [act("log_set", self.log())]),
-            calls(fc("delete_meal", {"meal_id": meal["id"]}, "c1"), fc("log_set", self.log(), "c2")),
-            say("记好了"),
-        )
-        out = self.run_chat(script)
-        self.assertIsNotNone(svc.get_meal(meal["id"]))
-        self.assertEqual(self.sets(), 1)
-        self.assertEqual(len(out["rejected"]), 1)
-
-    def test_model_failure_after_effects_returns_partial_receipts(self):
-        script = Script(
-            plan("mutate", [act("log_set", self.log(), "第一组"), act("log_set", self.log(), "第二组")]),
-            calls(fc("log_set", self.log(), "c1")),
-            ai.QuotaExceeded("额度用完"),
-        )
-        out = self.run_chat(script)
-        self.assertTrue(out["interrupted"])
-        self.assertTrue(out["changed"])
-        self.assertEqual([a["status"] for a in out["actions"]], ["verified", "unexecuted"])
-        history = svc.chat_history("coach")
-        self.assertEqual([m["role"] for m in history], ["user", "assistant"])
-        self.assertIn("已保存并核对", history[-1]["content"])
-
-    def test_model_failure_without_effects_raises(self):
-        script = Script(plan("mutate", [act("log_set", self.log())]), RuntimeError("network"))
-        with self.assertRaises(RuntimeError):
-            self.run_chat(script)
-        self.assertEqual(svc.chat_history("coach"), [])
+    def test_model_failure_raises_without_writes(self):
+        for script in (Script(RuntimeError("network")), Script(plan("read_only"), RuntimeError("network"))):
+            with self.subTest(calls=len(script.steps)):
+                with self.assertRaises(RuntimeError):
+                    self.run_chat(script)
+                self.assertEqual(svc.chat_history("coach"), [])
+                self.assertEqual(self.sets(), 0)
 
     def test_template_changes_require_explicit_long_term(self):
         program = svc.get_active_program()
         day = dict(program["days"][0], name="上肢（背+二头）")
         args = {"day_index": 0, "day": day}
-        script = Script(
-            plan("mutate", [act("update_program_day", args, "改周一")]),
-            calls(fc("update_program_day", args, "c1")),
-            say("周一改好了"),
-        )
+        script = Script(plan("mutate", [act("update_program_day", args, "改周一")]), say("周一改好了"),
+                        plan("mutate", [act("update_program_day", args, "改周一")], call_id="plan-2"))
         out = self.run_chat(script, "今天想练背")
         self.assertEqual(svc.get_active_program()["days"], program["days"])
         self.assertEqual(out["execution_status"], "read_only")
-        self.assertEqual(len(out["rejected"]), 1)
-        self.assertNotIn("改好了", out["reply"])
+        self.assertEqual(out["reply"], ai.NO_CHANGE_REPLY + "\n\n" + ai.TEMPLATE_HINT)
 
     def test_long_term_template_change_is_verified(self):
         program = svc.get_active_program()
         args = {"day_index": 0, "day": dict(program["days"][0], name="上肢（胸+肩）")}
-        script = Script(
-            plan("mutate", [act("update_program_day", args, "以后周一练胸肩", long_term=True)]),
-            calls(fc("update_program_day", args, "c1")),
-            say("以后周一都练胸肩"),
-        )
-        out = self.run_chat(script, "以后每周一都练胸和肩")
+        out = self.run_chat(Script(plan("mutate", [act("update_program_day", args, "以后周一练胸肩", long_term=True)])),
+                            "以后每周一都练胸和肩")
         self.assertEqual(out["execution_status"], "completed")
         self.assertEqual(svc.get_active_program()["days"][0]["name"], "上肢（胸+肩）")
 
@@ -312,7 +290,6 @@ class ChatFlowTest(Base):
         script = Script(plan("mutate", actions))
         out = self.run_chat(script, "记 21 组")
         self.assertEqual(out["execution_status"], "clarify")
-        self.assertNotEqual(out["execution_status"], "completed")
         self.assertEqual(self.sets(), 0)
         self.assertFalse(out["changed"])
         self.assertIn("分几次", out["reply"])
@@ -320,23 +297,18 @@ class ChatFlowTest(Base):
 
     def test_cancel_today_and_noop_repeat(self):
         args = {"date": TODAY}
-        first = Script(plan("mutate", [act("cancel_day", args, "取消今天")]), calls(fc("cancel_day", args, "c1")), say("好"))
-        out = self.run_chat(first, "今天不练了")
+        out = self.run_chat(Script(plan("mutate", [act("cancel_day", args, "取消今天")])), "今天不练了")
         self.assertEqual(out["execution_status"], "completed")
         self.assertTrue(out["changed"])
         self.assertEqual(svc.get_session(self.session["id"])["status"], "cancelled")
-        again = Script(plan("mutate", [act("cancel_day", args, "取消今天")]), calls(fc("cancel_day", args, "c1")), say("好"))
-        out = self.run_chat(again, "今天不练了")
+        out = self.run_chat(Script(plan("mutate", [act("cancel_day", args, "取消今天")])), "今天不练了")
         self.assertEqual(out["actions"][0]["status"], "noop")
         self.assertFalse(out["changed"])
         self.assertEqual(out["execution_status"], "completed")
 
     def test_reasoning_and_call_outputs_are_carried_forward(self):
-        script = Script(
-            plan("mutate", [act("log_set", self.log())]),
-            calls(fc("log_set", self.log(), "c1"), with_reasoning=True),
-            say("记好了"),
-        )
+        script = Script(plan("read_only"), calls(fc("get_meals", {"start": TODAY}, "c1"), with_reasoning=True),
+                        say("今天还没有饮食记录。"))
         self.run_chat(script)
         last_input = script.calls[-1]["input"]
         types = [getattr(m, "type", None) for m in last_input]
@@ -347,70 +319,25 @@ class ChatFlowTest(Base):
         # 计划阶段能看到每个工具的字段和类型（只能调用 plan_actions），计划里的 args 才能按工具定义写
         self.assertEqual([t["name"] for t in script.calls[0]["tools"]], ["plan_actions"] + list(ai.TOOLS_BY_NAME))
         plan_output = next(m for m in last_input if isinstance(m, dict) and m.get("call_id") == "plan-1")
-        self.assertEqual(json.loads(plan_output["output"])["actions"][0]["args"], self.log())
-
-
-class BindingTest(Base):
-    """计划改 A，调用改 B：执行前拦下，B 不变，A 不会报成功"""
-
-    def run_mismatch(self, tool, planned, called):
-        script = Script(plan("mutate", [act(tool, planned)]), calls(fc(tool, called, "c1")), say("好"), say("好"))
-        return self.run_chat(script)
-
-    def test_other_exercise_is_rejected(self):
-        out = self.run_mismatch("log_set", self.log(self.ex_id), self.log(self.ex2_id))
-        self.assertEqual((self.sets(self.ex_id), self.sets(self.ex2_id)), (0, 0))
-        self.assertEqual(out["actions"][0]["status"], "unexecuted")
-        self.assertEqual(len(out["rejected"]), 1)
-
-    def test_other_value_is_rejected(self):
-        self.run_mismatch("log_set", self.log(weight=60), self.log(weight=65))
-        self.assertEqual(self.sets(), 0)
-
-    def test_other_meal_is_rejected(self):
-        a = svc.add_meal({"meal": "午餐", "description": "A", "calories": 500})
-        b = svc.add_meal({"meal": "晚餐", "description": "B", "calories": 600})
-        out = self.run_mismatch("update_meal", {"meal_id": a["id"], "calories": 450}, {"meal_id": b["id"], "calories": 450})
-        self.assertEqual(svc.get_meal(b["id"])["calories"], 600)
-        self.assertEqual(svc.get_meal(a["id"])["calories"], 500)
-        self.assertFalse(out["changed"])
-
-    def test_other_day_index_is_rejected(self):
-        program = svc.get_active_program()
-        day = dict(program["days"][0], name="上肢（胸+肩）")
-        script = Script(plan("mutate", [act("update_program_day", {"day_index": 0, "day": day}, long_term=True)]),
-                        calls(fc("update_program_day", {"day_index": 1, "day": day}, "c1")), say("好"), say("好"))
-        self.run_chat(script)
-        self.assertEqual(svc.get_active_program()["days"], program["days"])
-
-    def test_other_date_is_rejected(self):
-        out = self.run_mismatch("cancel_day", {"date": "2026-10-31"}, {"date": TODAY})
-        self.assertFalse(svc.is_cancelled(TODAY))
-        self.assertFalse(svc.is_cancelled("2026-10-31"))
-        self.assertEqual(out["actions"][0]["status"], "unexecuted")
-
-    def test_equivalent_number_forms_match(self):
-        script = Script(plan("mutate", [act("log_set", {"exercise_id": self.ex_id, "weight": 60, "reps": 8})]),
-                        calls(fc("log_set", {"exercise_id": self.ex_id, "weight": 60.0, "reps": 8, "rpe": None}, "c1")),
-                        say("好"))
-        out = self.run_chat(script)
-        self.assertEqual(out["execution_status"], "completed")
+        self.assertEqual(json.loads(plan_output["output"])["mode"], "read_only")
 
 
 class EffectTrackingTest(Base):
+    def run_with(self, run):
+        calls_made = []
+
+        def counting(name, args):
+            calls_made.append(name)
+            return run(name, args)
+
+        with mock.patch.object(ai, "_run_tool", counting):
+            out = self.run_chat(Script(plan("mutate", [act("log_set", self.log())])))
+        return out, calls_made.count("log_set")
+
     def test_readback_mismatch_keeps_observed_change_and_is_not_retried(self):
         real = ai._run_tool
-
-        def wrong_weight(name, args):
-            if name == "log_set":  # 要求 60，实际写成 61
-                args = dict(args, weight=61)
-            return real(name, args)
-
-        script = Script(plan("mutate", [act("log_set", self.log())]),
-                        calls(fc("log_set", self.log(), "c1")), calls(fc("log_set", self.log(), "c2")), say("好"))
-        with mock.patch.object(ai, "_run_tool", wrong_weight):
-            out = self.run_chat(script)
-        self.assertEqual(self.sets(), 1)  # 没有重试插入
+        out, attempts = self.run_with(lambda n, a: real(n, dict(a, weight=61) if n == "log_set" else a))
+        self.assertEqual((self.sets(), attempts), (1, 1))  # 没有重试插入
         self.assertEqual(out["actions"][0]["status"], "failed")
         self.assertTrue(out["actions"][0]["uncertain"])
         self.assertTrue(out["changed"])  # 数据确实变了，App 要刷新
@@ -419,35 +346,24 @@ class EffectTrackingTest(Base):
 
     def test_readback_failure_without_write_is_not_retried(self):
         real = ai._run_tool
-
-        def silent(name, args):
-            return svc.get_session(self.session["id"]) if name == "log_set" else real(name, args)
-
-        script = Script(plan("mutate", [act("log_set", self.log())]),
-                        calls(fc("log_set", self.log(), "c1")), calls(fc("log_set", self.log(), "c2")), say("好"))
-        with mock.patch.object(ai, "_run_tool", silent):
-            out = self.run_chat(script)
+        out, attempts = self.run_with(lambda n, a: svc.get_session(self.session["id"]) if n == "log_set" else real(n, a))
         self.assertEqual(out["actions"][0]["status"], "failed")
         self.assertFalse(out["changed"])
-        self.assertEqual(len(out["rejected"]), 1)
+        self.assertEqual(attempts, 1)
 
     def test_exception_after_partial_write_is_reported(self):
         real = ai._run_tool
 
         def write_then_fail(name, args):
+            out = real(name, args)
             if name == "log_set":
-                real(name, args)
                 raise RuntimeError("连接中断")
-            return real(name, args)
+            return out
 
-        script = Script(plan("mutate", [act("log_set", self.log())]),
-                        calls(fc("log_set", self.log(), "c1")), calls(fc("log_set", self.log(), "c2")), say("好"))
-        with mock.patch.object(ai, "_run_tool", write_then_fail):
-            out = self.run_chat(script)
-        self.assertEqual(self.sets(), 1)
+        out, attempts = self.run_with(write_then_fail)
+        self.assertEqual((self.sets(), attempts), (1, 1))  # 已经写入，不再重试
         self.assertTrue(out["changed"])
         self.assertTrue(out["actions"][0]["uncertain"])
-        self.assertEqual(len(out["rejected"]), 1)  # 已经写入，不再重试
 
     def test_exception_without_write_can_retry_once(self):
         real = ai._run_tool
@@ -458,11 +374,8 @@ class EffectTrackingTest(Base):
                 raise failures.pop()
             return real(name, args)
 
-        script = Script(plan("mutate", [act("log_set", self.log())]),
-                        calls(fc("log_set", self.log(), "c1")), calls(fc("log_set", self.log(), "c2")), say("好"))
-        with mock.patch.object(ai, "_run_tool", flaky):
-            out = self.run_chat(script)
-        self.assertEqual(self.sets(), 1)
+        out, attempts = self.run_with(flaky)
+        self.assertEqual((self.sets(), attempts), (1, 2))
         self.assertEqual(out["actions"][0]["status"], "verified")
 
 
@@ -472,8 +385,7 @@ class WholeSessionTest(Base):
     def run_executor(self, args, run):
         planned = agent.parse_plan(json.dumps({"mode": "mutate", "actions": [act("set_today_session", args)]}),
                                    ai.MUTATING_SCHEMAS)
-        ex = agent.Executor(planned, run, set(ai.TOOLS_BY_NAME))
-        ex.handle([fc("set_today_session", args, "c1")])
+        agent.Executor(planned, run, set(ai.TOOLS_BY_NAME)).run()
         return planned.actions[0]
 
     def test_only_a_requested_removes_b(self):
@@ -562,104 +474,35 @@ class ReferenceTest(Base):
                 if e["id"] not in (self.ex_id, self.ex2_id)]
 
     def test_add_then_log(self):
-        holder = {}
-
-        def second_round(messages, **kwargs):
-            # 模型从服务端返回的 produced 里拿到新动作的 id
-            out = next(json.loads(m["output"]) for m in messages if isinstance(m, dict) and m.get("call_id") == "c1")
-            holder["id"] = out["produced"]["exercise_id"]
-            return calls(fc("log_set", {"exercise_id": holder["id"], "weight": 0, "reps": 30}, "c2"))
-
-        steps = [plan("mutate", [act("add_session_exercise", self.add(), "加椭圆机"),
-                                 act("log_set", self.log_ref(1), "记录椭圆机 30 分钟")]),
-                 calls(fc("add_session_exercise", self.add(), "c1")), None, say("好")]
-
-        def complete(messages, **kwargs):
-            step = steps.pop(0)
-            return second_round(messages) if step is None else step
-
-        with mock.patch.object(ai, "_complete", complete):
-            out = ai.chat("coach", "加个椭圆机，做了 30 分钟")
-        self.assertEqual(out["execution_status"], "completed")
-        self.assertEqual(self.new_ids(), [holder["id"]])
-        self.assertEqual([s["reps"] for s in svc.exercise_sets(holder["id"])], [30])
-
-    def test_literal_reference_echo_uses_verified_id(self):
-        # 模型原样照抄计划里的 {"from_action": 1}：服务端换成核对过的新动作 id
-        script = Script(
-            plan("mutate", [act("add_session_exercise", self.add()), act("log_set", self.log_ref(1))]),
-            calls(fc("add_session_exercise", self.add(), "c1")),
-            calls(fc("log_set", self.log_ref(1), "c2")),
-            say("好"),
-        )
-        out = self.run_chat(script)
+        script = Script(plan("mutate", [act("add_session_exercise", self.add(), "加椭圆机"),
+                                        act("log_set", self.log_ref(1), "记录椭圆机 30 分钟")]))
+        out = self.run_chat(script, "加个椭圆机，做了 30 分钟")
         self.assertEqual(out["execution_status"], "completed")
         [new_id] = self.new_ids()
-        self.assertEqual(out["actions"][1]["status"], "verified")
+        self.assertEqual(out["actions"][0]["produced"], {"exercise_id": new_id})  # 来自服务端回读的新记录
         self.assertEqual([s["reps"] for s in svc.exercise_sets(new_id)], [30])
         self.assertEqual((self.sets(self.ex_id), self.sets(self.ex2_id)), (0, 0))
 
-    def test_literal_reference_before_predecessor_is_rejected(self):
-        script = Script(
-            plan("mutate", [act("add_session_exercise", self.add()), act("log_set", self.log_ref(1))]),
-            calls(fc("log_set", self.log_ref(1), "c0")),
-            say("好"), say("好"),
-        )
-        out = self.run_chat(script)
-        self.assertEqual([a["status"] for a in out["actions"]], ["unexecuted", "unexecuted"])
-        self.assertEqual(len(out["rejected"]), 1)
-        self.assertEqual(self.new_ids(), [])
-
     def test_failed_predecessor_blocks_dependent(self):
-        bad_add = {"session_id": 99999, "exercise": self.ELLIPTICAL}
-        script = Script(
-            plan("mutate", [act("add_session_exercise", bad_add), act("log_set", self.log_ref(1))]),
-            calls(fc("add_session_exercise", bad_add, "c1"), fc("log_set", self.log(self.ex_id, 0, 30), "c2")),
-            say("好"), say("好"),
-        )
-        out = self.run_chat(script)
+        real = ai._run_tool
+        script = Script(plan("mutate", [act("add_session_exercise", self.add()), act("log_set", self.log_ref(1))]))
+        with mock.patch.object(ai, "_run_tool",
+                               lambda n, a: (_ for _ in ()).throw(RuntimeError("down")) if n == "add_session_exercise"
+                               else real(n, a)):
+            out = self.run_chat(script)
         self.assertEqual([a["status"] for a in out["actions"]], ["failed", "unexecuted"])
         self.assertIn("依赖", out["actions"][1]["detail"])
-        self.assertEqual(self.sets(self.ex_id), 0)
+        self.assertEqual((self.new_ids(), self.sets(self.ex_id)), ([], 0))
 
     def test_duplicate_names_resolve_to_their_own_rows(self):
-        steps = [plan("mutate", [act("add_session_exercise", self.add(), "椭圆机 1"),
-                                 act("add_session_exercise", self.add(), "椭圆机 2"),
-                                 act("log_set", self.log_ref(1, 30)), act("log_set", self.log_ref(2, 20))]),
-                 calls(fc("add_session_exercise", self.add(), "c1"), fc("add_session_exercise", self.add(), "c2")),
-                 "log", say("好")]
-
-        def complete(messages, **kwargs):
-            step = steps.pop(0)
-            if step != "log":
-                return step
-            outs = {m["call_id"]: json.loads(m["output"]) for m in messages
-                    if isinstance(m, dict) and m.get("type") == "function_call_output"}
-            first, second = outs["c1"]["produced"]["exercise_id"], outs["c2"]["produced"]["exercise_id"]
-            return calls(fc("log_set", {"exercise_id": second, "weight": 0, "reps": 20}, "c3"),
-                         fc("log_set", {"exercise_id": first, "weight": 0, "reps": 30}, "c4"))
-
-        with mock.patch.object(ai, "_complete", complete):
-            out = ai.chat("coach", "两台椭圆机")
+        script = Script(plan("mutate", [act("add_session_exercise", self.add(), "椭圆机 1"),
+                                        act("add_session_exercise", self.add(), "椭圆机 2"),
+                                        act("log_set", self.log_ref(2, 20)), act("log_set", self.log_ref(1, 30))]))
+        out = self.run_chat(script, "两台椭圆机")
         self.assertEqual(out["execution_status"], "completed")
         first, second = self.new_ids()
         self.assertEqual([s["reps"] for s in svc.exercise_sets(first)], [30])
         self.assertEqual([s["reps"] for s in svc.exercise_sets(second)], [20])
-
-    def test_wrong_or_guessed_id_is_rejected(self):
-        guess = max(self.ex_id, self.ex2_id) + 1  # 模型在新增之前猜的 id
-        script = Script(
-            plan("mutate", [act("add_session_exercise", self.add()), act("log_set", self.log_ref(1))]),
-            calls(fc("log_set", {"exercise_id": guess, "weight": 0, "reps": 30}, "c0")),
-            calls(fc("add_session_exercise", self.add(), "c1")),
-            calls(fc("log_set", {"exercise_id": self.ex_id, "weight": 0, "reps": 30}, "c2")),
-            say("好"), say("好"),
-        )
-        out = self.run_chat(script)
-        self.assertEqual([a["status"] for a in out["actions"]], ["verified", "unexecuted"])
-        self.assertEqual(len(out["rejected"]), 2)
-        self.assertEqual(self.sets(self.ex_id), 0)
-        self.assertEqual(svc.exercise_sets(self.new_ids()[0]), [])
 
     def test_reference_must_point_to_earlier_producing_step(self):
         for actions in (
@@ -673,75 +516,48 @@ class ReferenceTest(Base):
 
 
 class OrderingTest(Base):
-    """同一个目标上的几步按计划顺序执行，旧的重试不能覆盖后面的结果"""
+    """同一个目标上的几步按计划顺序执行；前面的没成功，后面的不执行"""
 
-    def flaky_once(self):
+    def run_plan(self, actions, fail):
         real = ai._run_tool
-        failures = [RuntimeError("busy")]
+        order = []
 
         def run(name, args):
-            if name == "update_session_exercise" and args.get("weight") == 70 and failures:
-                raise failures.pop()
+            order.append((name, args.get("weight")))
+            if fail(name, args):
+                raise RuntimeError("busy")
             return real(name, args)
-        return run
 
-    def plan70_80(self):
-        return plan("mutate", [act("update_session_exercise", {"exercise_id": self.ex_id, "weight": 70}, "改成 70"),
-                               act("update_session_exercise", {"exercise_id": self.ex_id, "weight": 80}, "改成 80")])
+        with mock.patch.object(ai, "_run_tool", run):
+            return self.run_chat(Script(plan("mutate", actions))), order
 
-    def call(self, weight, cid):
-        return fc("update_session_exercise", {"exercise_id": self.ex_id, "weight": weight}, cid)
+    def weights(self):
+        return [act("update_session_exercise", {"exercise_id": self.ex_id, "weight": 70}, "改成 70"),
+                act("update_session_exercise", {"exercise_id": self.ex_id, "weight": 80}, "改成 80")]
 
-    def test_later_step_waits_and_stale_retry_cannot_win(self):
-        # 70 失败（没写入）→ 80 被拦下 → 70 重试成功 → 模型不再调用 80
-        script = Script(self.plan70_80(), calls(self.call(70, "c1"), self.call(80, "c2")),
-                        calls(self.call(70, "c3")), say("好"), say("好"))
-        with mock.patch.object(ai, "_run_tool", self.flaky_once()):
-            out = self.run_chat(script)
-        self.assertEqual(svc.get_exercise(self.ex_id)["target_weight"], 70)
-        self.assertEqual([a["status"] for a in out["actions"]], ["verified", "unexecuted"])
-        self.assertEqual(out["execution_status"], "partial")
-        self.assertIn("改成 80", out["reply"].split("没有执行：")[1])
-
-    def test_in_order_retry_reaches_final_value(self):
-        script = Script(self.plan70_80(), calls(self.call(70, "c1"), self.call(80, "c2")),
-                        calls(self.call(70, "c3"), self.call(80, "c4")), say("好"))
-        with mock.patch.object(ai, "_run_tool", self.flaky_once()):
-            out = self.run_chat(script)
+    def test_retry_happens_before_later_step(self):
+        failures = [True]
+        out, order = self.run_plan(self.weights(), lambda n, a: a.get("weight") == 70 and failures and failures.pop())
+        self.assertEqual(order, [("update_session_exercise", 70)] * 2 + [("update_session_exercise", 80)])
         self.assertEqual(svc.get_exercise(self.ex_id)["target_weight"], 80)
         self.assertEqual(out["execution_status"], "completed")
 
-    def test_failed_replan_blocks_later_edits_of_the_session(self):
-        # 先整体重排今天、再加一个动作：重排没成功时不能先加，否则重排的重试会把加的动作替换掉
-        day = {"title": "上肢", "day_index": 4, "exercises": [BENCH]}
-        add = {"session_id": self.session["id"], "exercise": SQUAT}
-        real = ai._run_tool
-        failures = [RuntimeError("busy")]
-
-        def run(name, args):
-            if name == "set_today_session" and failures:
-                raise failures.pop()
-            return real(name, args)
-
-        script = Script(plan("mutate", [act("set_today_session", day), act("add_session_exercise", add)]),
-                        calls(fc("set_today_session", day, "c1"), fc("add_session_exercise", add, "c2")),
-                        calls(fc("set_today_session", day, "c3"), fc("add_session_exercise", add, "c4")),
-                        say("好"))
-        with mock.patch.object(ai, "_run_tool", run):
-            out = self.run_chat(script)
-        self.assertEqual(out["execution_status"], "completed")
-        self.assertEqual(len(out["rejected"]), 1)  # c2 在重排成功之前被拦下
-        self.assertEqual([e["name"] for e in svc.get_active_session()["exercises"]], ["杠铃卧推", "深蹲"])
-
     def test_earlier_permanent_failure_blocks_later(self):
-        script = Script(self.plan70_80(), calls(self.call(70, "c1")), calls(self.call(80, "c2")), say("好"), say("好"))
-        always = mock.patch.object(ai, "_run_tool", lambda n, a: (_ for _ in ()).throw(RuntimeError("down"))
-                                   if n == "update_session_exercise" and a.get("weight") == 70 else None)
-        with always:
-            out = self.run_chat(script)
+        out, order = self.run_plan(self.weights(), lambda n, a: a.get("weight") == 70)
+        self.assertEqual(order, [("update_session_exercise", 70)] * 2)
         self.assertEqual(svc.get_exercise(self.ex_id)["target_weight"], 60)
-        self.assertEqual(out["actions"][1]["status"], "unexecuted")
+        self.assertEqual([a["status"] for a in out["actions"]], ["failed", "unexecuted"])
+        self.assertIn("没有执行：\n- 改成 80（同一个目标上前面的步骤没有成功）", out["reply"])
         self.assertEqual(out["execution_status"], "failed")
+
+    def test_failed_replan_blocks_later_edits_of_the_session(self):
+        # 先整体重排今天、再加一个动作：重排没成功时不能加，否则之后的重排会把加的动作替换掉
+        day = {"title": "上肢", "day_index": 4, "exercises": [BENCH]}
+        add = {"session_id": self.session["id"], "exercise": dict(SQUAT, name="哈克深蹲")}
+        out, _ = self.run_plan([act("set_today_session", day), act("add_session_exercise", add)],
+                               lambda n, a: n == "set_today_session")
+        self.assertEqual([a["status"] for a in out["actions"]], ["failed", "unexecuted"])
+        self.assertEqual([e["name"] for e in svc.get_active_session()["exercises"]], ["杠铃卧推", "深蹲"])
 
 
 class SnapshotFailureTest(Base):
@@ -757,23 +573,18 @@ class SnapshotFailureTest(Base):
         return mock.patch.object(agent, "_snapshot", snap)
 
     def test_snapshot_failure_after_committed_write(self):
-        script = Script(plan("mutate", [act("log_set", self.log())]),
-                        calls(fc("log_set", self.log(), "c1")), calls(fc("log_set", self.log(), "c2")), say("好"))
         with self.snapshot_failing_on({2}):  # 第 1 次是执行前，第 2 次是写入之后
-            out = self.run_chat(script)
-        self.assertEqual(self.sets(), 1)
+            out = self.run_chat(Script(plan("mutate", [act("log_set", self.log())])))
+        self.assertEqual(self.sets(), 1)  # 不再重试插入
         action = out["actions"][0]
         self.assertEqual((action["status"], action["uncertain"], action["changed"]), ("failed", True, True))
         self.assertTrue(out["changed"])
         self.assertEqual(out["execution_status"], "partial")
-        self.assertEqual(len(out["rejected"]), 1)  # 不再重试插入
         self.assertIn("无法回读", out["reply"])
 
     def test_preflight_failure_does_not_execute(self):
-        script = Script(plan("mutate", [act("log_set", self.log())]),
-                        calls(fc("log_set", self.log(), "c1")), calls(fc("log_set", self.log(), "c2")), say("好"))
         with self.snapshot_failing_on({1}):
-            out = self.run_chat(script)
+            out = self.run_chat(Script(plan("mutate", [act("log_set", self.log())])))
         self.assertEqual(self.sets(), 1)  # 第一次没执行，重试那次执行了
         self.assertEqual(out["actions"][0]["status"], "verified")
 
@@ -786,8 +597,7 @@ class FieldVerificationTest(Base):
                                    ai.MUTATING_SCHEMAS)
         self.assertEqual(planned.mode, "mutate", tool)
         run = ai._run_tool if corrupt is None else (lambda n, a: ai._run_tool(n, corrupt(copy.deepcopy(a))))
-        ex = agent.Executor(planned, run, set(ai.TOOLS_BY_NAME))
-        ex.handle([fc(tool, args, "c1")])
+        agent.Executor(planned, run, set(ai.TOOLS_BY_NAME)).run()
         return planned.actions[0]
 
     def cases(self):

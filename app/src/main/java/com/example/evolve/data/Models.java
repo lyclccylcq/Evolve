@@ -26,7 +26,13 @@ public final class Models {
         public String notes;
         /** warmup 热身 / strength 力量 / core 核心 / cardio 有氧 */
         public String kind = "strength";
+        /** template 按周计划；adopted 用了按规则采用的下次目标；edited 之后改过目标；空：教练或手动安排。旧服务器没有这个字段 */
+        public String targetSource;
         public List<SetLog> sets = new ArrayList<>();
+
+        public boolean isAdoptedTarget() {
+            return "adopted".equals(targetSource);
+        }
     }
 
     public static class Session {
@@ -226,6 +232,19 @@ public final class Models {
         public double estimated1rm;
         @SerializedName("best_1rm")
         public double best1rm;
+        /** 最近一次完成的训练里这个动作每组的实际表现（按记录同步，旧服务器没有） */
+        public String lastSessionDate;
+        public List<SetLog> lastSets = new ArrayList<>();
+        /** 按规则采用的下次目标，没有时为 null */
+        public NextTarget nextTarget;
+    }
+
+    /** 服务端按固定规则、根据实际记录采用的下次目标重量，只用于之后新建的训练 */
+    public static class NextTarget {
+        public double weight;
+        public double previousWeight;
+        public String createdAt;
+        public String ruleText;
     }
 
     public static class EquipmentItem {

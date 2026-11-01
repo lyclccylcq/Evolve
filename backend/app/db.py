@@ -165,6 +165,55 @@ CREATE TABLE IF NOT EXISTS day_override (
     created_at TEXT NOT NULL
 );
 
+-- 每组的实际表现：只从 set_log 来，训练完成或之后补记时按这次训练当前的记录重写，revision 是那时的数据版本
+CREATE TABLE IF NOT EXISTS set_performance (
+    set_id        INTEGER PRIMARY KEY,
+    session_id    INTEGER NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+    exercise_id   INTEGER NOT NULL,
+    exercise      TEXT NOT NULL,
+    set_index     INTEGER NOT NULL,
+    date          TEXT NOT NULL,
+    weight        REAL NOT NULL,
+    reps          INTEGER NOT NULL,
+    rpe           REAL,
+    target_weight REAL,
+    target_reps   TEXT,
+    revision      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_performance_exercise ON set_performance(exercise, date);
+
+-- 每次训练的复盘：事实同步到了哪个数据版本、每个动作下次目标的评估结果
+CREATE TABLE IF NOT EXISTS session_review (
+    session_id INTEGER PRIMARY KEY REFERENCES session(id) ON DELETE CASCADE,
+    revision   TEXT NOT NULL,
+    synced_at  TEXT NOT NULL,
+    adoption   TEXT NOT NULL DEFAULT 'none',  -- adopted：这次训练让某个动作采用了新的下次目标 | none
+    detail     TEXT NOT NULL DEFAULT '{}'
+);
+
+-- 每周汇总（week_start 是那一周的周一）：次数、容量、各动作的组数和最佳组，和上一周比
+CREATE TABLE IF NOT EXISTS weekly_review (
+    week_start TEXT PRIMARY KEY,
+    revision   TEXT NOT NULL,
+    data       TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- 按规则采用的下次目标重量，和实际表现、历史训练分开存；只用于之后新建的、处方签名相同的训练
+CREATE TABLE IF NOT EXISTS next_target (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    exercise        TEXT NOT NULL,
+    template_sig    TEXT NOT NULL,
+    weight          REAL NOT NULL,
+    previous_weight REAL NOT NULL,
+    rule            TEXT NOT NULL,
+    iso_week        TEXT NOT NULL,
+    sources         TEXT NOT NULL,                   -- [{session_id, revision}]：依据的两次训练和当时的数据版本
+    status          TEXT NOT NULL DEFAULT 'active',  -- active | superseded | revoked | invalidated
+    created_at      TEXT NOT NULL,
+    UNIQUE (exercise, iso_week)
+);
+
 -- 简单的键值设置，例如用户设备的时区
 CREATE TABLE IF NOT EXISTS app_setting (
     key   TEXT PRIMARY KEY,
@@ -181,6 +230,16 @@ MIGRATIONS = {
     "session_exercise": {
         # warmup 热身 | strength 力量 | core 核心 | cardio 有氧
         "kind": "TEXT NOT NULL DEFAULT 'strength'",
+        # 按周计划原样复制时的处方签名（见 training_review.template_sig）；教练改过、临时加的动作为空
+        "prescription_sig": "TEXT",
+        # template：按周计划；adopted：用了按规则采用的下次目标（next_target_id）；edited：之后改过目标；空：教练 / 手动安排
+        "target_source": "TEXT NOT NULL DEFAULT ''",
+        "next_target_id": "INTEGER",
+    },
+    "session_report": {
+        # 生成报告时这次训练的数据版本；生成期间记录又变了，报告标记为过期
+        "revision": "TEXT",
+        "generated_date": "TEXT",
     },
     "chat_message": {
         # 日常对话属于哪一天（用户时区的业务日期）；旧记录为空，保留但不出现在「今天」的对话里

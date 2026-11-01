@@ -422,9 +422,10 @@ def replan_session(session_id: int, title: str, exercises: list[dict], notes: st
             conn.execute("UPDATE session_exercise SET position = ? WHERE id = ?", (i, ex["id"]))
         for i, (ex, row) in enumerate(zip(exercises, matched), start=len(kept)):
             if row is not None:
+                # 目标换成了新的安排，不再是周计划原来的处方
                 conn.execute(
                     "UPDATE session_exercise SET position = ?, target_sets = ?, target_reps = ?, target_weight = ?, "
-                    "rest_sec = ?, notes = ?, kind = ? WHERE id = ?",
+                    "rest_sec = ?, notes = ?, kind = ?, prescription_sig = NULL, target_source = '' WHERE id = ?",
                     (i, *_targets(ex), row["id"]),
                 )
             else:
@@ -498,11 +499,14 @@ def _targets(ex: dict) -> tuple:
 
 
 def _insert_exercise(conn, session_id: int, position: int, ex: dict) -> int:
+    # prescription_sig / target_source / next_target_id 只有按周计划开始训练时才有（见 training_review.prescribe）
     cur = conn.execute(
         "INSERT INTO session_exercise "
-        "(session_id, position, name, target_sets, target_reps, target_weight, rest_sec, notes, kind) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (session_id, position, ex["name"], *_targets(ex)),
+        "(session_id, position, name, target_sets, target_reps, target_weight, rest_sec, notes, kind, "
+        "prescription_sig, target_source, next_target_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (session_id, position, ex["name"], *_targets(ex),
+         ex.get("prescription_sig"), ex.get("target_source") or "", ex.get("next_target_id")),
     )
     return cur.lastrowid
 
@@ -565,6 +569,9 @@ def update_exercise(exercise_id: int, fields: dict) -> dict:
         _require_open(conn, row["session_id"])
         if updates:
             assignments = ", ".join(f"{col} = ?" for col in updates)
+            # 改了目标（组数、次数、重量、动作）就不再是周计划原来的处方，不拿来判断该不该加重
+            if {"name", "target_sets", "target_reps", "target_weight", "kind"} & set(updates):
+                assignments += ", prescription_sig = NULL, target_source = 'edited'"
             conn.execute(
                 f"UPDATE session_exercise SET {assignments} WHERE id = ?",
                 (*updates.values(), exercise_id),
@@ -701,14 +708,27 @@ def get_report(session_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def set_report(session_id: int, status: str, content: str = "") -> None:
+def set_report(session_id: int, status: str, content: str = "", revision: str | None = None) -> None:
     with connect() as conn:
         conn.execute(
-            "INSERT INTO session_report (session_id, status, content) VALUES (?, ?, ?) "
+            "INSERT INTO session_report (session_id, status, content, revision) VALUES (?, ?, ?, ?) "
             "ON CONFLICT(session_id) DO UPDATE SET status = excluded.status, content = excluded.content, "
-            "created_at = datetime('now', 'localtime')",
-            (session_id, status, content),
+            "revision = excluded.revision, created_at = datetime('now', 'localtime')",
+            (session_id, status, content, revision),
         )
+
+
+def save_report(session_id: int, revision: str | None, content: str, current_revision: str | None) -> str:
+    """保存生成好的报告。只写开始生成时登记的那一版（之后又开始了新的生成，这份就作废）；
+    生成期间训练记录又变了，报告标记为 outdated。返回保存后的状态，作废时返回 superseded"""
+    status = "ready" if current_revision == revision else "outdated"
+    with connect() as conn:
+        cur = conn.execute(
+            "UPDATE session_report SET status = ?, content = ?, generated_date = ?, created_at = datetime('now', 'localtime') "
+            "WHERE session_id = ? AND status = 'pending' AND revision IS ?",
+            (status, content, today(), session_id, revision),
+        )
+    return status if cur.rowcount else "superseded"
 
 
 def list_reports(limit: int = 10) -> list[dict]:
@@ -757,15 +777,6 @@ def _upsert_strength(conn, exercise: str, weight: float, reps: int, source: str,
         "prev_reps = excluded.prev_reps, source = excluded.source, date = excluded.date, note = excluded.note",
         (exercise, weight, reps, *prev, source, day, note if note is not None else (row["note"] if row else "")),
     )
-
-
-def sync_strength_from_session(session: dict) -> None:
-    """完成一次训练后，把每个动作的最佳组写成当前工作重量"""
-    with connect() as conn:
-        for ex in session["exercises"]:
-            best = top_set(ex["sets"]) if ex.get("kind") not in TIMED_KINDS else None
-            if best:
-                _upsert_strength(conn, ex["name"], best[0], best[1], "session", session["date"])
 
 
 def backfill_kinds() -> None:
@@ -858,10 +869,11 @@ def take_ai_call(limit: int) -> bool:
 
 RESET_SCOPES = {
     "sessions": ["DELETE FROM session", "DELETE FROM chat_message WHERE thread LIKE 'session-%'",
-                 "DELETE FROM day_override"],
+                 "DELETE FROM day_override", "DELETE FROM set_performance", "DELETE FROM session_review",
+                 "DELETE FROM weekly_review", "DELETE FROM next_target"],
     "meals": ["DELETE FROM meal_log"],
     "chat": ["DELETE FROM chat_message"],
-    "plans": ["DELETE FROM program", "DELETE FROM diet_plan"],
+    "plans": ["DELETE FROM program", "DELETE FROM diet_plan", "DELETE FROM next_target"],
     "strength": ["DELETE FROM strength"],
     "profile": ["DELETE FROM profile", "DELETE FROM body_weight", "DELETE FROM equipment_owned"],
 }

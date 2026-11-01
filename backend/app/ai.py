@@ -11,7 +11,7 @@ from datetime import date, timedelta
 
 from openai import OpenAI
 
-from . import agent_execution as agent, clock, equipment, muscles, services as svc, stats
+from . import agent_execution as agent, clock, equipment, muscles, services as svc, stats, training_review as review
 
 log = logging.getLogger("evolve.ai")
 
@@ -61,10 +61,11 @@ SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计�
    - 记哪天的：用户说「昨天」「前天」「周一」时，按上下文里今天的日期换算，log_meal 的 date 填那一天；不填就是今天。
    - 修改 / 删除已有记录：上下文的「最近 7 天饮食记录」里每条都有 meal_id，用 update_meal 改（改内容、热量、营养素，或者挪到另一天）、用 delete_meal 删。更早的记录先用 get_meals 查出 meal_id。不要用 log_meal 新增一条来代替修改，那样原来的记录还在，数据会重复。
    - 改完以工具返回的结果为准：工具报错就如实告诉用户没改成功。
-9. 所有数据变更都必须通过工具完成。回复里说「已记录」「已加上」「已完成」「已修改」之前，这一轮必须已经调用了对应的工具并且成功；没调用就不能这么说。重量单位 kg。
-   - 用户说某个项目已经做完（例如「椭圆机做完了 30 分钟」），先确认它在当前训练里（没有就用 add_session_exercise 加上），再用 log_set 记录完成情况。
+9. 所有数据变更都由服务端执行：你在 plan_actions 里列出要做的每一步（工具和完整参数），服务端逐步执行并回读核对，
+   再把实际结果告诉用户。你不能直接调用修改工具，回复里也不要自己说「已记录」「已修改」。重量单位 kg。
+   - 用户说某个项目已经做完（例如「椭圆机做完了 30 分钟」），先确认它在当前训练里（没有就先 add_session_exercise 加上，
+     后面的 log_set 用 {"from_action": N} 引用它），再用 log_set 记录完成情况。
    - 已经点了「完成训练」的训练也可以继续加动作、补记，训练报告会根据新记录自动重新生成。你不能直接编辑报告，也不要说「报告已更新」，可以说「报告会按新记录重新生成」。
-   - 每一步修改都由服务端回读核对，工具返回的 host_check 是 verified / noop 才算成功；failed、rejected 就是没改成，如实说明。
    - 用户说某一天不练了（「今天不练了」「明天休息」）：用 cancel_day 取消那一天（date 填具体日期），只影响那一天，不要改周计划；
      用户又想练了，用 restore_day 恢复那一天。已经记录了内容的训练不能取消，让用户先点「完成训练」。
 10. 回复用中文，简洁直接，像教练在训练场上说话，不要长篇大论。
@@ -334,6 +335,16 @@ MUTATING_SCHEMAS = {t["name"]: t["parameters"] for t in TOOLS if t["name"] in MU
 
 
 def _run_tool(name: str, args: dict) -> object:
+    result = _run(name, args)
+    if name in ("set_program", "update_program_day"):
+        review.invalidate_stale_targets()
+    elif name in ("log_set", "update_session_exercise", "remove_session_exercise", "add_session_exercise"):
+        # 已经完成的训练补记、改动作：按新的记录同步每组表现、力量数据和下次目标（进行中的训练什么都不做）
+        review.after_change(result["id"])
+    return result
+
+
+def _run(name: str, args: dict) -> object:
     if name == "update_profile":
         return svc.update_profile(args)
     if name == "set_program":
@@ -432,8 +443,8 @@ def build_context(thread: str) -> str:
     if len(weights) > 1:
         lines.append("## 体重变化\n" + ", ".join(f"{w['date']} {w['weight']:g}kg" for w in weights))
 
-    program = svc.get_active_program()
-    if program and svc.is_weekly(program):
+    program = ensure_weekly_program(svc.get_active_program())
+    if program:
         type_names = {"strength": "力量日", "cardio": "有氧日", "rest": "休息日"}
         days = []
         for w in svc.week_overview(program):
@@ -444,9 +455,13 @@ def build_context(thread: str) -> str:
                 f"{'（这一天已取消训练）' if w['cancelled'] else ''} "
                 f"{type_names[w['type']]}「{w['name']}」{w['focus']}\n    计划：{ex or '无'}\n    实际：{done or '无'}"
             )
-        lines.append(f"## 本周训练计划：{program['name']}\n{program['description']}\n" + "\n".join(days))
-    elif program:
-        lines.append(f"## 当前训练规划（旧的循环格式，需要改成周计划）：{program['name']}")
+        lines.append(f"## 本周训练计划：{program['name']}\n{program['description']}\n" + "\n".join(days)
+                     + ("\n（这是旧的循环规划，按固定规则排成了一周；用户想调整时用 set_program 重新制定）"
+                        if program.get("legacy_cycle") else ""))
+        targets = review.coach_context()
+        if targets:
+            lines.append("## 下次目标（服务端按固定规则、根据实际记录采用；开始训练时自动用这个重量，不要自己另算）\n"
+                         + targets)
     else:
         lines.append("## 训练计划\n还没有。需要先了解用户情况再用 set_program 制定一周计划。")
 
@@ -539,28 +554,34 @@ def _call(messages: list, tool: dict) -> dict:
     return json.loads(_function_calls(resp)[0].arguments)
 
 
-# 只读回复的约定：这一轮没有执行任何修改，所以回复里任何一句像是在说「记了 / 存了 / 改了 / 安排好了」的话都不转发，
-# 宁可多删也不让用户以为数据改了；其余的建议、解答照常保留，最后由服务端附上一句这一轮的实际结果。
-# 这里刻意宽泛：涉及记录、保存、修改、完成的句子整句去掉，而不是只匹配几种说法
+# 回复里说「已经记了 / 存好了 / 改掉了 / 搞定」这类完成了修改的句子。改数据只由服务端按计划执行，
+# 所以只读回复里出现这类说法，说明模型把要改数据的请求当成了聊天：重新判断一次（真要改就执行），
+# 还是只读的话这些句子不转发。只认「完成了某个修改」的说法（已 / 帮你 + 动词、动词 + 好了 / 上了 / 掉了、保存到…），
+# 不误伤「饮食记录」「可以改成 62.5kg」「周计划安排了」这类名词、建议和描述
+_EDIT_VERB = r"(?:记录?|录入|保存|存|登记|添加|加|修改|改|更新|调整|调|替换|换|删除|删|移除|取消|同步|标记|打卡|设置)"
 _ACK = re.compile(
-    r"已|帮你|给你|替你|为你|搞定|好了|弄好|"
-    r"记[上下入进好录了]|录入|存[入好下了进]|保存|登记|写[入进好上了]|加[进入上好了]|添加|"
-    r"更新|改[好成了掉过]|修改|删|移除|取消|同步|安排[好了上]|调[好整]|换[好成了掉]|替换|完成|标记|打卡|"
-    r"\b(?:logged|saved|recorded|updated|added|deleted|removed|cancell?ed|done|scheduled|changed|stored|synced)\b",
+    rf"(?:已经?|都已|帮你|给你|替你|为你)\s*(?:把[^，。！？,.!?]{{0,20}})?(?:{_EDIT_VERB}|写|安排)"
+    rf"|{_EDIT_VERB}(?:了|好|完|上了|下了|下来|进去|进了|入了|掉了|过了)"
+    r"|写(?:入|进|好)|安排好|搞定|弄好了|办好了|处理好了"
+    r"|(?:保存|同步|登记|记录?|存|录入|写)(?:到|在|进)"
+    r"|已经?有(?:这|那)|算你?完成|标记为?完成|记为完成"
+    r"|\b(?:logged|saved|recorded|updated|added|deleted|removed|cancell?ed|scheduled|changed|stored|synced|done)\b",
     re.IGNORECASE,
 )
 _SENTENCE = re.compile(r"[^。！？!?；;\n]+[。！？!?；;]*\n?|\n")
-READ_ONLY_FOOTER = "（这一轮没有修改任何数据。）"
 
-EXECUTE_PROMPT = ("计划已确认（见 plan_actions 的结果）。按计划逐项调用工具，参数必须和计划里每一步的 args 完全一致，"
-                  "不能做计划以外的修改。工具结果里的 host_check 是服务端核对结果。全部做完后简短回复；"
-                  "改了什么由服务端按核对结果告诉用户。")
 READ_PROMPT = ("这一轮不修改任何数据，直接回答用户；需要时可以用查询工具。"
-               "不要说已经记录、保存、修改、安排了什么，这一轮这些都没有发生；这类说法会被服务端删掉。")
+               "不要说已经记录、保存、修改、安排了什么，这一轮这些都没有发生。")
+RECHECK_PROMPT = ("你刚才的回复里说已经记录 / 修改了数据（或者尝试调用了修改工具），但这一轮的计划是只读，"
+                  "服务端什么都没有改。重新判断：用户这条消息如果是要记录或修改数据，调用 plan_actions 列出 mutate 计划，"
+                  "服务端会执行并核对；确实不需要改数据的，mode 填 read_only。")
+NO_CHANGE_REPLY = "这次没有改任何数据。要改的话，具体说一下改哪一项、改成什么。"
+NO_REPLY = "（这次没能得到回复，请再说一次。）"
+TEMPLATE_HINT = "修改每周的训练计划模板需要你明确说以后每周都这样；只改某一天的话告诉我是哪一天。"
 
 
 def read_only_reply(text: str) -> tuple[str, bool]:
-    """只读回复：去掉所有像是在说数据已经改了的句子，返回 (保留的内容, 是否删过)"""
+    """去掉所有像是在说数据已经改了的句子，返回 (保留的内容, 是否删过)"""
     kept, dropped = [], False
     for sentence in _SENTENCE.findall(text or ""):
         if _ACK.search(sentence):
@@ -568,6 +589,18 @@ def read_only_reply(text: str) -> tuple[str, bool]:
         else:
             kept.append(sentence)
     return "".join(kept).strip(), dropped
+
+
+def _target_exists(key: str, record_id: int) -> bool:
+    if key == "exercise_id":
+        return svc.get_exercise(record_id) is not None
+    if key == "meal_id":
+        return svc.get_meal(record_id) is not None
+    try:
+        svc.get_session(record_id)
+        return True
+    except svc.NotFound:
+        return False
 
 
 def _decide(messages: list) -> agent.Plan:
@@ -580,7 +613,7 @@ def _decide(messages: list) -> agent.Plan:
     messages.extend(resp.output)
     calls = _function_calls(resp)
     plan_call = next((c for c in calls if c.name == "plan_actions"), None)
-    plan = agent.parse_plan(plan_call.arguments if plan_call else None, MUTATING_SCHEMAS)
+    plan = agent.parse_plan(plan_call.arguments if plan_call else None, MUTATING_SCHEMAS, _target_exists)
     answered = set()
     for c in calls:
         if c.call_id in answered:
@@ -593,8 +626,25 @@ def _decide(messages: list) -> agent.Plan:
     return plan
 
 
+def _answer(messages: list, reader: agent.Executor) -> str:
+    """只读回答：模型可以调用查询工具，修改工具会被拦下。最后一轮不再给工具，让模型直接回复"""
+    messages.append({"role": "system", "content": READ_PROMPT})
+    tools = [t for t in TOOLS if t["name"] in READ_ONLY_TOOLS]
+    for i in range(MAX_TOOL_ROUNDS):
+        last = i == MAX_TOOL_ROUNDS - 1
+        resp = _complete(messages, tools=tools, tool_choice="none" if last else "auto")
+        # 推理、工具调用这些输出原样带回下一轮：推理模型接着上一步的推理继续
+        messages.extend(resp.output)
+        calls = _function_calls(resp)
+        if not calls or last:
+            output = getattr(resp, "output_text", "")
+            return output.strip() if isinstance(output, str) else ""
+        messages.extend(reader.handle(calls))
+    return ""
+
+
 def chat(thread: str, user_message: str) -> dict:
-    """计划 → 执行 → 回读核对。回复里改了什么以服务端核对的结果为准，不以模型的说法为准"""
+    """计划 → 服务端执行 → 回读核对。改数据只由服务端按计划执行，回复里改了什么以核对结果为准"""
     day = svc.today()
     history = svc.chat_history(thread, limit=30, day=day)
     messages = [
@@ -605,248 +655,68 @@ def chat(thread: str, user_message: str) -> dict:
     ]
 
     plan = _decide(messages)  # 这一步出错直接抛出：还没有改任何数据
-    ex = agent.Executor(plan, _run_tool, set(TOOLS_BY_NAME))
-    text, interrupted, exhausted = "", False, False
-    if plan.mode == "clarify" and plan.question:
-        text = plan.question
-    else:
-        messages.append({"role": "system", "content": EXECUTE_PROMPT if plan.mode == "mutate" else READ_PROMPT})
-        allowed = ex.allowed_tools()
-        tools = [t for t in TOOLS if t["name"] in allowed]
-        nudged = False
-        try:
-            for i in range(MAX_TOOL_ROUNDS):
-                # 最后一轮不再给工具调用，让模型按已经执行的结果回复
-                last = i == MAX_TOOL_ROUNDS - 1
-                resp = _complete(messages, tools=tools, tool_choice="none" if last else "auto")
-                calls = _function_calls(resp)
-                # 推理、工具调用这些输出原样带回下一轮：推理模型接着上一步的推理继续
-                messages.extend(resp.output)
-                if not calls:
-                    output = getattr(resp, "output_text", "")
-                    text = output.strip() if isinstance(output, str) else ""
-                    pending = ex.pending()
-                    if pending and not last and not nudged:
-                        # 计划里还有没做完的：提醒一次，让模型补上工具调用或说明原因
-                        nudged = True
-                        messages.append({"role": "system", "content": (
-                            "计划里还有这些修改没有完成：" + "；".join(a.label() for a in pending)
-                            + "。现在调用对应的工具执行；确实做不了的，回复里说明原因。")})
-                        continue
-                    break
-                if last:
-                    exhausted = True
-                    break
-                messages.extend(ex.handle(calls))
-        except Exception as e:
-            # 已经改了数据之后 AI 再出错（额度用完、网络）：不能报一个笼统的失败让用户以为什么都没改
-            if not ex.has_effects():
-                raise
-            interrupted = True
-            log.warning("chat interrupted after applying changes: %s", type(e).__name__)
+    reader = agent.Executor(plan, _run_tool, set(TOOLS_BY_NAME))
+    text, kept, rechecked = "", "", False
+    if plan.mode == "read_only":
+        text = _answer(messages, reader)
+        kept, claimed = read_only_reply(text)
+        if claimed or reader.rejected:
+            # 说自己改了、或者想调用修改工具：其实是要改数据，重新判断一次
+            messages.append({"role": "system", "content": RECHECK_PROMPT})
+            plan = _decide(messages)
+            rechecked = True
 
-    ex.finish()
-    status = ex.status()
+    ex = agent.Executor(plan, _run_tool, set(TOOLS_BY_NAME))
+    ex.run()  # mutate 计划由服务端逐步执行、回读核对，不需要再调用模型
     if plan.mode == "mutate":
-        # 改了什么只由服务端核对结果生成，不保留模型自己说的「已经改好了」
         reply = ex.report()
-        if interrupted:
-            reply += "\n\n（AI 后面的回复失败了，上面是服务端核对过的实际结果。）"
-        elif exhausted:
-            reply += "\n\n（这次要做的步骤太多，没能全部完成。）"
-        if ex.rejected:
-            reply += f"\n\n（有 {len(ex.rejected)} 个计划外或和计划不一致的修改请求被拦下，没有执行。）"
     elif {"unclear_action", "too_many_actions"} & set(plan.notes):
         reply = plan.question  # 服务端写的问题
+    elif plan.mode == "clarify" and plan.question:
+        reply = read_only_reply(plan.question)[0] or NO_CHANGE_REPLY
     else:
-        # 只读 / 模型提出的问题：任何像是「已经改了」的句子都不转发，结尾由服务端说明这一轮没有改数据
-        kept, dropped = read_only_reply(plan.question if plan.mode == "clarify" and plan.question else text)
-        parts = [kept] if kept else []
-        if not kept and not dropped:
-            parts.append("（这次没能得到回复，请再说一次。）")
-        footer = READ_ONLY_FOOTER
-        if any(n.startswith("dropped_template") for n in plan.notes):
-            footer += "修改每周的训练计划模板需要你明确说以后每周都这样；只改某一天的话告诉我是哪一天。"
-        elif dropped or ex.rejected or plan.notes:
-            footer += "如果需要改，请具体说一下要改哪一项、改成什么。"
-        reply = "\n\n".join(parts + [footer])
+        reply = kept or (NO_CHANGE_REPLY if rechecked else NO_REPLY)
+    if plan.mode != "mutate" and any(n.startswith("dropped_template") for n in plan.notes):
+        reply += "\n\n" + TEMPLATE_HINT
 
     svc.add_chat_message(thread, "user", user_message, day=day)
     svc.add_chat_message(thread, "assistant", reply, day=day)
     return {
         "reply": reply,
         "changed": ex.changed(),
-        "execution_status": status,
-        "interrupted": interrupted,
+        "execution_status": ex.status(),
+        # 兼容旧版 App：改数据不再在模型调用之间进行，不会出现改到一半 AI 出错的情况
+        "interrupted": False,
         "actions": ex.receipts(),
-        "rejected": ex.rejected,
+        "rejected": reader.rejected,
     }
-
-
-# 「上肢A」「上肢A（胸）」「下肢 2」「Day1」这类编号式名称
-_NUMBERED_NAME = re.compile(r"[\u4e00-\u9fff]\s*[A-Za-z0-9一二三四五六七]\s*(?:[（(]|$)|^day\s*\d", re.IGNORECASE)
-
-DEFAULT_WARMUP = {
-    "name": "热身：低强度有氧 + 动态拉伸",
-    "kind": "warmup",
-    "sets": 1,
-    "reps": "8分钟",
-    "weight": 0,
-    "notes": "椭圆机或快走 5 分钟，再做针对今天训练部位的动态拉伸",
-}
-
-
-def rename_numbered_days(program: dict) -> dict:
-    """计划里有「上肢A」这类编号式名称时，让 AI 把这几天改成描述性名称（其他天不动）"""
-    targets = [i for i, d in enumerate(program["days"]) if _NUMBERED_NAME.search(d["name"])]
-    if not targets:
-        return program
-    days = [{"name": program["days"][i]["name"], "focus": program["days"][i].get("focus", ""),
-             "exercises": [e["name"] for e in program["days"][i]["exercises"]]} for i in targets]
-    others = [d["name"] for i, d in enumerate(program["days"]) if i not in targets]
-    tool = _tool(
-        "rename_days",
-        "按顺序给出这几天的新名称",
-        {"names": {"type": "array", "items": {"type": "string"}}},
-        ["names"],
-    )
-    try:
-        names = _call(
-            [
-                {"role": "system", "content": "给训练日起名：用中文写清楚练什么，让人看名字就知道训练体系，"
-                                              "例如「上肢（胸+三头）」「上肢（背+二头）」「下肢（臀+腿后侧）」。"
-                                              "不要用 A/B、1/2 这类编号；这几天之间、以及和其他天的名称不要重复。"},
-                {"role": "user", "content": f"需要改名的几天：{json.dumps(days, ensure_ascii=False)}\n"
-                                            f"其他天的名称：{json.dumps(others, ensure_ascii=False)}"},
-            ],
-            tool,
-        )["names"]
-    except Exception as e:
-        log.warning("renaming program days failed: %s", e)
-        return program
-    if len(names) != len(targets):
-        return program
-    for i, name in zip(targets, names):
-        if name and name != program["days"][i]["name"]:
-            program = svc.update_program_day(i, {**program["days"][i], "name": name})
-    return program
 
 
 def ensure_weekly_program(program: dict | None) -> dict | None:
-    """旧的循环规划（按顺序轮换的几天）一次性转成一周 7 天的计划；AI 不可用时按固定规则转换"""
-    if not program or svc.is_weekly(program):
-        return program
-    old = [{"name": d["name"], "focus": d.get("focus", ""), "exercises": d["exercises"]} for d in program["days"]]
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "system", "content": build_context("coach")},
-        {"role": "user", "content": (
-            "现在的训练规划是旧的循环格式（每次训练按顺序用下一天，没有休息和有氧安排），需要改成一周 7 天的计划。"
-            "保留原来力量日的内容和动作（重量按力量数据更新），按周一到周日排开，补上有氧日和休息日，"
-            "参考用户每周能练的天数和最近几天实际练了什么（例如最近连续练了上肢，本周接下来先安排下肢）。"
-            f"原规划「{program['name']}」：{json.dumps(old, ensure_ascii=False)}\n调用 set_program。"
-        )},
-    ]
-    try:
-        args = _call(messages, TOOLS_BY_NAME["set_program"])
-        return svc.set_program(args["name"], args.get("description", ""), args["days"])
-    except Exception as e:
-        log.warning("converting program to weekly failed, using fixed layout: %s", e)
-        return svc.set_program(program["name"], program["description"], _fixed_week(program["days"]))
-
-
-def _fixed_week(days: list[dict]) -> list[dict]:
-    """不用 AI 的兜底：力量日放周一、二、四、五，周三和周六有氧，周日休息"""
-    strength = [d for d in days if any(svc.infer_kind(e["name"]) == "strength" for e in d["exercises"])] or days
-    cardio_day = {
-        "name": "有氧（中低强度）", "type": "cardio", "focus": "恢复和消耗，心率保持在能说短句的强度",
-        "exercises": [
-            {"name": "椭圆机慢速 + 动态拉伸", "kind": "warmup", "sets": 1, "reps": "8分钟", "weight": 0},
-            {"name": "椭圆机", "kind": "cardio", "sets": 1, "reps": "35分钟", "weight": 0},
-            {"name": "平板支撑", "kind": "core", "sets": 3, "reps": "45秒", "weight": 0},
-        ],
-    }
-    rest_day = {"name": "休息", "type": "rest", "focus": "完全休息：拉伸 10 分钟、散步、睡够 7-8 小时", "exercises": []}
-    slots = [0, 1, 3, 4]
-    week = []
-    for i in range(7):
-        if i in slots and slots.index(i) < len(strength):
-            d = strength[slots.index(i)]
-            week.append({"name": d["name"], "type": "strength", "focus": d.get("focus", ""), "exercises": d["exercises"]})
-        elif i == 6:
-            week.append(rest_day)
-        else:
-            week.append(cardio_day)
-    return week
+    """按周使用的计划。旧的循环规划（按顺序轮换的几天）按固定规则排成一周来用：不调用 AI，也不改保存的规划"""
+    return review.weekly_view(program)
 
 
 def plan_today() -> dict:
-    """按周计划里今天的安排 + 最近几天的实际情况，让 AI 生成今天的具体训练。"""
+    """开始训练：按保存的周计划原样安排今天的训练。不调用 AI、不改周计划，同样的计划每次安排出来都一样；
+    按规则采用了下次目标的动作用目标重量。今天想换着练就和教练说（set_today_session），以后都这样就让教练改周计划"""
     program = ensure_weekly_program(svc.get_active_program())
     if not program:
         raise svc.NotFound("还没有训练计划，先去「教练」和 AI 聊聊你的情况，让它制定一周计划。")
-    program = rename_numbered_days(program)
     idx = svc.today_index()
     day = program["days"][idx]
-    numbered = bool(_NUMBERED_NAME.search(day["name"]))
-
-    history = {e["name"]: svc.exercise_history(e["name"], 3) for e in day["exercises"]}
-    # 今天已经练完一次了（再点开始 = 加练）：不再重复今天计划的肌群
     done_today = [s["title"] for s in svc.week_overview(program)[idx]["sessions"] if s["status"] == "done"]
-    extra = bool(done_today)
-    # 用户点「开始」之前可能已经和教练说过今天想怎么练，这些话要带上，否则 AI 只按计划模板安排
-    talk = svc.chat_history("coach", limit=20, day=svc.today())
-    if extra:
-        task = (f"今天已经练过「{'、'.join(done_today)}」了，这是加练。不要重复今天已经练过的肌群，"
-                "安排热身 + 中低强度有氧 20-30 分钟 + 核心；如果用户在对话里提过想补练的部位，可以少量安排，在 notes 里说明。"
-                "title 用「加练：…」的形式。")
-    elif day["type"] == "rest":
-        task = ("今天在周计划里是休息日，但用户还是想练。安排一次轻松的训练：热身 + 中低强度有氧 20-30 分钟 + 核心，"
-                "不安排力量动作；如果最近几天有漏练的部位、而且用户状态好，也可以安排少量补练，在 notes 里说明。")
-    elif day["type"] == "cardio":
-        task = "今天是有氧日：按「热身 → 有氧 → 核心」安排，不安排力量动作。"
+    if done_today:
+        title, exercises = "加练：有氧（中低强度）", review.LIGHT_SESSION
+        notes = f"今天已经练过「{'、'.join(done_today)}」，加练按固定安排：热身 + 中低强度有氧 + 核心，不重复今天练过的肌群。"
+    elif day["type"] == "rest" or not day["exercises"]:
+        title, exercises = "休息日加练：有氧（中低强度）", review.LIGHT_SESSION
+        notes = "今天在周计划里是休息日，按固定安排做一次轻松的有氧和核心。想练别的就和教练说。"
     else:
-        task = ("今天是力量日：按「热身 → 力量 → 核心 → 有氧」完整安排，模板里缺的部分要补上。"
-                "根据力量数据里的当前工作重量和渐进超负荷原则确定每个动作的重量、组数、次数。")
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "system", "content": build_context("coach")},
-        {
-            "role": "user",
-            "content": (
-                f"安排今天（{svc.WEEKDAY_NAMES[idx]}）的训练。周计划里今天是「{day['name']}」。\n"
-                f"计划内容：{json.dumps(day, ensure_ascii=False)}\n"
-                f"这些动作的历史：{json.dumps(history, ensure_ascii=False)}\n"
-                + ("用户今天和教练的对话（说了今天想怎么练、身体状态的，以用户说的为准）：\n"
-                   + "\n".join(f"{m['role']}: {m['content']}" for m in talk) + "\n" if talk else "")
-                + f"{task}\n"
-                "先看「最近 7 天实际训练」：如果最近已经练过今天计划的主要肌群、漏练了其他部位，或者训练强度连续偏高，"
-                "就合理调整今天的内容，并在 notes 里说明调整原因。每个动作标明 kind。"
-                + ("计划里的名称是编号式的，title 请改成能看出训练内容的名称，例如「上肢（胸+三头）」。" if numbered else "")
-                + f"day_index 填 {idx}，调用 set_today_session。"
-            ),
-        },
-    ]
-    try:
-        args = _call(messages, TOOLS_BY_NAME["set_today_session"])
-        exercises, notes = args["exercises"], args.get("notes", "")
-        title = args.get("title") or day["name"]
-    except Exception as e:  # AI 不可用时直接用计划模板，保证能练
-        log.warning("AI planning failed, falling back to template: %s", e)
-        reason = "今天的 AI 次数已用完" if isinstance(e, QuotaExceeded) else "AI 暂不可用"
-        exercises, notes, title = day["exercises"], f"（{reason}，按计划模板安排）", day["name"]
-        if not exercises or extra:
-            exercises, title = _fixed_week([])[2]["exercises"], ("加练：" if extra else "") + "有氧（中低强度）"
-
-    # 保证有热身，并按热身 → 力量 → 核心 → 有氧排序
-    if not any(svc.infer_kind(e["name"]) == "warmup" or e.get("kind") == "warmup" for e in exercises):
-        exercises = [DEFAULT_WARMUP] + list(exercises)
-    order = {k: i for i, k in enumerate(svc.KINDS)}
-    exercises = sorted(exercises, key=lambda e: order[e.get("kind") if e.get("kind") in order else svc.infer_kind(e["name"])])
-
-    if numbered and not extra and title != day["name"] and not _NUMBERED_NAME.search(title):
-        svc.update_program_day(idx, {**day, "name": title})
-
+        title, exercises = day["name"], review.prescribe(program, day)
+        raised = [f"{e['name']} {svc._targets(t)[2]:g}→{e['weight']:g}kg"
+                  for e, t in zip(exercises, day["exercises"]) if e.get("target_source") == "adopted"]
+        notes = "；".join(x for x in (day.get("focus", ""), "按规则加重：" + "、".join(raised) if raised else "") if x)
     # 只有点「开始训练」会走到这里，是明确要练今天：建训练和清掉今天的取消标记在同一个事务里
     return svc.create_session(svc.clean_day_name(title), exercises, program["id"], idx, notes, restore=True)
 
@@ -860,13 +730,17 @@ REPORT_PROMPT = """你是用户的私人健身教练，刚看完用户今天的�
 - 按这几部分写，每部分用 **加粗小标题** 开头，内容用简短的「- 」列表：
   **一句话总结**、**完成情况**（完成率、总容量、时长、消耗，和上次比）、**亮点**、**需要注意**（没完成的组、RPE 偏高、训练中的不适反馈、动作问题）、**下次怎么练**（具体到动作和重量，重量可以精确到 0.25kg）、**恢复建议**（拉伸重点、蛋白质和睡眠）
 - 不要用 # 标题、表格和分隔线
-- 不要编造记录里没有的数据"""
+- 不要编造记录里没有的数据
+- 「服务端核对的数据」是按实际记录算出来的：下次目标是否调整以它为准，不要说你调整了计划或重量；
+  「下次怎么练」写成建议，报告最后服务端会附上实际更新了什么"""
 
 
 def generate_report(session_id: int) -> str:
-    """生成并保存训练报告；失败时状态记为 failed。"""
+    """生成并保存训练报告；失败时状态记为 failed。
+    开始时记下这次训练的数据版本：生成期间记录又变了，报告标记为过期（App 会重新生成），不当作最新的结论"""
     session = svc.get_session(session_id)
-    svc.set_report(session_id, "pending")
+    revision = review.data_revision(session_id)
+    svc.set_report(session_id, "pending", revision=revision)
     week = muscles.sets_by_muscle(stats.sessions_in("week", 0))
     previous = {
         ex["name"]: svc.exercise_history(ex["name"], 2)
@@ -895,6 +769,8 @@ def generate_report(session_id: int) -> str:
         "本周各肌群组数": {m: v["sets"] for m, v in week.items() if v["sets"]},
         "训练中和教练的对话": [f"{m['role']}: {m['content']}" for m in chat],
         "用户资料": svc.get_profile(),
+        "服务端核对的数据": {k: v for k, v in review.session_review(session_id).items()
+                         if k in ("evaluations", "targets", "rule")},
     }
     try:
         resp = _complete([
@@ -904,7 +780,8 @@ def generate_report(session_id: int) -> str:
         content = resp.output_text.strip()
         if not content:
             raise ValueError("AI 没有返回内容")
-        svc.set_report(session_id, "ready", content)
+        content += "\n\n" + review.report_footer(session_id)
+        svc.save_report(session_id, revision, content, review.data_revision(session_id))
         return content
     except Exception as e:
         log.warning("report generation failed: %s", e)
