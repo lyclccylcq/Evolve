@@ -49,8 +49,26 @@ class StrengthAdapter extends RecyclerView.Adapter<StrengthAdapter.Holder> {
             detail.append(" · ").append(change(s));
         }
         if (s.best1rm > 0) detail.append(" · 1RM ").append(Format.num(Math.round(s.best1rm))).append(" kg");
+        if (s.lastSets != null && !s.lastSets.isEmpty()) {
+            detail.append("\n最近一次：").append(sets(s.lastSets));
+        }
+        if (s.nextTarget != null) {
+            detail.append("\n下次 ").append(Format.weight(s.nextTarget.weight))
+                    .append("（原来 ").append(Format.weight(s.nextTarget.previousWeight)).append("，按实际记录自动加重）");
+        }
         h.b.detail.setText(detail);
         h.itemView.setOnClickListener(v -> listener.onClick(s));
+    }
+
+    /** 每组实际表现：60×8 · 60×8 · 60×7 RPE8 */
+    private static String sets(List<Models.SetLog> sets) {
+        StringBuilder sb = new StringBuilder();
+        for (Models.SetLog set : sets) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(Format.num(set.weight)).append("×").append(set.reps);
+            if (set.rpe != null) sb.append(" RPE").append(Format.num(set.rpe));
+        }
+        return sb.toString();
     }
 
     /** 和上次比：重量变了显示重量差，重量没变显示次数差 */

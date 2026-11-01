@@ -26,7 +26,13 @@ public final class Models {
         public String notes;
         /** warmup 热身 / strength 力量 / core 核心 / cardio 有氧 */
         public String kind = "strength";
+        /** template 按周计划；adopted 用了按规则采用的下次目标；edited 之后改过目标；空：教练或手动安排。旧服务器没有这个字段 */
+        public String targetSource;
         public List<SetLog> sets = new ArrayList<>();
+
+        public boolean isAdoptedTarget() {
+            return "adopted".equals(targetSource);
+        }
     }
 
     public static class Session {
@@ -57,6 +63,8 @@ public final class Models {
         public String type;
         public String focus;
         public boolean isToday;
+        /** 这一天的训练被取消了（只影响这一天，周计划不变） */
+        public boolean cancelled;
         public List<SessionBrief> sessions = new ArrayList<>();
 
         public boolean isRest() {
@@ -84,6 +92,10 @@ public final class Models {
         public boolean hasProgram;
         public PlanDay planDay;
         public List<PlanDay> week = new ArrayList<>();
+        /** 服务器按设备时区算的今天 */
+        public String date;
+        public boolean cancelled;
+        public String cancelReason;
     }
 
     public static class ProgramExercise {
@@ -170,7 +182,25 @@ public final class Models {
 
     public static class ChatReply {
         public String reply;
+        /** 服务器核对过、确实保存了的修改 */
         public boolean changed;
+        /** completed / partial / failed / read_only / clarify */
+        public String executionStatus;
+        public List<ActionReceipt> actions = new ArrayList<>();
+    }
+
+    /** 教练这一轮每一步修改的结果，由服务器回读核对 */
+    public static class ActionReceipt {
+        public String tool;
+        public String summary;
+        public String date;
+        /** verified / noop / failed / unexecuted */
+        public String status;
+        public String detail;
+        /** 数据库里确实有变化（包括没完全按要求写对的） */
+        public boolean changed;
+        /** 结果不确定，需要在 App 里核对 */
+        public boolean uncertain;
     }
 
     public static class Ok {
@@ -202,6 +232,19 @@ public final class Models {
         public double estimated1rm;
         @SerializedName("best_1rm")
         public double best1rm;
+        /** 最近一次完成的训练里这个动作每组的实际表现（按记录同步，旧服务器没有） */
+        public String lastSessionDate;
+        public List<SetLog> lastSets = new ArrayList<>();
+        /** 按规则采用的下次目标，没有时为 null */
+        public NextTarget nextTarget;
+    }
+
+    /** 服务端按固定规则、根据实际记录采用的下次目标重量，只用于之后新建的训练 */
+    public static class NextTarget {
+        public double weight;
+        public double previousWeight;
+        public String createdAt;
+        public String ruleText;
     }
 
     public static class EquipmentItem {

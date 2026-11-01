@@ -3,14 +3,14 @@ import calendar
 import re
 from datetime import date, timedelta
 
-from . import muscles, services as svc
+from . import clock, muscles, services as svc
 
 WEEKDAYS = "一二三四五六日"
 
 
 def period_range(period: str, offset: int, today: date | None = None) -> dict:
     """返回时间段的起止日期、标题，以及图表每根柱子对应的日期区间。"""
-    today = today or date.today()
+    today = today or clock.today()
     if period == "day":
         start = end = today + timedelta(days=offset)
         buckets = [(start, end)]
@@ -80,7 +80,7 @@ def summarize(period: str, offset: int, sessions: list[dict]) -> dict:
     totals["calories"] = round(totals["calories"])
 
     # 肌群：按已经过去的天数折算成每周平均组数（本月才过了 10 天，就按 10 天算）
-    elapsed_end = min(r["end"], date.today())
+    elapsed_end = min(r["end"], clock.today())
     days = max(1, (elapsed_end - r["start"]).days + 1) if elapsed_end >= r["start"] else 7
     weeks = max(1.0, days / 7)
     by_muscle = muscles.sets_by_muscle(sessions)
@@ -122,7 +122,7 @@ def activity(today: date | None = None) -> dict:
     """GitHub 式打卡图：从 52 周前的周一到今天，每个练过的日子的次数、时长、容量和颜色深浅。
     深浅按自己练过的日子里时长的四分位分 1–4 档，所以练得比平时多就是深色，和别人比没有意义。
     至少记了一组才算练过（点了开始但什么都没记的不算）"""
-    today = today or date.today()
+    today = today or clock.today()
     start = today - timedelta(days=today.weekday()) - timedelta(weeks=ACTIVITY_WEEKS - 1)
     days: dict[str, dict] = {}
     for s in svc.sessions_between(start.isoformat(), today.isoformat()):
@@ -256,14 +256,14 @@ def diet_summary(period: str, offset: int, meals: list[dict], sessions: list[dic
         buckets.append({"label": label, **rounded(agg)})
 
     total = aggregate(sorted(days.items()))
-    elapsed_end = min(r["end"], date.today())
-    elapsed = (elapsed_end - r["start"]).days + 1 if elapsed_end >= r["start"] else 0
+    elapsed_end = min(r["end"], clock.today())
+    elapsed =(elapsed_end - r["start"]).days + 1 if elapsed_end >= r["start"] else 0
 
     day_rows = [
         {"date": d.isoformat(), "meals": row["meals"], "calories": round(row["calories"]),
          "burned": round(burned.get(d, 0)),
          "gap": round(per_day + burned.get(d, 0) - row["calories"]) if per_day else None,
-         "is_today": d == date.today()}
+         "is_today": d == clock.today()}
         for d, row in sorted(days.items(), reverse=True)
     ]
     return {

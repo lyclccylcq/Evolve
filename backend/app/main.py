@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from . import ai, db, equipment, guides, services as svc, stats, users  # noqa: E402
+from . import ai, clock, db, equipment, guides, services as svc, stats, training_review as review, users  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 
@@ -43,15 +43,40 @@ def _prepare(path: str) -> None:
         _ready.add(path)
 
 
-async def require_user(authorization: str = Header(default="")) -> None:
-    """按口令选择这个用户的数据库。用 async 依赖是为了在请求本身的上下文里设置，
-    之后在线程池里跑的接口和后台任务都能继承到"""
+TIMEZONE_SETTING = "timezone"
+
+
+def _resolve_zone(header: str) -> clock.ZoneInfo:
+    """App 每次请求都带设备的 IANA 时区（X-Timezone），记下来；旧版 App 不带时，用这个用户上次保存的时区，
+    都没有时用默认时区。时区无效时返回 400"""
+    if header.strip():
+        try:
+            zone = clock.parse_zone(header)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if svc.get_setting(TIMEZONE_SETTING) != zone.key:
+            svc.set_setting(TIMEZONE_SETTING, zone.key)
+        return zone
+    saved = svc.get_setting(TIMEZONE_SETTING)
+    if saved:
+        try:
+            return clock.parse_zone(saved)
+        except ValueError:
+            pass
+    return clock.parse_zone(clock.DEFAULT_TZ)
+
+
+async def require_user(authorization: str = Header(default=""), x_timezone: str = Header(default="")) -> None:
+    """按口令选择这个用户的数据库，再绑定这个请求的时区和「现在」。用 async 依赖是为了在请求本身的上下文里设置，
+    之后在线程池里跑的接口和后台任务都能继承到；不改进程的时区，不同用户的请求互不影响"""
     token = authorization.removeprefix("Bearer ").strip()
     path = users.resolve(token)
     if path is None:
         raise HTTPException(401, "token 错误")
     db.use(path)
     await run_in_threadpool(_prepare, path)
+    zone = await run_in_threadpool(_resolve_zone, x_timezone)
+    clock.bind(zone)
 
 
 db.use(db.DB_PATH)
@@ -112,11 +137,17 @@ def get_today() -> dict:
     if program:
         week = svc.week_overview(program)
         plan_day = week[svc.today_index()]
+    day = svc.today()
+    override = svc.day_override(day)
     return {
         "session": svc.get_current_session(),
         "has_program": program is not None,
         "plan_day": plan_day,
         "week": week,
+        "date": day,
+        # 今天的训练被取消了（只影响今天，周计划不变）；点「开始训练」会恢复今天
+        "cancelled": override is not None,
+        "cancel_reason": override["reason"] if override else "",
         # 兼容 1.5 及以前的 App
         "next_day": {"index": plan_day["index"], "name": plan_day["name"]} if plan_day else None,
     }
@@ -124,16 +155,36 @@ def get_today() -> dict:
 
 @api.post("/today/start")
 def start_today() -> dict:
-    """开始一次新的训练。已经有进行中的训练时直接返回它：一次训练必须点「完成」才算结束，不按日期切换"""
+    """开始一次新的训练。已经有进行中的训练时直接返回它：一次训练必须点「完成」才算结束，不按日期切换（跨过午夜也是同一次）。
+    今天被取消过的，点开始就是明确要练：只清掉今天的取消标记"""
     existing = svc.get_active_session()
     if existing:
         return existing
-    return ai.plan_today()
+    was_cancelled = svc.is_cancelled(svc.today())
+    session = ai.plan_today()  # 建训练时在同一个事务里清掉今天的取消标记；失败时标记保留
+    return session | {"day_restored": was_cancelled}
+
+
+def _check_day(day: str) -> str:
+    return clock.parse_day(day)
+
+
+@api.post("/days/{day}/cancel")
+def cancel_day(day: str, reason: str = "") -> dict:
+    """取消某一天的训练（YYYY-MM-DD），重复取消没有影响"""
+    return svc.cancel_day(_check_day(day), reason)
+
+
+@api.delete("/days/{day}/cancel")
+def restore_day(day: str) -> dict:
+    """恢复某一天，只影响这一天"""
+    return svc.restore_day(_check_day(day))
 
 
 def _finish(session_id: int, notes: str | None, background: BackgroundTasks) -> dict:
-    session = svc.finish_session(session_id, notes)
-    svc.sync_strength_from_session(session)
+    svc.finish_session(session_id, notes)
+    # 每组表现、力量数据、本周汇总和下次目标只按实际记录同步，不依赖 AI；失败也不影响已经保存的训练
+    review.after_change(session_id)
     # 这次训练结束了，教练的对话从头开始；训练中的对话等报告生成后再清（报告要用）
     svc.clear_chat("coach")
     # 热量估算和训练报告要调 AI，放到后台，不让用户等；App 看到 pending 会等报告生成
@@ -153,8 +204,8 @@ def _generate_report(session_id: int) -> None:
     try:
         session = svc.get_session(session_id)
         if session["status"] == "done":
-            # 训练完成后补记过内容时，力量数据和热量也跟着更新
-            svc.sync_strength_from_session(session)
+            # 训练完成后补记过内容时，事实数据和热量也跟着更新（同一个数据版本不会重复同步）
+            review.after_change(session_id)
             ai.ensure_calories([session])
         ai.generate_report(session_id)
     except Exception:
@@ -195,14 +246,21 @@ class ExerciseBody(BaseModel):
     notes: str = ""
 
 
+def _synced(session: dict) -> dict:
+    """训练完成后又补记、删组、改动作：按新的记录同步事实数据，返回最新的训练"""
+    if session["status"] == "done":
+        review.after_change(session["id"])
+    return session
+
+
 @api.post("/sessions/{session_id}/exercises")
 def add_exercise(session_id: int, body: ExerciseBody) -> dict:
-    return svc.add_exercise(session_id, body.model_dump())
+    return _synced(svc.add_exercise(session_id, body.model_dump()))
 
 
 @api.delete("/exercises/{exercise_id}")
 def remove_exercise(exercise_id: int) -> dict:
-    return svc.remove_exercise(exercise_id)
+    return _synced(svc.remove_exercise(exercise_id))
 
 
 class SetBody(BaseModel):
@@ -213,12 +271,12 @@ class SetBody(BaseModel):
 
 @api.post("/exercises/{exercise_id}/sets")
 def log_set(exercise_id: int, body: SetBody) -> dict:
-    return svc.log_set(exercise_id, body.weight, body.reps, body.rpe)
+    return _synced(svc.log_set(exercise_id, body.weight, body.reps, body.rpe))
 
 
 @api.delete("/sets/{set_id}")
 def delete_set(set_id: int) -> dict:
-    return svc.delete_set(set_id)
+    return _synced(svc.delete_set(set_id))
 
 
 # ---------- 训练报告 ----------
@@ -253,6 +311,19 @@ def create_report(session_id: int, background: BackgroundTasks, force: bool = Fa
     svc.set_report(session_id, "pending")
     background.add_task(_generate_report, session_id)
     return _report_view(session_id)
+
+
+@api.get("/sessions/{session_id}/review")
+def get_session_review(session_id: int) -> dict:
+    """这次训练按实际记录同步的事实：数据版本、每组表现、下次目标的评估结果和依据"""
+    svc.get_session(session_id)
+    return review.session_review(session_id)
+
+
+@api.get("/review/week")
+def get_week_review(offset: int = 0) -> dict:
+    """本周（offset=0）或之前某一周的汇总：训练次数、容量、各动作组数和最佳组，和上一周比"""
+    return review.weekly_summary(offset)
 
 
 @api.get("/reports")
@@ -290,7 +361,8 @@ def exercise_image(exercise_id: str, index: int) -> FileResponse:
 
 @api.get("/strength")
 def list_strength() -> list[dict]:
-    return svc.list_strength()
+    # 附上最近一次训练每组的实际表现和按规则采用的下次目标（新增字段，旧版 App 忽略）
+    return review.strength_details(svc.list_strength())
 
 
 class StrengthBody(BaseModel):
@@ -305,13 +377,13 @@ def set_strength(body: StrengthBody) -> list[dict]:
     if not body.exercise.strip() or body.weight < 0 or body.reps <= 0:
         raise ValueError("动作名称、重量和次数都要填")
     svc.set_strength(body.exercise, body.weight, body.reps, body.note)
-    return svc.list_strength()
+    return review.strength_details(svc.list_strength())
 
 
 @api.delete("/strength")
 def delete_strength(exercise: str) -> list[dict]:
     svc.delete_strength(exercise)
-    return svc.list_strength()
+    return review.strength_details(svc.list_strength())
 
 
 # ---------- 器材 ----------

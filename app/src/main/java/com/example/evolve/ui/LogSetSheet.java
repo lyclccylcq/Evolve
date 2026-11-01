@@ -63,7 +63,8 @@ final class LogSetSheet {
             // 核心动作不负重时不显示重量（不是「自重 0kg」），做负重卷腹这类才显示
             boolean bodyweightCore = "core".equals(ex.kind) && weight <= 0;
             b.subtitle.setText("第 " + (ex.sets.size() + 1) + " 组 · 目标 " + ex.targetReps
-                    + (bodyweightCore ? "" : " × " + Format.weight(ex.targetWeight)));
+                    + (bodyweightCore ? "" : " × " + Format.weight(ex.targetWeight))
+                    + (ex.isAdoptedTarget() ? "（按上两次的记录加重）" : ""));
             if (bodyweightCore) b.weightBlock.setVisibility(View.GONE);
             if (Kinds.isSeconds(ex)) {
                 b.repsLabel.setText("时长");

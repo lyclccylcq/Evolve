@@ -1,6 +1,8 @@
 package com.example.evolve.ui;
 
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
@@ -22,7 +24,11 @@ import com.example.evolve.databinding.FragmentChatBinding;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
 
 /** 和 AI 教练对话。thread 为 "coach" 时是日常对话，"session-{id}" 时是某次训练中的对话。 */
 public class ChatFragment extends Fragment {
@@ -37,10 +43,25 @@ public class ChatFragment extends Fragment {
             "太累了，减点量", "器械被占了，换个动作", "这个动作有点疼", "时间不够，压缩到 40 分钟", "状态很好，能加重吗？",
     };
 
+    /** 日常对话按天分开：每分钟看一次本地日期 / 时区有没有变 */
+    private static final long DAY_CHECK_MS = 60_000;
+
     private FragmentChatBinding b;
     private ChatAdapter adapter;
     private String thread;
     private boolean sending;
+    /** 现在显示的是哪一天的日常对话（日期 + 时区） */
+    private String shownDay;
+    /** 每次重新加载 / 换天加一；回来的旧请求对不上就丢掉，不让前一天的回复出现在新的一天 */
+    private int generation;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable dayCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (b != null && !isHidden()) checkDay();
+            handler.postDelayed(this, DAY_CHECK_MS);
+        }
+    };
 
     static ChatFragment newInstance(String thread, @Nullable String title) {
         ChatFragment f = new ChatFragment();
@@ -117,19 +138,54 @@ public class ChatFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
-        // 每次回到这页都重新加载：训练完成后服务器会清空对话
-        if (!sending && !isHidden()) load();
+        // 每次回到这页都重新加载：训练完成后服务器会清空对话；过了午夜或换了时区就换成新一天的对话
+        if (!isHidden() && !checkDay() && !sending) load();
+        handler.postDelayed(dayCheck, DAY_CHECK_MS);
+    }
+
+    @Override
+    public void onPause() {
+        handler.removeCallbacks(dayCheck);
+        super.onPause();
     }
 
     @Override
     public void onHiddenChanged(boolean hidden) {
-        if (!hidden && b != null && !sending) load();
+        if (!hidden && b != null && !checkDay() && !sending) load();
     }
 
     @Override
     public void onDestroyView() {
+        handler.removeCallbacks(dayCheck);
+        generation++;
         b = null;
         super.onDestroyView();
+    }
+
+    /** 本地日期 + 时区，例如 2026-10-30|Australia/Sydney */
+    static String dayKey() {
+        TimeZone zone = TimeZone.getDefault();
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        format.setTimeZone(zone);
+        return format.format(new Date()) + "|" + zone.getID();
+    }
+
+    /** 日常对话换天了：清掉旧的显示、作废还没回来的请求，重新加载。返回是否换了天。
+     *  训练中的对话跟着那次训练，不按日期切换 */
+    private boolean checkDay() {
+        if (b == null || !THREAD_COACH.equals(thread)) return false;
+        String day = dayKey();
+        if (day.equals(shownDay)) return false;
+        boolean changed = shownDay != null;
+        if (changed) {
+            generation++;
+            adapter.setTyping(false);
+            adapter.setMessages(null);
+            setSending(false);
+            updateEmpty();
+        }
+        load();
+        return true;
     }
 
     private Api api() {
@@ -146,9 +202,12 @@ public class ChatFragment extends Fragment {
 
     private void load() {
         if (!ApiClient.isConfigured(requireContext())) return;
+        shownDay = dayKey();
+        final int gen = ++generation;
         api().chatHistory(thread).enqueue(new ApiCallback<List<Models.ChatMessage>>(this) {
             @Override
             public void onSuccess(List<Models.ChatMessage> messages) {
+                if (b == null || gen != generation) return;
                 adapter.setMessages(messages);
                 updateEmpty();
                 scrollToBottom();
@@ -166,15 +225,28 @@ public class ChatFragment extends Fragment {
         updateEmpty();
         scrollToBottom();
 
+        // 发出时是哪一次加载：回复回来时已经换了天（或重新加载过），就不往现在的列表里加
+        final int gen = generation;
         api().chat(thread, new Models.ChatRequest(text)).enqueue(new ApiCallback<Models.ChatReply>(this) {
+            private boolean stale() {
+                return b == null || gen != generation;
+            }
+
             @Override
             public void onFinally() {
+                if (stale()) return;
                 adapter.setTyping(false);
                 setSending(false);
             }
 
             @Override
             public void onSuccess(Models.ChatReply reply) {
+                if (stale()) return;
+                if (THREAD_COACH.equals(thread) && !dayKey().equals(shownDay)) {
+                    // 等回复的时候过了午夜：这条属于前一天，换成新一天的对话
+                    checkDay();
+                    return;
+                }
                 adapter.add(new Models.ChatMessage("assistant", reply.reply));
                 scrollToBottom();
                 if (reply.changed) {
@@ -184,6 +256,7 @@ public class ChatFragment extends Fragment {
 
             @Override
             public void onError(String message) {
+                if (stale()) return;
                 super.onError(message);
                 // 发送失败：撤回刚显示的消息，把文字放回输入框方便重发
                 adapter.removeLast();
