@@ -329,8 +329,8 @@ TOOLS_BY_NAME = {t["name"]: t for t in TOOLS}
 # 只读工具，调用它们不算“数据有变化”
 READ_ONLY_TOOLS = agent.READ_ONLY_TOOLS
 MUTATING_TOOLS = [t["name"] for t in TOOLS if t["name"] not in READ_ONLY_TOOLS]
-# 计划里每个修改工具必须写全的参数
-MUTATING_REQUIRED = {t["name"]: t["parameters"]["required"] for t in TOOLS if t["name"] in MUTATING_TOOLS}
+# 计划里每个修改工具的参数定义（字段名、类型、必填），计划按它校验
+MUTATING_SCHEMAS = {t["name"]: t["parameters"] for t in TOOLS if t["name"] in MUTATING_TOOLS}
 
 
 def _run_tool(name: str, args: dict) -> object:
@@ -343,14 +343,12 @@ def _run_tool(name: str, args: dict) -> object:
     if name == "set_today_session":
         current = svc.get_active_session()
         if current:
-            if current["date"] != svc.today() and any(ex["sets"] for ex in current["exercises"]):
-                raise ValueError(f"进行中的训练是 {current['date']} 开始的，已经记录了内容但还没点完成。"
-                                 "先让用户在训练页点「完成训练」，再安排今天的")
             program = svc.get_active_program()
-            # 用户明确要安排今天的训练，等于恢复今天：和改训练在同一个事务里，只清这次训练所在那天的取消标记
+            # 用户明确要安排今天的训练，等于恢复今天：和改训练在同一个事务里，只清这次训练所在那天的取消标记。
+            # 之前开始、已经记录了内容的训练不能挪到今天：在写锁里重新检查（检查和改动之间可能刚记了一组）
             return svc.replan_session(current["id"], args["title"], args["exercises"], args.get("notes"),
                                       day_index=args.get("day_index"), program_id=program["id"] if program else None,
-                                      restore=True)
+                                      restore=True, keep_logged_day=True)
         program = svc.get_active_program()
         return svc.create_session(
             args["title"],
@@ -541,25 +539,48 @@ def _call(messages: list, tool: dict) -> dict:
     return json.loads(_function_calls(resp)[0].arguments)
 
 
-# 回复里声称已经改了数据的说法。只用来给只读回复加一句说明；改没改成以服务端核对为准
-_CLAIMS_CHANGE = re.compile(r"(已经?|帮你|给你)(记|加|改|更新|完成|写|替换|删|调整|换|取消)|记上了|加进|写进|记下")
+# 只读回复的约定：这一轮没有执行任何修改，所以回复里任何一句像是在说「记了 / 存了 / 改了 / 安排好了」的话都不转发，
+# 宁可多删也不让用户以为数据改了；其余的建议、解答照常保留，最后由服务端附上一句这一轮的实际结果。
+# 这里刻意宽泛：涉及记录、保存、修改、完成的句子整句去掉，而不是只匹配几种说法
+_ACK = re.compile(
+    r"已|帮你|给你|替你|为你|搞定|好了|弄好|"
+    r"记[上下入进好录了]|录入|存[入好下了进]|保存|登记|写[入进好上了]|加[进入上好了]|添加|"
+    r"更新|改[好成了掉过]|修改|删|移除|取消|同步|安排[好了上]|调[好整]|换[好成了掉]|替换|完成|标记|打卡|"
+    r"\b(?:logged|saved|recorded|updated|added|deleted|removed|cancell?ed|done|scheduled|changed|stored|synced)\b",
+    re.IGNORECASE,
+)
+_SENTENCE = re.compile(r"[^。！？!?；;\n]+[。！？!?；;]*\n?|\n")
+READ_ONLY_FOOTER = "（这一轮没有修改任何数据。）"
 
 EXECUTE_PROMPT = ("计划已确认（见 plan_actions 的结果）。按计划逐项调用工具，参数必须和计划里每一步的 args 完全一致，"
                   "不能做计划以外的修改。工具结果里的 host_check 是服务端核对结果。全部做完后简短回复；"
                   "改了什么由服务端按核对结果告诉用户。")
-READ_PROMPT = "这一轮不修改任何数据，直接回答用户；需要时可以用查询工具。"
+READ_PROMPT = ("这一轮不修改任何数据，直接回答用户；需要时可以用查询工具。"
+               "不要说已经记录、保存、修改、安排了什么，这一轮这些都没有发生；这类说法会被服务端删掉。")
+
+
+def read_only_reply(text: str) -> tuple[str, bool]:
+    """只读回复：去掉所有像是在说数据已经改了的句子，返回 (保留的内容, 是否删过)"""
+    kept, dropped = [], False
+    for sentence in _SENTENCE.findall(text or ""):
+        if _ACK.search(sentence):
+            dropped = True
+        else:
+            kept.append(sentence)
+    return "".join(kept).strip(), dropped
 
 
 def _decide(messages: list) -> agent.Plan:
     """强制模型先给出计划（只读 / 先问清楚 / 修改，以及每一步改什么）。
     这一步的输出（含推理）和对应的 function_call_output 原样留在对话里"""
     messages.append({"role": "system", "content": agent.PLAN_PROMPT})
-    resp = _complete(messages, tools=[agent.plan_tool(MUTATING_TOOLS)],
+    # 其他工具也带上（但只能调用 plan_actions）：模型要看到每个工具的字段和类型，计划里的 args 才能通过校验
+    resp = _complete(messages, tools=[agent.plan_tool(MUTATING_TOOLS), *TOOLS],
                      tool_choice={"type": "function", "name": "plan_actions"})
     messages.extend(resp.output)
     calls = _function_calls(resp)
     plan_call = next((c for c in calls if c.name == "plan_actions"), None)
-    plan = agent.parse_plan(plan_call.arguments if plan_call else None, MUTATING_REQUIRED)
+    plan = agent.parse_plan(plan_call.arguments if plan_call else None, MUTATING_SCHEMAS)
     answered = set()
     for c in calls:
         if c.call_id in answered:
@@ -635,17 +656,20 @@ def chat(thread: str, user_message: str) -> dict:
             reply += "\n\n（这次要做的步骤太多，没能全部完成。）"
         if ex.rejected:
             reply += f"\n\n（有 {len(ex.rejected)} 个计划外或和计划不一致的修改请求被拦下，没有执行。）"
-    elif plan.mode == "clarify" and plan.question:
-        reply = plan.question
-    elif ex.rejected or plan.notes or _CLAIMS_CHANGE.search(text):
-        # 没有可执行的修改计划，但模型想改数据或者说自己改了：不保留它的说法，只如实说明
-        reply = "这次没有修改任何数据。"
-        if any(n.startswith("dropped_template") for n in plan.notes):
-            reply += "修改每周的训练计划模板需要你明确说以后每周都这样；只改某一天的话告诉我是哪一天。"
-        else:
-            reply += "如果需要改，请具体说一下要改哪一项、改成什么。"
+    elif {"unclear_action", "too_many_actions"} & set(plan.notes):
+        reply = plan.question  # 服务端写的问题
     else:
-        reply = text or "（这次没能得到回复，请再说一次。）"
+        # 只读 / 模型提出的问题：任何像是「已经改了」的句子都不转发，结尾由服务端说明这一轮没有改数据
+        kept, dropped = read_only_reply(plan.question if plan.mode == "clarify" and plan.question else text)
+        parts = [kept] if kept else []
+        if not kept and not dropped:
+            parts.append("（这次没能得到回复，请再说一次。）")
+        footer = READ_ONLY_FOOTER
+        if any(n.startswith("dropped_template") for n in plan.notes):
+            footer += "修改每周的训练计划模板需要你明确说以后每周都这样；只改某一天的话告诉我是哪一天。"
+        elif dropped or ex.rejected or plan.notes:
+            footer += "如果需要改，请具体说一下要改哪一项、改成什么。"
+        reply = "\n\n".join(parts + [footer])
 
     svc.add_chat_message(thread, "user", user_message, day=day)
     svc.add_chat_message(thread, "assistant", reply, day=day)

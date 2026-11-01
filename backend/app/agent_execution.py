@@ -1,9 +1,12 @@
 """教练改数据：先计划、再执行、最后由服务端回读核对。
 
-- 计划里每一步都写明完整的工具参数（改哪个动作 / 哪条记录 / 哪一天、改成什么值），执行时的调用必须和计划逐字段一致，
-  目标、日期或数值对不上的在执行前就拦下，不会「计划改 A、实际改了 B、报告 A 成功」。
-- 每一步执行前后都对相关数据取快照：有没有真的写入数据库（effect）和是否按要求写对（verified）分开记录，
-  回读对不上时照样如实报告已经写入的内容，并且不再重试，避免重复插入。
+- 计划里每一步都写明完整的工具参数，并按工具的参数定义校验（不认识的字段、类型不对、没有实际要改的内容都不接受）。
+  执行时的调用必须和计划逐字段一致，目标、日期或数值对不上的在执行前就拦下。
+- 后一步要用前一步新建出来的记录（例如先加一个动作再记录它）时，计划里写 {"from_action": N}，
+  只能从服务端核对过的新记录取 id，不用模型猜的或模型自己说的 id。
+- 同一个目标上的几步按计划顺序执行：前面的没成功，后面的不执行，避免旧的重试覆盖后面的结果。
+- 每一步执行前后都对相关数据取快照：有没有真的写入数据库（effect）和是否按要求写对（verified）分开记录；
+  执行前读不到数据就不执行；执行后读不到就当作结果不确定，提醒 App 刷新，不再重试。
 - 回复里改了什么只由这里的核对结果生成，模型不能自己宣布成功。
 日志里只记工具名和结果，不记用户的具体内容。
 """
@@ -26,8 +29,10 @@ MAX_ACTIONS = 20
 MAX_ATTEMPTS = 2
 # 必须是整数的目标 id
 _ID_KEYS = ("exercise_id", "meal_id", "session_id", "day_index")
+# 哪些工具会新建记录、新记录的 id 可以给后面的步骤引用
+PRODUCES = {"add_session_exercise": "exercise_id", "log_meal": "meal_id", "set_today_session": "session_id"}
 # 改已有对象的工具：除了 id 至少还要改一个字段
-_UPDATE_TOOLS = {"update_session_exercise": "exercise_id", "update_meal": "meal_id"}
+_PATCH_TOOLS = {"update_session_exercise": "exercise_id", "update_meal": "meal_id"}
 
 TOOL_LABELS = {
     "update_profile": "更新资料",
@@ -52,11 +57,16 @@ PLAN_PROMPT = f"""先不要调用任何修改数据的工具。判断用户这�
 - read_only：只是聊天、提问、查询，不改任何数据。
 - clarify：用户想改数据，但缺少必要信息（例如没说取消哪一天、要改的动作不明确），在 question 里问清楚。
 - mutate：用户明确要求改数据。actions 里每个要做的修改单独一项（记 3 组就是 3 项 log_set），写清楚 tool、
-  args（之后调用这个工具时要用的完整参数，目标 id、日期 YYYY-MM-DD、要改成的值都要写全，按上下文里今天的日期换算「明天」「下周一」）
-  和一句话 summary。之后的工具调用必须和 args 完全一致，不一致的不会执行。
+  args（之后调用这个工具时要用的完整参数，只能用工具列表里这个工具定义的字段和类型；目标 id、日期 YYYY-MM-DD、要改成的值都要写全，
+  按上下文里今天的日期换算「明天」「下周一」）和一句话 summary。之后的工具调用必须和 args 完全一致，不一致的不会执行。
+- 后面一步要用前面一步新建的记录时（例如先 add_session_exercise 加一个动作，再 log_set 记录它），id 写成
+  {{"from_action": N}}，N 是前面那一步在 actions 里的序号（从 1 开始）。能引用的：add_session_exercise 的 exercise_id、
+  log_meal 的 meal_id、set_today_session 的 session_id。执行时用服务端返回的 produced 里的 id，
+  或者原样照抄 {{"from_action": N}}，服务端会换成核对过的 id。
 规则：
 - 用户说某一天不练了、取消某天的训练：用 cancel_day 并在 args 里填 date，不要改周计划；恢复某天用 restore_day。
 - set_program / update_program_day 会改以后每周的模板，只有用户明确说以后都这样、长期调整计划时才列入，并把 long_term 设为 true。
+- 同一个目标的多次修改按顺序执行，前面一步没成功后面的不会执行。
 - 用户的请求清楚时直接列入计划执行，不要再问确认。一次最多 {MAX_ACTIONS} 项，更多的请用户分几次说。"""
 
 
@@ -76,7 +86,8 @@ def plan_tool(mutating_tools: list[str]) -> dict:
                         "type": "object",
                         "properties": {
                             "tool": {"type": "string", "enum": mutating_tools},
-                            "args": {"type": "object", "description": "调用这个工具的完整参数，执行时必须完全一致"},
+                            "args": {"type": "object", "description": "调用这个工具的完整参数，执行时必须完全一致；"
+                                                                     "引用前面步骤新建的记录用 {\"from_action\": N}"},
                             "summary": {"type": "string", "description": "一句话说明这一步"},
                             "long_term": {"type": "boolean", "description": "用户明确要求长期修改周计划"},
                         },
@@ -107,15 +118,74 @@ def _key(args: dict) -> str:
     return json.dumps(canonical(args), ensure_ascii=False, sort_keys=True)
 
 
-def _identity(tool: str, args: dict) -> str:
-    """这一步的目标（给回执看的规范写法）"""
-    for k in _ID_KEYS:
-        if k in args:
-            return f"{k}={args[k]}"
-    for k in ("date", "exercise", "title", "name", "meal"):
-        if args.get(k):
-            return f"{k}={args[k]}"
-    return tool
+def valid(value, schema: dict) -> bool:
+    """按工具的参数定义校验：类型、枚举、必填字段，不认识的字段不接受。null 表示没传（可选字段）"""
+    kind = schema.get("type")
+    if "enum" in schema and value not in schema["enum"]:
+        return False
+    if kind == "object":
+        if not isinstance(value, dict):
+            return False
+        props = schema.get("properties")
+        present = {k: v for k, v in value.items() if v is not None}
+        if any(k not in present for k in schema.get("required", [])):
+            return False
+        if props is not None:
+            return all(k in props and valid(v, props[k]) for k, v in present.items())
+        return True
+    if kind == "array":
+        if not isinstance(value, list):
+            return False
+        if "minItems" in schema and len(value) < schema["minItems"]:
+            return False
+        if "maxItems" in schema and len(value) > schema["maxItems"]:
+            return False
+        return all(valid(v, schema.get("items", {})) for v in value)
+    if kind == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if kind == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if kind == "string":
+        return isinstance(value, str)
+    if kind == "boolean":
+        return isinstance(value, bool)
+    return True
+
+
+def _ref(value) -> int | None:
+    if isinstance(value, dict) and set(value) == {"from_action"} and isinstance(value["from_action"], int) \
+            and not isinstance(value["from_action"], bool):
+        return value["from_action"]
+    return None
+
+
+def _target_key(action_id: int, tool: str, args: dict) -> str:
+    """同一个目标上的步骤按顺序执行；新增记录（各自独立）不互相排队"""
+    if tool in LONG_TERM_TOOLS:
+        return "program"
+    if tool == "set_today_session":
+        return "today"
+    if tool == "add_session_exercise":
+        return f"session:{args.get('session_id')}"
+    if tool in ("update_session_exercise", "remove_session_exercise", "log_set"):
+        return f"exercise:{args.get('exercise_id')}"
+    if tool in ("update_meal", "delete_meal"):
+        return f"meal:{args.get('meal_id')}"
+    if tool in ("cancel_day", "restore_day"):
+        return f"day:{args.get('date')}"
+    if tool == "set_strength":
+        return f"strength:{str(args.get('exercise', '')).strip()}"
+    if tool in ("update_profile", "update_equipment", "set_diet_plan"):
+        return tool
+    return f"new:{action_id}"
+
+
+def _same_target(a: str, b: str) -> bool:
+    """整体重排今天的训练会替换训练里没记录的动作，和改训练里的动作也要按顺序来"""
+    if a == b:
+        return True
+    other = b if a == "today" else a if b == "today" else ""
+    return other.startswith(("session:", "exercise:"))
 
 
 @dataclass
@@ -126,15 +196,18 @@ class Action:
     summary: str
     target: str = ""
     date: str | None = None
+    # 引用前面步骤新建的记录：{参数名: 前面步骤的序号}
+    refs: dict = field(default_factory=dict)
     # planned → verified（已保存并核对）/ noop（本来就是这样）/ failed；最后还是 planned 的记为 unexecuted
     status: str = "planned"
     detail: str = ""
     # 数据库里确实观察到了变化（不管是否符合要求）
     effect: bool = False
-    # 结果不确定（回读对不上，或者报错但数据变了）：不再重试
+    # 结果不确定（回读对不上、回读失败，或者报错但数据变了）：不再重试
     uncertain: bool = False
     attempts: int = 0
-    key: str = field(default="", repr=False)
+    # 核对过的新记录 id，后面的步骤可以引用
+    produced: dict = field(default_factory=dict)
 
     def label(self) -> str:
         text = self.summary.strip() or TOOL_LABELS.get(self.tool, self.tool)
@@ -144,7 +217,7 @@ class Action:
         return {
             "id": self.id, "tool": self.tool, "target": self.target, "date": self.date, "args": self.args,
             "summary": self.summary, "status": self.status, "detail": self.detail,
-            "changed": self.effect, "uncertain": self.uncertain,
+            "changed": self.effect, "uncertain": self.uncertain, "produced": self.produced,
         }
 
 
@@ -156,33 +229,40 @@ class Plan:
     notes: list[str]
 
 
-def _check_args(tool: str, args, required: list[str]) -> dict | None:
-    """计划里的参数是否足够确定目标；不够时返回 None（需要先问清楚）"""
+def _check_args(tool: str, args, schema: dict, earlier: dict[int, "Action"]) -> tuple[dict, dict] | None:
+    """计划里的参数是否合法、是否足够确定目标；不行时返回 None（需要先问清楚）。返回 (参数, 引用)"""
     if not isinstance(args, dict):
         return None
     args = {k: v for k, v in args.items() if v is not None}
-    if any(k not in args for k in required):
-        return None
-    for k in _ID_KEYS:
-        if k in args and (isinstance(args[k], bool) or not isinstance(args[k], int)):
+    refs = {}
+    for k in list(args):
+        n = _ref(args[k])
+        if n is None:
+            continue
+        source = earlier.get(n)
+        if k not in ("exercise_id", "meal_id", "session_id") or source is None or PRODUCES.get(source.tool) != k:
             return None
+        refs[k] = n
+    # 校验时引用先当作一个整数 id
+    if not valid({k: (0 if k in refs else v) for k, v in args.items()}, schema):
+        return None
     if "date" in args:
         try:
             args["date"] = clock.parse_day(args["date"])
         except ValueError:
             return None
-    if tool in _UPDATE_TOOLS and len(args) < 2:
+    if tool in _PATCH_TOOLS and not [k for k in args if k != _PATCH_TOOLS[tool]]:
         return None
     if tool == "update_profile" and not args:
         return None
     if tool == "update_equipment" and not (args.get("add") or args.get("remove")):
         return None
-    return args
+    return args, refs
 
 
-def parse_plan(arguments: str | None, required: dict[str, list[str]]) -> Plan:
+def parse_plan(arguments: str | None, schemas: dict[str, dict]) -> Plan:
     """校验模型给出的计划。格式不对时按只读处理：不改任何数据，比乱改安全。
-    required：每个修改工具必填的参数"""
+    schemas：每个修改工具的参数定义"""
     try:
         data = json.loads(arguments or "")
         if not isinstance(data, dict):
@@ -197,30 +277,43 @@ def parse_plan(arguments: str | None, required: dict[str, list[str]]) -> Plan:
     if len(raw) > MAX_ACTIONS:
         return Plan("clarify", f"这次要改的有 {len(raw)} 项，超过一次能处理的 {MAX_ACTIONS} 项。"
                                "请分几次告诉我，我一次处理一部分，这次什么都没有改。", [], ["too_many_actions"])
-    actions: list[Action] = []
+    actions: dict[int, Action] = {}
     notes: list[str] = []
     unclear = False
-    for item in raw:
-        if not isinstance(item, dict) or item.get("tool") not in required:
+    # 序号按模型列出的顺序（从 1 开始），引用也按这个序号
+    for n, item in enumerate(raw, start=1):
+        if not isinstance(item, dict) or item.get("tool") not in schemas:
             notes.append("dropped_unknown_tool")
             continue
         tool = item["tool"]
         if tool in LONG_TERM_TOOLS and item.get("long_term") is not True:
             notes.append("dropped_template_change_not_long_term")
             continue
-        args = _check_args(tool, item.get("args"), required[tool])
-        if args is None:
+        checked = _check_args(tool, item.get("args"), schemas[tool], actions)
+        if checked is None:
             unclear = True
             continue
-        actions.append(Action(len(actions) + 1, tool, args, str(item.get("summary") or "")[:120],
-                              target=_identity(tool, args), date=args.get("date"), key=_key(args)))
+        args, refs = checked
+        target = ", ".join(f"{k}=第{v}步新建的" for k, v in refs.items()) or _identity(args) or tool
+        actions[n] = Action(n, tool, args, str(item.get("summary") or "")[:120],
+                            target=target, date=args.get("date"), refs=refs)
     if unclear:
-        # 有一步的目标 / 日期 / 数值不明确，整个计划都不执行，先问清楚，避免只做了一半
-        return Plan("clarify", question or "要改的内容还不够明确（哪个动作 / 哪条记录 / 哪一天、改成多少）。"
-                                           "再具体说一下，这次什么都没有改。", [], notes + ["unclear_action"])
+        # 有一步的字段、目标、日期或数值不明确，整个计划都不执行，先问清楚，避免只做了一半
+        return Plan("clarify", "要改的内容还不够明确（哪个动作 / 哪条记录 / 哪一天、改哪个字段、改成多少）。"
+                               "再具体说一下，这次什么都没有改。", [], notes + ["unclear_action"])
     if not actions:
         return Plan("read_only", "", [], notes + ["no_valid_actions"])
-    return Plan(mode, question, actions, notes)
+    return Plan(mode, question, list(actions.values()), notes)
+
+
+def _identity(args: dict) -> str:
+    for k in _ID_KEYS:
+        if k in args:
+            return f"{k}={args[k]}"
+    for k in ("date", "exercise", "title", "name", "meal"):
+        if args.get(k):
+            return f"{k}={args[k]}"
+    return ""
 
 
 # ---------- 快照：判断数据库里有没有真的变化 ----------
@@ -250,10 +343,11 @@ def _scope(tool: str, args: dict) -> tuple:
         return ("meal", args.get("meal_id"))
     if tool in ("cancel_day", "restore_day"):
         return ("day", args.get("date"))
-    return ("none",)
+    raise ValueError(f"没有 {tool} 的快照范围")
 
 
 def _snapshot(scope: tuple):
+    """取快照。对象不存在算 None；其他读取错误直接抛出，由调用方决定（执行前：不执行；执行后：结果不确定）"""
     kind = scope[0]
     try:
         if kind == "profile":
@@ -278,7 +372,7 @@ def _snapshot(scope: tuple):
             return svc.day_override(scope[1]), svc.sessions_on(scope[1])
     except svc.NotFound:
         return None
-    return None
+    raise ValueError(f"未知的快照范围 {kind}")
 
 
 def _same(a, b) -> bool:
@@ -295,15 +389,23 @@ def _num(a, b) -> bool:
         return False
 
 
+def _norm_targets(t: tuple) -> tuple:
+    return int(t[0]), str(t[1]), round(float(t[2]), 6), int(t[3]), t[4] or "", t[5]
+
+
 def _row_targets(row: dict) -> tuple:
-    return (row["target_sets"], row["target_reps"], row["target_weight"], row["rest_sec"], row["notes"], row["kind"])
+    return _norm_targets((row["target_sets"], row["target_reps"], row["target_weight"], row["rest_sec"],
+                          row["notes"], row["kind"]))
 
 
-def _targets_match(row: dict, ex: dict) -> bool:
-    want = svc._targets(ex)
-    got = _row_targets(row)
-    return (int(got[0]) == want[0] and str(got[1]) == want[1] and _num(got[2], want[2])
-            and int(got[3]) == want[3] and (got[4] or "") == want[4] and got[5] == want[5])
+def _want_targets(ex: dict) -> tuple:
+    return _norm_targets(svc._targets(ex))
+
+
+def _session_rows(session: dict) -> list:
+    """一次训练完整的样子：按顺序每个动作的名称、目标和已经记录的组"""
+    return [(e["name"], _row_targets(e), [(st["id"], st["weight"], st["reps"], st["rpe"]) for st in e["sets"]])
+            for e in session["exercises"]]
 
 
 def _expectation(tool: str, args: dict, before):
@@ -327,8 +429,16 @@ def _expectation(tool: str, args: dict, before):
     if tool == "set_today_session":
         active = before[0] if before else None
         program = svc.get_active_program()
-        return {"active": active, "logged": bool(active and any(e["sets"] for e in active["exercises"])),
-                "program_id": program["id"] if program else None}
+        # 完整的最终样子：已经记录过、新安排里没有对应的动作原样保留在最前面（含已记录的组），后面按新安排的顺序；
+        # 新安排里和已记录动作同名的（同名的按顺序一一对应），用新目标、保留原来的组；其余没记录的动作都去掉。
+        # 执行前记录过的每一组都必须还在
+        logged = [e for e in active["exercises"] if e["sets"]] if active else []
+        kept, matched = svc.match_logged(logged, args["exercises"])
+        rows = _session_rows({"exercises": kept})
+        for ex, row in zip(args["exercises"], matched):
+            rows.append((ex["name"], _want_targets(ex), _session_rows({"exercises": [row]})[0][2] if row else []))
+        return {"active": active, "logged": bool(logged), "program_id": program["id"] if program else None,
+                "rows": rows}
     return None
 
 
@@ -351,8 +461,8 @@ _MEAL_COLUMNS = {k: k for k in svc.MEAL_FIELDS}
 _MACROS = {"calories", "protein_g", "carbs_g", "fat_g"}
 
 
-def _verify(tool: str, args: dict, result, before, expect) -> str:
-    """返回空字符串表示核对通过，否则是对不上的原因"""
+def _verify(tool: str, args: dict, result, before, expect, produced: dict) -> str:
+    """返回空字符串表示核对通过，否则是对不上的原因。新建的记录 id 写进 produced（只在核对通过时有效）"""
     today = svc.today()
     if tool == "update_profile":
         after = svc.get_profile()
@@ -375,26 +485,30 @@ def _verify(tool: str, args: dict, result, before, expect) -> str:
         return "" if p and expect is not None and _same(p["days"], expect) else "周计划里这一天没有改成要求的内容"
     if tool == "set_today_session":
         s = svc.get_session(result["id"])
+        active = expect["active"]
+        if active is not None and s["id"] != active["id"]:
+            return "没有改进行中的那次训练，而是另外建了一次"
+        if active is None and len([x for x in svc.sessions_on(today) if x["status"] == "active"]) != 1:
+            return "今天进行中的训练不止一次"
         if s["status"] != "active" or s["title"] != args["title"] or s["date"] != today:
             return "今天的训练没有按要求保存（标题 / 日期 / 状态）"
         if args.get("notes") is not None and s["notes"] != args["notes"]:
             return "训练提示没有保存"
-        active = expect["active"]
         if not expect["logged"]:
             want_index = args.get("day_index")
             if active is not None and want_index not in range(7):
                 want_index = svc.today_index()
             if s["day_index"] != want_index or s["program_id"] != expect["program_id"]:
                 return "训练的 day_index / program_id 和今天不一致"
-        planned = [e["name"] for e in args["exercises"]]
-        rows = [e for e in s["exercises"] if e["name"] in planned]
-        if [e["name"] for e in rows] != planned:
-            return "动作或顺序和要求不一致"
-        for row, ex in zip(rows, args["exercises"]):
-            if not _targets_match(row, ex):
-                return f"「{ex['name']}」的组数 / 次数 / 重量 / 休息 / 类型和要求不一致"
+        else:
+            if (s["day_index"], s["program_id"]) != (active["day_index"], active["program_id"]):
+                return "已记录的训练的 day_index / program_id 被改动"
+        # 整次训练逐个比对：多出来的动作、少了的动作、顺序、目标、已经记录的组（不能丢）
+        if _session_rows(s) != expect["rows"]:
+            return "训练的动作、顺序、目标或已记录的组和要求不一致"
         if svc.is_cancelled(s["date"]):
             return "今天还是取消状态"
+        produced["session_id"] = s["id"]
         return ""
     if tool == "add_session_exercise":
         s = svc.get_session(args["session_id"])
@@ -403,10 +517,15 @@ def _verify(tool: str, args: dict, result, before, expect) -> str:
         if len(new) != 1:
             return "动作没有加进训练（或加了不止一个）"
         row, ex = new[0], args["exercise"]
-        if row["name"] != ex["name"] or not _targets_match(row, ex):
+        if row["name"] != ex["name"] or _row_targets(row) != _want_targets(ex):
             return "新动作的名称 / 组数 / 次数 / 重量 / 休息 / 类型和要求不一致"
         if args.get("position") is not None and row["position"] != args["position"]:
             return "新动作的位置不对"
+        others = [(e["id"], e["name"], _row_targets(e), e["sets"]) for e in s["exercises"] if e["id"] in old]
+        was = [(e["id"], e["name"], _row_targets(e), e["sets"]) for e in before["exercises"]] if before else []
+        if sorted(others, key=lambda x: x[0]) != sorted(was, key=lambda x: x[0]):
+            return "训练里其他动作被意外改动"
+        produced["exercise_id"] = row["id"]
         return ""
     if tool == "update_session_exercise":
         row = svc.get_exercise(args["exercise_id"])
@@ -457,6 +576,7 @@ def _verify(tool: str, args: dict, result, before, expect) -> str:
         for k in _MACROS:
             if not _num(m[k], args.get(k) or 0):
                 return f"{k} 和要求不一致"
+        produced["meal_id"] = m["id"]
         return ""
     if tool == "update_meal":
         row = svc.get_meal(args["meal_id"])
@@ -490,6 +610,7 @@ class Executor:
         self.known_tools = known_tools
         self.outputs: dict[str, str] = {}
         self.rejected: list[dict] = []
+        self.by_id = {a.id: a for a in plan.actions}
 
     def allowed_tools(self) -> set[str]:
         planned = {a.tool for a in self.plan.actions} if self.plan.mode == "mutate" else set()
@@ -498,6 +619,27 @@ class Executor:
     def pending(self) -> list[Action]:
         return [a for a in self.plan.actions
                 if a.status == "planned" or (a.status == "failed" and not a.uncertain and a.attempts < MAX_ATTEMPTS)]
+
+    def resolve(self, action: Action) -> dict | None:
+        """把引用换成前面步骤核对过的新记录 id；前面那步还没核对通过时返回 None"""
+        args = copy.deepcopy(action.args)
+        for k, n in action.refs.items():
+            source = self.by_id.get(n)
+            if source is None or source.status != "verified" or k not in source.produced:
+                return None
+            args[k] = source.produced[k]
+        return args
+
+    def _blocker(self, action: Action, args: dict) -> Action | None:
+        """同一个目标上排在前面、还没成功的步骤"""
+        key = _target_key(action.id, action.tool, args)
+        for b in self.plan.actions:
+            if b.id >= action.id or b.status in ("verified", "noop"):
+                continue
+            b_args = self.resolve(b)
+            if b_args is not None and _same_target(_target_key(b.id, b.tool, b_args), key):
+                return b
+        return None
 
     def handle(self, calls) -> list[dict]:
         """执行一轮的工具调用，返回要带回给模型的 function_call_output。同一个 call_id 只执行、只回复一次"""
@@ -543,19 +685,34 @@ class Executor:
             except ValueError:
                 pass  # 日期无效：和计划对不上，下面会拦下
         key = _key(args)
-        action = next((a for a in candidates if a.key == key), None)
-        if action is None:
-            return self._reject(name, "参数和计划不一致（目标、日期或数值不同），没有执行。请按计划里的 args 原样调用")
-        return self._execute(action)
+        unresolved = False
+        for a in candidates:
+            resolved = self.resolve(a)
+            if resolved is None:
+                unresolved = True
+                continue
+            # 调用可以写服务端核对过的新 id，也可以原样照抄计划里的 {"from_action": N}；执行时都用核对过的 id
+            if key not in (_key(resolved), _key(a.args)):
+                continue
+            blocker = self._blocker(a, resolved)
+            if blocker is not None:
+                return self._reject(name, f"同一个目标上前面的第 {blocker.id} 步还没有成功，这一步先不执行")
+            return self._execute(a, resolved)
+        if unresolved:
+            return self._reject(name, "要用到的前面步骤新建的记录还没有核对通过，或者 id 和服务端核对的不一致，没有执行")
+        return self._reject(name, "参数和计划不一致（目标、日期或数值不同），没有执行。请按计划里的 args 原样调用")
 
-    def _execute(self, action: Action) -> str:
-        name, args = action.tool, copy.deepcopy(action.args)
+    def _execute(self, action: Action, args: dict) -> str:
+        name = action.tool
         action.attempts += 1
         try:
             scope = _scope(name, args)
-        except Exception:
-            scope = ("none",)
-        before = _snapshot(scope)
+            before = _snapshot(scope)
+        except Exception as e:
+            # 执行前读不到数据：不执行，数据没变，可以重试
+            action.status, action.detail = "failed", "执行前读取数据失败，没有执行"
+            log.info("tool %s action %s preflight failed: %s", name, action.id, type(e).__name__)
+            return json.dumps({"error": action.detail, "host_check": "failed"}, ensure_ascii=False)
         try:
             expect = _expectation(name, args, before)
         except Exception:
@@ -563,40 +720,60 @@ class Executor:
         try:
             result = self.run_tool(name, copy.deepcopy(args))
         except Exception as e:
-            # 服务层报错：再看一眼数据有没有变（部分写入），变了就不能再重试
-            effect = not _same(_snapshot(scope), before)
-            action.status, action.detail = "failed", str(e)[:200]
+            # 服务层报错：再看一眼数据有没有变（部分写入），变了或看不了就不能再重试
+            try:
+                effect = not _same(_snapshot(scope), before)
+                unknown = False
+            except Exception:
+                effect, unknown = True, True
+            action.status = "failed"
+            action.detail = str(e)[:200] + ("；之后无法回读确认数据是否有改动" if unknown else "")
             action.effect = action.effect or effect
             action.uncertain = action.uncertain or effect
             log.info("tool %s action %s failed (effect=%s)", name, action.id, effect)
             return json.dumps({"error": str(e), "host_check": "failed"}, ensure_ascii=False)
+        produced: dict = {}
         try:
-            detail = _verify(name, args, result, before, expect)
+            detail = _verify(name, args, result, before, expect, produced)
         except Exception as e:
             detail = f"回读核对失败（{type(e).__name__}）"
-        effect = not _same(_snapshot(scope), before)
+        try:
+            effect = not _same(_snapshot(scope), before)
+        except Exception:
+            # 写完之后读不到：可能已经改了，当作有改动（App 刷新），结果不确定，不再重试
+            effect = True
+            detail = detail or "执行后无法回读确认"
         action.effect = action.effect or effect
         if not detail:
             action.status, action.detail = ("verified" if effect else "noop"), ""
+            action.produced = produced
         else:
             # 回读对不上：不管有没有写入都不再重试，避免重复插入；写入了的照实报告
             action.status, action.detail, action.uncertain = "failed", detail, True
         log.info("tool %s action %s %s (effect=%s)", name, action.id, action.status, effect)
         return json.dumps(
-            {"result": result, "host_check": action.status, **({"detail": detail} if detail else {})},
+            {"result": result, "host_check": action.status,
+             **({"detail": action.detail} if action.detail else {}),
+             **({"produced": action.produced} if action.produced else {})},
             ensure_ascii=False, default=svc.json_default,
         )
 
     def finish(self) -> None:
         for a in self.plan.actions:
-            if a.status == "planned":
-                a.status = "unexecuted"
+            if a.status != "planned":
+                continue
+            a.status = "unexecuted"
+            resolved = self.resolve(a)
+            if resolved is None:
+                a.detail = "依赖的前面步骤没有成功"
+            elif self._blocker(a, resolved) is not None:
+                a.detail = "同一个目标上前面的步骤没有成功"
 
     def has_effects(self) -> bool:
         return any(a.effect or a.uncertain for a in self.plan.actions)
 
     def changed(self) -> bool:
-        """数据库里确实有变化（包括没完全按要求写对的），App 要刷新"""
+        """数据库里确实有变化或可能有变化（包括没完全按要求写对的），App 要刷新"""
         return any(a.effect for a in self.plan.actions)
 
     def status(self) -> str:
@@ -614,12 +791,15 @@ class Executor:
         """服务端按核对结果写的说明；改了什么只以这里为准"""
         def failed(a: Action) -> str:
             text = a.label() + (f"（{a.detail}）" if a.detail else "")
-            return text + ("，数据已经有部分改动，请在 App 里核对" if a.effect else "")
+            return text + ("，数据可能已经有部分改动，请在 App 里核对" if a.effect else "")
+
+        def skipped(a: Action) -> str:
+            return a.label() + (f"（{a.detail}）" if a.detail else "")
 
         groups = [
             ("已保存并核对：", [a.label() for a in self.plan.actions if a.status == "verified"]),
             ("本来就是这样，不需要改：", [a.label() for a in self.plan.actions if a.status == "noop"]),
             ("没有完成：", [failed(a) for a in self.plan.actions if a.status == "failed"]),
-            ("没有执行：", [a.label() for a in self.plan.actions if a.status == "unexecuted"]),
+            ("没有执行：", [skipped(a) for a in self.plan.actions if a.status == "unexecuted"]),
         ]
         return "\n".join(title + "\n" + "\n".join(f"- {x}" for x in items) for title, items in groups if items)

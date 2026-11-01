@@ -1,7 +1,7 @@
 """业务逻辑。HTTP 接口和 AI 工具调用共用这一层，保证两边行为一致。"""
 import json
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta, timezone
 from typing import Any
 
 from . import clock
@@ -352,7 +352,8 @@ def get_current_session() -> dict | None:
     if active:
         return active
     # finished_at 新旧格式不同（带偏移 / 服务器本地时间），不能按字符串比较：转成绝对时间再比
-    since = clock.now() - timedelta(hours=RECENT_FINISH_HOURS)
+    # 先换成 UTC 再减：带时区的本地时间直接相减是按墙上时间算的，跨夏令时会差一小时
+    since = clock.now().astimezone(timezone.utc) - timedelta(hours=RECENT_FINISH_HOURS)
     with connect() as conn:
         rows = conn.execute(
             "SELECT id, finished_at FROM session WHERE status = 'done' AND finished_at IS NOT NULL "
@@ -386,31 +387,45 @@ def create_session(
 
 
 def replan_session(session_id: int, title: str, exercises: list[dict], notes: str | None = None,
-                   day_index: int | None = None, program_id: int | None = None, restore: bool = False) -> dict:
+                   day_index: int | None = None, program_id: int | None = None, restore: bool = False,
+                   keep_logged_day: bool = False) -> dict:
     """整体重新安排一次训练：已经记录过组的动作保留（记录不能丢），其余换成新的安排。
-    新安排里和已记录动作同名的，直接改那个动作的目标，不重复添加。
+    新安排里和已记录动作同名的，直接改那个动作的目标，不重复添加（同名的按顺序一一对应，见 match_logged）。
     一次都还没记录时，这次训练就是今天的：日期改成今天，day_index 和 program_id 也跟着改成今天的，三者保持一致；
     已经记录过的训练保留原来的日期、day_index 和 program_id。
-    restore=True 时在同一个事务里清掉这次训练所在那天的取消标记（只清那一天）"""
-    session = get_session(session_id)
-    logged = {ex["name"]: ex for ex in session["exercises"] if ex["sets"]}
+    keep_logged_day=True：之前某天开始、已经记录了内容的训练不能拿来安排今天（报错，不改动）。
+    restore=True 时在同一个事务里清掉这次训练所在那天的取消标记（只清那一天）。
+    先拿写锁再读这次训练的状态：读和改之间不会有别的请求插进来记一组、然后被这里删掉"""
     with connect() as conn:
         _write_lock(conn)
+        row = conn.execute("SELECT * FROM session WHERE id = ?", (session_id,)).fetchone()
+        if not row:
+            raise NotFound(f"训练 {session_id} 不存在")
+        session = dict(row)
         _require_open(conn, session_id)
+        rows = conn.execute(
+            "SELECT e.*, (SELECT COUNT(*) FROM set_log l WHERE l.exercise_id = e.id) AS logged_sets "
+            "FROM session_exercise e WHERE e.session_id = ? ORDER BY e.position, e.id",
+            (session_id,),
+        ).fetchall()
+        logged = [dict(r) for r in rows if r["logged_sets"]]
+        if keep_logged_day and logged and session["date"] != today():
+            raise ValueError(f"进行中的训练是 {session['date']} 开始的，已经记录了内容但还没点完成。"
+                             "先让用户在训练页点「完成训练」，再安排今天的")
         conn.execute(
             f"DELETE FROM session_exercise WHERE session_id = ? AND id NOT IN ({','.join('?' * len(logged))})",
-            (session_id, *(ex["id"] for ex in logged.values())),
+            (session_id, *(ex["id"] for ex in logged)),
         )
         # 已经做过、新安排里没有的动作排在最前面，后面按新安排的顺序
-        kept = [ex for ex in logged.values() if ex["name"] not in {e["name"] for e in exercises}]
+        kept, matched = match_logged(logged, exercises)
         for i, ex in enumerate(kept):
             conn.execute("UPDATE session_exercise SET position = ? WHERE id = ?", (i, ex["id"]))
-        for i, ex in enumerate(exercises, start=len(kept)):
-            if ex["name"] in logged:
+        for i, (ex, row) in enumerate(zip(exercises, matched), start=len(kept)):
+            if row is not None:
                 conn.execute(
                     "UPDATE session_exercise SET position = ?, target_sets = ?, target_reps = ?, target_weight = ?, "
                     "rest_sec = ?, notes = ?, kind = ? WHERE id = ?",
-                    (i, *_targets(ex), logged[ex["name"]]["id"]),
+                    (i, *_targets(ex), row["id"]),
                 )
             else:
                 _insert_exercise(conn, session_id, i, ex)
@@ -427,6 +442,19 @@ def replan_session(session_id: int, title: str, exercises: list[dict], notes: st
             _clear_override(conn, session["date"] if logged else today())
         _touch(conn, session_id)
     return get_session(session_id)
+
+
+def match_logged(logged: list[dict], exercises: list[dict]) -> tuple[list[dict], list[dict | None]]:
+    """新安排里的每个动作按名称对应一个已经记录过的动作（同名的按顺序一一对应，一个已记录的动作只对应一次）。
+    返回 (没有对应上、原样保留的已记录动作, 新安排每个动作对应的已记录动作或 None)。已记录的动作一个都不丢"""
+    free = list(logged)
+    matched = []
+    for ex in exercises:
+        row = next((r for r in free if r["name"] == ex["name"]), None)
+        if row is not None:
+            free.remove(row)
+        matched.append(row)
+    return free, matched
 
 
 # 一次训练里的四类内容，按这个顺序做
@@ -528,11 +556,13 @@ def update_exercise(exercise_id: int, fields: dict) -> dict:
     if "kind" in updates and updates["kind"] not in KINDS:
         raise ValueError(f"动作类型只能是 {KINDS}")
     with connect() as conn:
+        _write_lock(conn)
         row = conn.execute(
             "SELECT session_id FROM session_exercise WHERE id = ?", (exercise_id,)
         ).fetchone()
         if not row:
             raise NotFound(f"动作 {exercise_id} 不存在")
+        _require_open(conn, row["session_id"])
         if updates:
             assignments = ", ".join(f"{col} = ?" for col in updates)
             conn.execute(
@@ -545,11 +575,13 @@ def update_exercise(exercise_id: int, fields: dict) -> dict:
 
 def remove_exercise(exercise_id: int) -> dict:
     with connect() as conn:
+        _write_lock(conn)
         row = conn.execute(
             "SELECT session_id FROM session_exercise WHERE id = ?", (exercise_id,)
         ).fetchone()
         if not row:
             raise NotFound(f"动作 {exercise_id} 不存在")
+        _require_open(conn, row["session_id"])
         conn.execute("DELETE FROM session_exercise WHERE id = ?", (exercise_id,))
         _touch(conn, row["session_id"])
     return get_session(row["session_id"])
@@ -575,6 +607,7 @@ def log_set(exercise_id: int, weight: float, reps: int, rpe: float | None = None
 
 def delete_set(set_id: int) -> dict:
     with connect() as conn:
+        _write_lock(conn)
         row = conn.execute(
             "SELECT e.session_id FROM set_log s JOIN session_exercise e ON e.id = s.exercise_id "
             "WHERE s.id = ?",
@@ -582,14 +615,19 @@ def delete_set(set_id: int) -> dict:
         ).fetchone()
         if not row:
             raise NotFound(f"组 {set_id} 不存在")
+        _require_open(conn, row["session_id"])
         conn.execute("DELETE FROM set_log WHERE id = ?", (set_id,))
         _touch(conn, row["session_id"])
     return get_session(row["session_id"])
 
 
 def finish_session(session_id: int, notes: str | None = None) -> dict:
-    get_session(session_id)
     with connect() as conn:
+        # 和取消那天互斥：取消了的训练不能再标记完成（App 里可能还留着旧的 id）
+        _write_lock(conn)
+        if not conn.execute("SELECT 1 FROM session WHERE id = ?", (session_id,)).fetchone():
+            raise NotFound(f"训练 {session_id} 不存在")
+        _require_open(conn, session_id)
         conn.execute(
             "UPDATE session SET status = 'done', finished_at = ?, notes = COALESCE(?, notes) WHERE id = ?",
             (clock.stamp(), notes, session_id),

@@ -16,6 +16,7 @@ from app import stats  # noqa: E402
 
 SYD = "Australia/Sydney"
 BENCH = [{"name": "杠铃卧推", "kind": "strength", "sets": 3, "reps": "8", "weight": 60}]
+SQUAT = {"name": "深蹲", "kind": "strength", "sets": 3, "reps": "5", "weight": 80}
 
 
 def at(*args):
@@ -169,6 +170,38 @@ class CancellationTest(unittest.TestCase):
         self.assertEqual(svc.count_sets(ex_id), 0)
         self.assertEqual(svc.get_session(s["id"])["status"], "cancelled")
 
+    def test_cached_ids_cannot_edit_or_finish_cancelled_session(self):
+        # App 里还留着取消前的训练：改动作、删动作、点完成都不能改到已经取消的训练
+        s = svc.create_session("上肢", BENCH + [SQUAT])
+        ex_id, ex2_id = (e["id"] for e in s["exercises"])
+        svc.cancel_day("2026-10-30")
+        for fn in (lambda: svc.update_exercise(ex_id, {"weight": 70}),
+                   lambda: svc.remove_exercise(ex2_id),
+                   lambda: svc.finish_session(s["id"], "练完了")):
+            with self.assertRaises(ValueError):
+                fn()
+        after = svc.get_session(s["id"])
+        self.assertEqual((after["status"], after["finished_at"], after["notes"]), ("cancelled", None, ""))
+        self.assertEqual([(e["id"], e["target_weight"]) for e in after["exercises"]], [(ex_id, 60), (ex2_id, 80)])
+        self.assertTrue(svc.is_cancelled("2026-10-30"))
+        # 恢复那一天也不会让旧的这次训练重新可改：要重新开始训练
+        svc.restore_day("2026-10-30")
+        with self.assertRaises(ValueError):
+            svc.finish_session(s["id"])
+        self.assertEqual(svc.get_session(s["id"])["status"], "cancelled")
+
+    def test_replan_keeps_every_logged_duplicate(self):
+        # 同一个动作做了两次（两条同名的动作）、都记过组：重排时两条都保留，组一个不丢
+        s = svc.create_session("上肢", BENCH + BENCH + [SQUAT])
+        first, second, squat = (e["id"] for e in s["exercises"])
+        svc.log_set(first, 60, 8)
+        svc.log_set(second, 50, 10)
+        out = svc.replan_session(s["id"], "上肢", [dict(BENCH[0], weight=62.5)], day_index=4,
+                                 program_id=self.program["id"])
+        self.assertEqual([(e["id"], e["target_weight"], [st["reps"] for st in e["sets"]]) for e in out["exercises"]],
+                         [(second, 60, [10]), (first, 62.5, [8])])
+        self.assertIsNone(svc.get_exercise(squat))
+
     def test_cancel_and_record_race_is_consistent(self):
         for _ in range(8):
             svc.restore_day("2026-10-30")
@@ -217,9 +250,111 @@ class CancellationTest(unittest.TestCase):
         db.use(mine)
 
 
+class InterleavingTest(unittest.TestCase):
+    """固定的并发顺序：这里的服务函数开始拿写锁之前，另一个请求（另一个数据库连接）刚好提交了修改。
+    服务函数必须在拿到写锁之后才读状态、做检查，不能用拿锁之前读到的旧状态"""
+
+    def setUp(self):
+        fresh_db()
+        self._clock = clock.using(SYD, at(2026, 10, 29, 23, 0))  # 悉尼 10-30 10:00
+        self._clock.__enter__()
+        self.program = make_program()
+
+    def tearDown(self):
+        self._clock.__exit__(None, None, None)
+
+    @staticmethod
+    def commit_before_lock(other_request):
+        real = svc._write_lock
+        pending = [other_request]
+
+        def lock(conn):
+            if pending and not conn.in_transaction:
+                pending.pop()()  # 另一个连接写入并提交（它自己拿锁时 pending 已经空了）
+            real(conn)
+        return mock.patch.object(svc, "_write_lock", lock)
+
+    def test_set_logged_just_before_replan_lock_is_kept(self):
+        s = svc.create_session("上肢", BENCH)
+        ex_id = s["exercises"][0]["id"]
+        with self.commit_before_lock(lambda: svc.log_set(ex_id, 60, 8)):
+            out = svc.replan_session(s["id"], "下肢", [SQUAT], day_index=4, program_id=self.program["id"])
+        self.assertEqual([(e["id"], len(e["sets"])) for e in out["exercises"]][0], (ex_id, 1))
+        self.assertEqual([e["name"] for e in out["exercises"]], ["杠铃卧推", "深蹲"])
+        self.assertEqual(svc.count_sets(ex_id), 1)
+        # 已经记录过：保留原来的日期、day_index、program_id
+        self.assertEqual((out["date"], out["day_index"], out["program_id"]), ("2026-10-30", None, None))
+
+    def test_prior_day_session_logged_just_before_lock_keeps_identity(self):
+        with clock.using(SYD, at(2026, 10, 28, 23, 0)):  # 10-29 开始，还没记录
+            old = svc.create_session("旧的", BENCH, day_index=3)
+        ex_id = old["exercises"][0]["id"]
+        svc.cancel_day("2026-10-30")
+        with self.commit_before_lock(lambda: svc.log_set(ex_id, 60, 8)):
+            with self.assertRaises(ValueError):
+                ai._run_tool("set_today_session", {"title": "上肢", "day_index": 4, "exercises": [SQUAT]})
+        s = svc.get_session(old["id"])
+        self.assertEqual((s["date"], s["day_index"], s["status"], s["title"]), ("2026-10-29", 3, "active", "旧的"))
+        self.assertEqual([(e["id"], len(e["sets"])) for e in s["exercises"]], [(ex_id, 1)])
+        self.assertTrue(svc.is_cancelled("2026-10-30"))  # 没改成，今天的取消标记不动
+
+    def test_cancel_committed_just_before_finish_wins(self):
+        s = svc.create_session("上肢", BENCH)
+        with self.commit_before_lock(lambda: svc.cancel_day("2026-10-30")):
+            with self.assertRaises(ValueError):
+                svc.finish_session(s["id"])
+        after = svc.get_session(s["id"])
+        self.assertEqual((after["status"], after["finished_at"]), ("cancelled", None))
+        self.assertTrue(svc.is_cancelled("2026-10-30"))
+
+    def test_cancel_committed_just_before_edit_wins(self):
+        s = svc.create_session("上肢", BENCH)
+        ex_id = s["exercises"][0]["id"]
+        with self.commit_before_lock(lambda: svc.cancel_day("2026-10-30")):
+            with self.assertRaises(ValueError):
+                svc.update_exercise(ex_id, {"weight": 70})
+        self.assertEqual(svc.get_exercise(ex_id)["target_weight"], 60)
+        self.assertEqual(svc.get_session(s["id"])["status"], "cancelled")
+
+    def test_finish_committed_just_before_cancel_is_kept(self):
+        # 反过来：先完成了，再取消那一天，完成的训练和它的组都不受影响
+        s = svc.create_session("上肢", BENCH)
+        ex_id = s["exercises"][0]["id"]
+        svc.log_set(ex_id, 60, 8)
+        with self.commit_before_lock(lambda: svc.finish_session(s["id"])):
+            svc.cancel_day("2026-10-30")
+        after = svc.get_session(s["id"])
+        self.assertEqual((after["status"], len(after["exercises"][0]["sets"])), ("done", 1))
+
+
 class BusinessDateTest(unittest.TestCase):
     def setUp(self):
         fresh_db()
+
+    def finished_at(self, instant):
+        with clock.using(SYD, instant):
+            s = svc.create_session("上肢", BENCH)
+            svc.log_set(s["exercises"][0]["id"], 60, 8)
+            svc.finish_session(s["id"])
+        return s["id"]
+
+    def test_recent_finish_window_counts_real_hours_across_dst_start(self):
+        # 悉尼 2026-10-04 02:00 夏令时开始。UTC 10-03 09:30 完成（悉尼 19:30 +10）
+        sid = self.finished_at(at(2026, 10, 3, 9, 30))
+        with clock.using(SYD, at(2026, 10, 4, 1, 0)):  # 悉尼 12:00 +11：墙上差 16.5 小时，实际 15.5 小时
+            self.assertEqual(svc.get_current_session()["id"], sid)
+        with clock.using(SYD, at(2026, 10, 4, 1, 29)):  # 实际 15 小时 59 分
+            self.assertEqual(svc.get_current_session()["id"], sid)
+        with clock.using(SYD, at(2026, 10, 4, 1, 31)):  # 实际 16 小时 1 分
+            self.assertIsNone(svc.get_current_session())
+
+    def test_recent_finish_window_counts_real_hours_across_dst_end(self):
+        # 悉尼 2026-04-05 03:00 夏令时结束。UTC 04-04 09:00 完成（悉尼 20:00 +11）
+        sid = self.finished_at(at(2026, 4, 4, 9, 0))
+        with clock.using(SYD, at(2026, 4, 5, 0, 59)):  # 实际 15 小时 59 分
+            self.assertEqual(svc.get_current_session()["id"], sid)
+        with clock.using(SYD, at(2026, 4, 5, 1, 30)):  # 悉尼 11:30 +10：墙上差 15.5 小时，实际 16.5 小时
+            self.assertIsNone(svc.get_current_session())
 
     def test_sydney_after_midnight_while_utc_is_previous_day(self):
         with clock.using(SYD, at(2026, 10, 30, 13, 30)):  # UTC 10-30 13:30 = 悉尼 10-31 00:30（夏令时 +11）
@@ -372,10 +507,10 @@ class ChatIsolationTest(unittest.TestCase):
             script = Script(plan("read_only"), say("早上好"))
             with mock.patch.object(ai, "_complete", script):
                 out = ai.chat("coach", "早")
-            self.assertEqual(out["reply"], "早上好")
+            self.assertEqual(out["reply"], "早上好\n\n" + ai.READ_ONLY_FOOTER)
             for call in script.calls:
                 self.assertNotIn("昨天：取消明天的训练", str(call["input"]))
-            self.assertEqual([m["content"] for m in svc.chat_history("coach")], ["早", "早上好"])
+            self.assertEqual([m["content"] for m in svc.chat_history("coach")], ["早", out["reply"]])
 
 
 try:
