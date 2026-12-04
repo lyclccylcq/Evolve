@@ -28,8 +28,14 @@ def image_data(size=(24, 16), format="JPEG", **kwargs):
 
 class PhotoApiTest(unittest.TestCase):
     def setUp(self):
+        fixed_now = datetime(2026, 12, 4, 4, 0, tzinfo=timezone.utc)
+        self.clock = clock.using("Asia/Shanghai", fixed_now)
+        self.clock.__enter__()
+        self.addCleanup(self.clock.__exit__, None, None, None)
+        bind = clock.bind
         self.directory = Path(tempfile.mkdtemp(prefix="photo-api-", dir=TMP))
         self.patches = [
+            mock.patch.object(clock, "bind", side_effect=lambda zone, now=None: bind(zone, now or fixed_now)),
             mock.patch.object(users, "USERS_FILE", write_users_file()),
             mock.patch.object(users, "USERS_DIR", self.directory / "users"),
             mock.patch.object(users, "_cache", (-1.0, {})),
