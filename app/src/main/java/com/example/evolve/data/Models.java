@@ -467,6 +467,16 @@ public final class Models {
         public double fatG;
     }
 
+    public static class PhotoChatRequest {
+        public final String message;
+        public final String imageBase64;
+
+        public PhotoChatRequest(String message, String imageBase64) {
+            this.message = message;
+            this.imageBase64 = imageBase64;
+        }
+    }
+
     public static class ChatRequest {
         public final String message;
 

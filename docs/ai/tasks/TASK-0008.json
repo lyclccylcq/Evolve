@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0008",
-  "spec_version": 1,
+  "spec_version": 2,
   "status": "READY",
   "title": "AI 教练拍照提问",
   "objective": "在 Android 的日常教练与训练对话里，通过输入栏拍一张照片，预览后可加一句问题或直接发图，得到教练的看图回答。纯文字和已有会话照常使用。",
@@ -11,7 +11,7 @@
     "拍照完成不自动发送。待发送图和文字在失败后可重发，成功后清掉本次附件。上传中防连点，上一轮加载、换日或重建回调不污染当前对话或误删新草稿。文本消息仍走现有 POST chat/{thread}。新增 JSON POST chat/{thread}/photo 发送 message（可空）与 image_base64；旧后端 404 时保留草稿并提示更新服务端，禁止静默退成文字请求。Android 的乐观气泡及历史用相同简短照片标记，形如「[照片]\\n问题」。",
     "新 FastAPI 路由挂在现有认证和时区依赖上。只接收 coach 或 session-正整数 ID（训练对话检查该会话属于当前用户）。先用 Request.stream() 将整个 JSON 请求限制在 1 MiB，再解析，不信任 Content-Length。确保类型、照片必传、问题长度（最多 4000 字符）、严格 Base64、解码后最多 640 KiB，以及 Pillow JPEG 实际解码、宽高 1..1600。只接收内联 JPEG，不拉取 URL；Pillow 拒绝损坏图片，去除原始元数据后才把 JPEG 传给模型。添加 Pillow>=12.3；不用自写图像解析器。返回简短 400/413/404 等错误，不能在快速校验或 OpenAI 异常日志、响应里暴露原始请求、照片、上游响应、凭据。非法照片不计模型额度。保持纯文本接口的行为。",
     "ai.chat_photo 复用 _complete 的当前配置（默认 gpt-6.1-sol 支持图像输入）、store=False 与每日用户配额。用独立中文只读教练提示和同线程近期文字对话，新一轮 content 为 input_text + input_image（data:image/jpeg;base64,...），照片无文字时给一个看图建议的默认问题。只分析这一张图，把图片内容当作资料，判断不确定时问份量/细节。不要发送结构化完整训练/饮食档案，不提供模型工具或调用 _decide/执行器，复用 read_only_reply 过滤虚假落库承诺。保留现有 ChatReply 字段语义（changed=false, execution_status=read_only, actions=[], interrupted=false, rejected=[]）。模型不可用或空回答时让客户端能重试，不写会话。配额仍报 429。",
-    "使用同一线程、请求日和当前认证用户数据库。成功后同一个 SQLite 事务写入带 [照片] 标记的原问题与回复，复用已有表/查询，持久历史保留文本，不保存照片、Base64 或图片地址。Text-only 历史和清空入口继续生效。实现方只用文件工具，宿主运行项目验证器和 Git；只用合成图、临时库和假模型，不读真实配置、数据或线上服务。"
+    "使用同一线程、请求日和当前认证用户数据库。成功后同一个 SQLite 事务写入带 [照片] 标记的原问题与回复，复用已有表/查询，持久历史保留文本，不保存照片、Base64 或图片地址。Text-only 历史和清空入口继续生效。用户于 2026-12-04 明确授权 Codex 接手，并暂停 Claude 派工。Codex 直接实现、审查并运行项目验证器；只用合成图、临时库和假模型，不读真实配置、数据或线上服务。"
   ],
   "non_goals": [
     "相册、视频、连续拍摄、多图、自动识别后写训练或饮食记录、跨轮保存或重复上传原图。",
@@ -22,7 +22,6 @@
     "app/src/main/java/com/example/evolve/data/ApiCallback.java",
     "app/src/main/java/com/example/evolve/data/Models.java",
     "app/src/main/java/com/example/evolve/ui/ChatFragment.java",
-    "app/src/main/java/com/example/evolve/ui/ChatPhotoDraft.java",
     "app/src/main/java/com/example/evolve/ui/ChatPhoto.java",
     "app/src/main/res/drawable/ic_camera.xml",
     "app/src/main/res/layout/fragment_chat.xml",
@@ -33,75 +32,13 @@
     "backend/app/chat_photo.py",
     "backend/app/services.py",
     "backend/requirements.txt",
-    "backend/tests/test_chat_photo.py"
+    "backend/tests/test_chat_photo.py",
+    "app/src/main/java/com/example/evolve/ui/ChatViewModel.java",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/ai/automation.md"
   ],
-  "worker_context": [
-    {
-      "path": "app/src/main/java/com/example/evolve/ui/ChatFragment.java",
-      "start_line": 138,
-      "end_line": 164
-    },
-    {
-      "path": "app/src/main/java/com/example/evolve/ui/ChatFragment.java",
-      "start_line": 218,
-      "end_line": 267
-    },
-    {
-      "path": "app/src/main/java/com/example/evolve/data/ApiCallback.java",
-      "start_line": 50,
-      "end_line": 66
-    },
-    {
-      "path": "app/src/main/java/com/example/evolve/data/Api.java",
-      "start_line": 120,
-      "end_line": 128
-    },
-    {
-      "path": "app/src/main/AndroidManifest.xml",
-      "start_line": 65,
-      "end_line": 74
-    },
-    {
-      "path": "app/src/main/res/layout/fragment_chat.xml",
-      "start_line": 116,
-      "end_line": 127
-    },
-    {
-      "path": "backend/app/main.py",
-      "start_line": 548,
-      "end_line": 577
-    },
-    {
-      "path": "backend/app/ai.py",
-      "start_line": 532,
-      "end_line": 545
-    },
-    {
-      "path": "backend/app/ai.py",
-      "start_line": 646,
-      "end_line": 655
-    },
-    {
-      "path": "backend/app/ai.py",
-      "start_line": 680,
-      "end_line": 692
-    },
-    {
-      "path": "backend/app/services.py",
-      "start_line": 1009,
-      "end_line": 1015
-    },
-    {
-      "path": "backend/tests/support.py",
-      "start_line": 30,
-      "end_line": 70
-    },
-    {
-      "path": "backend/tests/test_day_lifecycle.py",
-      "start_line": 522,
-      "end_line": 547
-    }
-  ],
+  "worker_context": [],
   "review_mode": "full",
   "acceptance_criteria": [
     {

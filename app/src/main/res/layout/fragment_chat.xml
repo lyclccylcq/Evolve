@@ -6,6 +6,7 @@
     android:orientation="vertical">
 
     <LinearLayout
+        android:id="@+id/chat_header"
         style="@style/Evolve.Header"
         android:paddingBottom="8dp">
 
@@ -100,6 +101,7 @@
     </FrameLayout>
 
     <HorizontalScrollView
+        android:id="@+id/suggestion_strip"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:scrollbars="none">
@@ -114,6 +116,71 @@
     </HorizontalScrollView>
 
     <LinearLayout
+        android:id="@+id/photo_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_input"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="8dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/photo_preview"
+            android:layout_width="80dp"
+            android:layout_height="80dp"
+            android:contentDescription="@string/chat_photo_preview"
+            android:scaleType="fitCenter" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/photo_usage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/chat_photo_usage"
+                android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/retake_photo"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:text="@string/chat_photo_retake" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/remove_photo"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:text="@string/chat_photo_remove" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/photo_processing"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="24dp"
+        android:paddingVertical="8dp"
+        android:text="@string/chat_photo_processing"
+        android:textAppearance="@style/TextAppearance.Evolve.Secondary"
+        android:visibility="gone" />
+
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="16dp"
@@ -123,8 +190,16 @@
         android:gravity="bottom"
         android:orientation="horizontal"
         android:paddingVertical="5dp"
-        android:paddingStart="18dp"
+        android:paddingStart="5dp"
         android:paddingEnd="5dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/camera_button"
+            style="@style/Widget.Evolve.IconButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/chat_photo_take"
+            app:icon="@drawable/ic_camera" />
 
         <EditText
             android:id="@+id/input"
@@ -132,9 +207,10 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:background="@null"
-            android:hint="和教练说点什么…"
+            android:hint="@string/chat_question"
             android:importantForAutofill="no"
             android:inputType="textMultiLine|textCapSentences"
+            android:saveEnabled="false"
             android:maxLines="5"
             android:minHeight="42dp"
             android:paddingVertical="10dp"
@@ -144,8 +220,8 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/send_button"
             style="@style/Widget.Material3.Button.IconButton.Filled"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginStart="6dp"
             android:contentDescription="发送"
             android:insetLeft="0dp"

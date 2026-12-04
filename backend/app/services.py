@@ -1014,6 +1014,16 @@ def add_chat_message(thread: str, role: str, content: str, day: str | None = Non
         )
 
 
+def add_chat_exchange(thread: str, message: str, reply: str, day: str) -> None:
+    """一次成功的问答原子落库，失败时整对回滚。"""
+    stamp = clock.stamp()
+    with connect() as conn:
+        conn.executemany(
+            "INSERT INTO chat_message (thread, role, content, created_at, day) VALUES (?, ?, ?, ?, ?)",
+            [(thread, "user", message, stamp, day), (thread, "assistant", reply, stamp, day)],
+        )
+
+
 def clear_chat(thread: str) -> None:
     """日常对话只清今天的，以前的记录保留"""
     with connect() as conn:

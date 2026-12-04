@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from . import ai, clock, db, equipment, guides, services as svc, stats, training_review as review, users  # noqa: E402
+from . import ai, chat_photo, clock, db, equipment, guides, services as svc, stats, training_review as review, users  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 
@@ -566,6 +566,21 @@ def post_chat(thread: str, body: ChatBody) -> dict:
     except Exception as e:
         logging.exception("chat failed")
         raise HTTPException(502, f"AI 调用失败：{e}")
+
+
+@api.post("/chat/{thread}/photo")
+async def post_chat_photo(thread: str, request: Request) -> dict:
+    await run_in_threadpool(chat_photo.check_thread, thread)
+    body = await chat_photo.read_body(request)
+    message, image = await run_in_threadpool(chat_photo.validate, body)
+    try:
+        return await run_in_threadpool(ai.chat_photo, thread, message, image)
+    except ai.QuotaExceeded:
+        raise
+    except Exception as e:
+        # 上游异常可能包含带图请求，不记录异常文本、堆栈或模型响应。
+        logging.warning("photo chat failed (%s)", type(e).__name__)
+        raise HTTPException(502, "照片分析失败，请稍后重试") from None
 
 
 @api.delete("/chat/{thread}")

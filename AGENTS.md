@@ -1,5 +1,9 @@
 # Evolve：GPT 指导、审查与验证，Claude 实现
 
+## 当前临时执行方式（2026-12-04）
+
+用户要求暂时停用 Claude 派工流程，由 Codex 直接负责需求、实现、审查和验证，直至用户明确恢复 Claude。当前任务跳过 Claude doctor/start、会话交接和 open-history。继续保留任务记录、未提交工作、敏感数据限制以及项目验证要求。下文的 Claude 分工在此期间暂停。
+
 功能开发、修复和重构默认按 [工作流](docs/ai/automation.md) 执行。用户于 2026-10-29 要求采用与 Closure 相同的 GPT → Claude → GPT 分工，充分利用双方订阅额度。
 
 - 当前 Codex/GPT 会话负责理解需求、设计、任务 Spec、调度、独立审查和验证。本机 Claude Code 负责代码实现及成批修复。用户于 2026-10-29 选择向 CLI 自动串联靠拢，同时保留 **Claude 会话历史＋项目工作记录**。默认使用个人订阅 CLI、持久命名会话与独立工作树；不启动递归 Codex 或额外 GPT API。

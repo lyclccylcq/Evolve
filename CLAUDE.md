@@ -1,5 +1,7 @@
 # Evolve 实现约定
 
+> 2026-12-04 用户已临时切换为 Codex 直接实现和验证，Claude 派工暂停，直至用户明确恢复。当前执行方式以 AGENTS.md 顶部的临时约定为准。
+
 ## 角色与入口
 
 默认由当前 Codex/GPT 会话按 [工作流](docs/ai/automation.md) 规划、调度、审查和独立验证。Claude 在个人订阅 CLI 的持久命名会话及独立工作树中实现 READY Spec 与集中反馈，不填写自己的 GPT PASS，不改变验收标准。只使用文件工具实现，宿主负责执行测试、Git 和证据生成。复用同一 session UUID；不另开会话、子代理或工作流。

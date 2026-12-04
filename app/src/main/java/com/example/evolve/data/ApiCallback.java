@@ -65,7 +65,7 @@ public abstract class ApiCallback<T> implements Callback<T> {
         onError("连接服务器失败：" + t.getMessage());
     }
 
-    private static String errorMessage(Response<?> response) {
+    public static String errorMessage(Response<?> response) {
         if (response.code() == 401) return "口令错误，请到「服务器设置」里检查";
         try (ResponseBody body = response.errorBody()) {
             if (body != null) {

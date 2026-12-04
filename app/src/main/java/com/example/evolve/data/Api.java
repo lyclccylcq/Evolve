@@ -123,6 +123,9 @@ public interface Api {
     @POST("chat/{thread}")
     Call<Models.ChatReply> chat(@Path("thread") String thread, @Body Models.ChatRequest body);
 
+    @POST("chat/{thread}/photo")
+    Call<Models.ChatReply> chatPhoto(@Path("thread") String thread, @Body Models.PhotoChatRequest body);
+
     @DELETE("chat/{thread}")
     Call<Models.Ok> clearChat(@Path("thread") String thread);
 }
