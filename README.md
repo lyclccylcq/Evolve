@@ -4,7 +4,7 @@ AI 教练驱动的个人健身 App：记录训练（动作 / 重量 / 组数）�
 
 Android 客户端（Java）+ 自建后端（Python FastAPI + SQLite）+ OpenAI function calling（Responses API），部署在 Google Cloud。
 
-后续更新按[产品需求与更新计划 1.0](docs/requirements/evolve-update-requirements-v1.0.md)推进，使用固定需求编号拆分工单并记录验收结果。
+后续更新按[产品需求与更新计划](https://github.com/lyclccylcq/Evolve-docs/blob/main/docs/requirements/evolve-update-requirements-v1.0.md)推进，使用固定需求编号拆分工单并记录验收结果；需求和调研统一在[独立文档仓库 Evolve-docs](https://github.com/lyclccylcq/Evolve-docs)维护。
 
 <table>
   <tr>
