@@ -180,4 +180,51 @@ public class RestDeadlineTest {
         assertEquals(90_000 + RestDeadline.LOCK_GRACE_MS, RestDeadline.countdownLockTimeout(100_000, 10_000));
         assertEquals(RestDeadline.LOCK_MAX_MS, RestDeadline.countdownLockTimeout(Long.MAX_VALUE / 2, 0));
     }
+
+    @Test
+    public void countdownLockOutlastsDeadlineSoTickCanDeliverWhenAlarmIsDeferred() {
+        long now = 10_000;
+        for (long rest : new long[]{30_000, 90_000, 180_000, 600_000}) {
+            assertTrue(now + RestDeadline.countdownLockTimeout(now + rest, now) > now + rest);
+        }
+    }
+
+    @Test
+    public void alarmClockKeepsRemainingDurationWhenWallClockChanges() {
+        long deadline = 130_000;
+        long elapsed = 10_000;
+        long wall = 1_800_000_000_000L;
+        assertEquals(wall + 120_000, RestDeadline.alarmClockTime(deadline, elapsed, wall));
+        assertEquals(wall + 3_600_000 + 90_000,
+                RestDeadline.alarmClockTime(deadline, elapsed + 30_000, wall + 3_600_000));
+        assertEquals(wall - 3_600_000 + 90_000,
+                RestDeadline.alarmClockTime(deadline, elapsed + 30_000, wall - 3_600_000));
+        assertEquals(wall, RestDeadline.alarmClockTime(deadline, deadline + 1, wall));
+    }
+
+    @Test
+    public void describeDeliverySeparatesOnTimeFromLate() {
+        assertEquals("闹钟送达，准时", RestDeadline.describeDelivery(true, 120));
+        // 到点前就送达不会发生，万一时钟有偏差也不算晚
+        assertEquals("闹钟送达，准时", RestDeadline.describeDelivery(true, -50));
+        assertEquals("闹钟送达，准时", RestDeadline.describeDelivery(true, RestDeadline.ON_TIME_MS - 1));
+        assertEquals("闹钟送达，晚了 2 秒", RestDeadline.describeDelivery(true, RestDeadline.ON_TIME_MS));
+        assertEquals("计时服务或训练页送达，晚了 59 秒", RestDeadline.describeDelivery(false, 59_999));
+        // 不精确闹钟的典型表现：90 秒的休息被推迟 67 秒
+        assertEquals("闹钟送达，晚了 1 分 7 秒", RestDeadline.describeDelivery(true, 67_500));
+    }
+
+    @Test
+    public void exactAlarmAccessIsUserControlledOnlyWhereSystemLetsUserChangeIt() {
+        // Android 12 以前没有这个权限
+        assertFalse(RestDeadline.exactAlarmUserControlled(30, true));
+        // Android 12 用 SCHEDULE_EXACT_ALARM：允许或关掉都能去改
+        assertTrue(RestDeadline.exactAlarmUserControlled(31, true));
+        assertTrue(RestDeadline.exactAlarmUserControlled(32, false));
+        // Android 13 起 USE_EXACT_ALARM 安装时授予，系统授权页没有 Evolve
+        assertFalse(RestDeadline.exactAlarmUserControlled(33, true));
+        assertFalse(RestDeadline.exactAlarmUserControlled(36, true));
+        // 系统没认这个权限时才带用户去看看
+        assertTrue(RestDeadline.exactAlarmUserControlled(36, false));
+    }
 }

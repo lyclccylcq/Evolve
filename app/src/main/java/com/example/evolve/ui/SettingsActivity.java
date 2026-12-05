@@ -180,15 +180,21 @@ public class SettingsActivity extends AppCompatActivity {
             addRowDivider(b.timerContainer);
             exactAlarmRow = ItemMenuRowBinding.inflate(getLayoutInflater(), b.timerContainer, true);
             exactAlarmRow.title.setText("息屏准时提醒");
-            exactAlarmRow.getRoot().setOnClickListener(v -> BackgroundAccess.openExactAlarmSettings(this));
+            exactAlarmRow.getRoot().setOnClickListener(v -> {
+                if (BackgroundAccess.canChangeExactAlarmAccess(this)) BackgroundAccess.openExactAlarmSettings(this);
+            });
         }
     }
 
     private void renderExactAlarm() {
         if (exactAlarmRow == null) return;
-        exactAlarmRow.subtitle.setText(BackgroundAccess.canScheduleExactAlarms(this)
-                ? "已允许「闹钟和提醒」：息屏时休息结束也会准时震动"
-                : "没有允许「闹钟和提醒」，息屏较久时休息结束的震动可能晚到。点这里去开启");
+        exactAlarmRow.chevron.setVisibility(BackgroundAccess.canChangeExactAlarmAccess(this) ? View.VISIBLE : View.GONE);
+        String text = BackgroundAccess.canScheduleExactAlarms(this)
+                ? "系统闹钟可用：休息结束会发出提醒，休息期间系统可能显示闹钟图标"
+                : "没有允许「闹钟和提醒」，息屏时休息结束的震动可能晚到。点这里去开启";
+        // 这里写的是实际发生的情况，不只是权限状态：锁屏没感觉到震动时，看这一行就知道提醒是晚了还是准时到了
+        String last = RestAlarm.lastDeliveryText(this);
+        exactAlarmRow.subtitle.setText(last == null ? text : text + "\n" + last);
     }
 
     private void renderLockScreen() {

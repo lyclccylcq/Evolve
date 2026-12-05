@@ -9,9 +9,11 @@ final class RestDeadline {
     /** 整秒刷新和训练页不带代号，只认当前这一次休息 */
     static final long ANY = -1;
 
-    /** 没有休息在等提醒时，开着防睡眠锁的最短 / 最长时间 */
+    /** 倒计时唤醒锁的结束余量和最长持有时间 */
     static final long LOCK_GRACE_MS = 10_000;
     static final long LOCK_MAX_MS = 30 * 60_000L;
+    /** 到点后这么久以内送达都算准时：闹钟和整秒刷新本身有一点误差 */
+    static final long ON_TIME_MS = 2000;
 
     enum State { IDLE, ARMED, CONSUMED }
 
@@ -93,9 +95,31 @@ final class RestDeadline {
         return new RestDeadline(generation, endAt, label, bootId, State.CONSUMED);
     }
 
-    /** 没有精确闹钟权限时防睡眠锁开多久：到点后再留一点余量，总时长有上限，不会一直开着 */
+    /** 倒计时期间防睡眠锁开多久：到点后再留一点余量，总时长有上限，不会一直开着 */
     static long countdownLockTimeout(long endAt, long now) {
         long remaining = Math.max(0, endAt - now);
         return Math.min(remaining + LOCK_GRACE_MS, LOCK_MAX_MS);
+    }
+
+    /** 系统闹钟用墙上时钟；剩余时长仍以 elapsedRealtime 为准，改系统时间后重新换算。 */
+    static long alarmClockTime(long endAt, long elapsedNow, long wallNow) {
+        return wallNow + Math.max(0, endAt - elapsedNow);
+    }
+
+    /** 最近一次提醒怎么送达的：到点后晚了多久、是闹钟还是整秒刷新 / 训练页 */
+    static String describeDelivery(boolean byAlarm, long lateMs) {
+        String source = byAlarm ? "闹钟送达" : "计时服务或训练页送达";
+        if (lateMs < ON_TIME_MS) return source + "，准时";
+        long seconds = lateMs / 1000;
+        return source + "，晚了 " + (seconds < 60 ? seconds + " 秒" : seconds / 60 + " 分 " + seconds % 60 + " 秒");
+    }
+
+    /**
+     * 精确闹钟权限是不是用户在系统设置里说了算。Android 12 是 SCHEDULE_EXACT_ALARM（默认允许，可以关掉）；
+     * Android 13 起是安装时授予、收不回的 USE_EXACT_ALARM，系统的授权页没有 Evolve，只有系统没认它时才带用户去看看
+     */
+    static boolean exactAlarmUserControlled(int sdk, boolean canSchedule) {
+        if (sdk < 31) return false;
+        return sdk < 33 || !canSchedule;
     }
 }

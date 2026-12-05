@@ -101,6 +101,11 @@ public final class BackgroundAccess {
         return am != null && am.canScheduleExactAlarms();
     }
 
+    /** 用户能不能在系统设置里改这个权限；不能的话设置页这一行只显示状态，点了不跳转 */
+    public static boolean canChangeExactAlarmAccess(Context context) {
+        return RestDeadline.exactAlarmUserControlled(Build.VERSION.SDK_INT, canScheduleExactAlarms(context));
+    }
+
     /** 系统的「闹钟和提醒」授权页；打不开就去应用信息页 */
     public static void openExactAlarmSettings(Context context) {
         if (Build.VERSION.SDK_INT >= 31

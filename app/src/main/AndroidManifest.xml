@@ -10,9 +10,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- 息屏时休息结束也准时震动：到点用闹钟唤醒 CPU（不点亮屏幕）。Android 12 起精确闹钟要用户在设置里允许，
-         没允许时退回不精确的闹钟 + 倒计时期间有时限的防睡眠锁 -->
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- 息屏时休息结束也准时震动：到点用精确闹钟唤醒 CPU（不点亮屏幕）。
+         Android 14 起 SCHEDULE_EXACT_ALARM 默认不授予，用户不去系统设置里打开，就一直是不精确的闹钟，锁屏时提醒会晚到。
+         所以 Android 13 起用安装时自动授予、用户也收不回的 USE_EXACT_ALARM；Android 12 只认 SCHEDULE_EXACT_ALARM（默认允许，可以关掉）。
+         Google Play 只允许闹钟、日历类 App 声明 USE_EXACT_ALARM。Evolve 从自己的服务器分发，以后要上架 Play 得改回去 -->
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 计时通知显示成「实时活动」（Android 16 QPR1 起）：状态栏胶囊和锁屏顶部由系统显示倒计时 -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
@@ -60,7 +65,13 @@
         </service>
         <receiver
             android:name=".timer.RestAlarmReceiver"
-            android:exported="false" />
+            android:exported="false">
+            <!-- 系统改时或应用升级后，按剩余休息时长重设 alarm-clock -->
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

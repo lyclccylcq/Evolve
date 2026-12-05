@@ -19,6 +19,8 @@ import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.os.PowerManager;
+import android.util.Log;
 import android.text.format.DateUtils;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -326,7 +328,13 @@ public class TimerService extends Service {
         } else {
             vibrator = context.getSystemService(Vibrator.class);
         }
-        if (vibrator == null || !vibrator.hasVibrator()) return;
+        if (vibrator == null || !vibrator.hasVibrator()) {
+            Log.i("EvolveRest", "vibration unavailable");
+            return;
+        }
+        PowerManager power = context.getSystemService(PowerManager.class);
+        Log.i("EvolveRest", "vibration requested screenOff=" + (power != null && !power.isInteractive())
+                + " usage=alarm");
         long[] pattern = {0, 180, 120, 180};
         if (Build.VERSION.SDK_INT >= 33) {
             vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1),
@@ -350,7 +358,7 @@ public class TimerService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static PendingIntent openApp(Context context) {
+    static PendingIntent openApp(Context context) {
         Intent intent = new Intent(context, MainActivity.class)
                 .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);
