@@ -2,6 +2,8 @@ package com.example.evolve.data;
 
 import com.google.gson.annotations.SerializedName;
 
+import com.google.gson.annotations.SerializedName;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -458,6 +460,7 @@ public final class Models {
     }
 
     public static class MealRequest {
+        public String requestId;
         public String date;
         public String meal;
         public String description;
@@ -465,6 +468,21 @@ public final class Models {
         public double proteinG;
         public double carbsG;
         public double fatG;
+    }
+
+    public static class FoodEstimate {
+        public String name;
+        public double grams;
+        @SerializedName("calories_per_100g") public double caloriesPer100g;
+        @SerializedName("protein_per_100g") public double proteinPer100g;
+        @SerializedName("carbs_per_100g") public double carbsPer100g;
+        @SerializedName("fat_per_100g") public double fatPer100g;
+    }
+
+    public static class MealPhotoEstimate {
+        public List<FoodEstimate> foods = new ArrayList<>();
+        public String notes;
+        public boolean estimated;
     }
 
     public static class PhotoChatRequest {

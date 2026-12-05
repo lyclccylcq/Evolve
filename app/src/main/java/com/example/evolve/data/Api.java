@@ -111,6 +111,12 @@ public interface Api {
     @GET("diet")
     Call<Models.Diet> diet(@Query("date") String date);
 
+    @POST("diet/photo/estimate")
+    Call<Models.MealPhotoEstimate> estimateMealPhoto(@Body Models.PhotoChatRequest body);
+
+    @POST("meals/confirm")
+    Call<Models.Meal> confirmMeal(@Body Models.MealRequest body);
+
     @POST("meals")
     Call<Models.Meal> addMeal(@Body Models.MealRequest body);
 
