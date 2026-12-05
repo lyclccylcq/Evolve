@@ -4,6 +4,8 @@ AI 教练驱动的个人健身 App：记录训练（动作 / 重量 / 组数）�
 
 Android 客户端（Java）+ 自建后端（Python FastAPI + SQLite）+ OpenAI function calling（Responses API），部署在 Google Cloud。
 
+后续更新按[产品需求与更新计划 1.0](docs/requirements/evolve-update-requirements-v1.0.md)推进，使用固定需求编号拆分工单并记录验收结果。
+
 <table>
   <tr>
     <td><img src="docs/screenshots/training.png" width="180" alt="今日训练（周计划 + 组间休息）"></td>
