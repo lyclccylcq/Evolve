@@ -107,6 +107,9 @@ public class TimerService extends Service {
         createChannels(this);
         floating = new FloatingTimer(this);
         instance = this;
+        // startForegroundService 的请求可能还在排队，计时就已被跳过或到点。
+        // 先履行前台服务启动义务，再让 onStartCommand 按最新状态更新或停止。
+        showForegroundNotification();
     }
 
     @Override
@@ -144,13 +147,17 @@ public class TimerService extends Service {
         }
         // 开始休息、开始 / 暂停计时后，上一条提醒已经过时了；留着的话系统会把它和计时通知折叠成一组，看不到大字倒计时
         NotificationManagerCompat.from(this).cancel(ID_ALERT);
-        int type = Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0;
-        ServiceCompat.startForeground(this, ID_TIMER, buildNotification(), type);
+        showForegroundNotification();
         running = true;
         floating.update(pageVisible);
         handler.removeCallbacks(tick);
         tickDueAt = SystemClock.uptimeMillis();
         handler.post(tick);
+    }
+
+    private void showForegroundNotification() {
+        int type = Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0;
+        ServiceCompat.startForeground(this, ID_TIMER, buildNotification(), type);
     }
 
     /** 每到整秒一次：刷新悬浮窗，检查休息是否结束、计时是否到了目标 */

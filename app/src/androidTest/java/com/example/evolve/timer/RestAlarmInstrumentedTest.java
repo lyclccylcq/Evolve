@@ -45,7 +45,6 @@ public class RestAlarmInstrumentedTest {
         main(() -> {
             WorkoutTimer.get().skipRest(context);
             RestAlarm.sync(context, false, 0, "");
-            context.stopService(new Intent(context, TimerService.class));
         });
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         if (Build.VERSION.SDK_INT >= 31) {
@@ -74,6 +73,18 @@ public class RestAlarmInstrumentedTest {
         assertTrue(Math.abs(info.getTriggerTime() - RestDeadline.alarmClockTime(deadline,
                 SystemClock.elapsedRealtime(), System.currentTimeMillis())) < 500);
         main(() -> RestAlarm.sync(context, false, 0, ""));
+        assertNull(alarms.getNextAlarmClock());
+    }
+
+    @Test public void immediatelySkippingANewRestDoesNotLeaveAStartingForegroundService() throws Exception {
+        main(() -> {
+            WorkoutTimer.get().startRest(context, 60, "synthetic next set");
+            WorkoutTimer.get().skipRest(context);
+        });
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        Thread.sleep(1000);
+        assertEquals(WorkoutTimer.Mode.IDLE, WorkoutTimer.get().mode());
+        assertFalse(TimerService.isRunning());
         assertNull(alarms.getNextAlarmClock());
     }
 
