@@ -18,15 +18,18 @@ import retrofit2.Response;
 public abstract class ApiCallback<T> implements Callback<T> {
     private final Fragment fragment;
     private final Activity activity;
+    private final String account;
 
     protected ApiCallback(Fragment fragment) {
         this.fragment = fragment;
         this.activity = null;
+        this.account = ApiClient.accountKey(fragment.requireContext());
     }
 
     protected ApiCallback(Activity activity) {
         this.fragment = null;
         this.activity = activity;
+        this.account = ApiClient.accountKey(activity);
     }
 
     public abstract void onSuccess(T body);
@@ -43,13 +46,15 @@ public abstract class ApiCallback<T> implements Callback<T> {
     }
 
     private boolean alive() {
-        if (fragment != null) return fragment.isAdded() && fragment.getView() != null;
-        return activity != null && !activity.isFinishing() && !activity.isDestroyed();
+        Activity owner = fragment != null ? fragment.getActivity() : activity;
+        return owner != null && !owner.isFinishing() && !owner.isDestroyed()
+                && (fragment == null || (fragment.isAdded() && fragment.getView() != null))
+                && account.equals(ApiClient.accountKey(owner));
     }
 
     @Override
     public final void onResponse(Call<T> call, Response<T> response) {
-        if (!alive()) return;
+        if (!alive() || (call != null && call.isCanceled())) return;
         onFinally();
         if (response.isSuccessful()) {
             onSuccess(response.body());
@@ -60,13 +65,13 @@ public abstract class ApiCallback<T> implements Callback<T> {
 
     @Override
     public final void onFailure(Call<T> call, Throwable t) {
-        if (!alive()) return;
+        if (!alive() || call.isCanceled()) return;
         onFinally();
         onError("连接服务器失败：" + t.getMessage());
     }
 
     public static String errorMessage(Response<?> response) {
-        if (response.code() == 401) return "口令错误，请到「服务器设置」里检查";
+        if (response.code() == 401) return "访问口令无效，请检查原口令，或联系管理员重置后重新登录";
         try (ResponseBody body = response.errorBody()) {
             if (body != null) {
                 JsonElement detail = JsonParser.parseString(body.string()).getAsJsonObject().get("detail");

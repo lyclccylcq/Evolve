@@ -26,6 +26,7 @@ public final class ApiClient {
 
     private static Api cached;
     private static String cachedKey;
+    private static OkHttpClient cachedHttp;
 
     private ApiClient() {}
 
@@ -38,6 +39,7 @@ public final class ApiClient {
      *  调试包允许不填口令（本地后端可以不设口令） */
     public static boolean isConfigured(Context context) {
         return hasServer(context)
+                && !Prefs.isSignedOut(context)
                 && (BuildConfig.DEBUG || !Prefs.token(context).trim().isEmpty());
     }
 
@@ -47,10 +49,24 @@ public final class ApiClient {
         String token = Prefs.token(context);
         String key = baseUrl + "|" + token;
         if (cached == null || !key.equals(cachedKey)) {
-            cached = build(baseUrl, token);
+            clearSession();
+            cachedHttp = httpClient(token);
+            cached = build(baseUrl, cachedHttp);
             cachedKey = key;
         }
         return cached;
+    }
+
+    /** 只用于内存中的身份比较，不能写日志、Bundle 或证据。 */
+    public static String accountKey(Context context) {
+        return baseUrl(Prefs.serverUrl(context)) + "\n" + Prefs.token(context);
+    }
+
+    public static synchronized void clearSession() {
+        if (cachedHttp != null) cachedHttp.dispatcher().cancelAll();
+        cached = null;
+        cachedKey = null;
+        cachedHttp = null;
     }
 
     /** 把用户输入的地址规范成 ".../api/"，无效时返回 null。 */
@@ -64,7 +80,11 @@ public final class ApiClient {
     }
 
     public static Api build(String baseUrl, String token) {
-        OkHttpClient http = new OkHttpClient.Builder()
+        return build(baseUrl, httpClient(token));
+    }
+
+    private static OkHttpClient httpClient(String token) {
+        return new OkHttpClient.Builder()
                 .connectTimeout(10, TimeUnit.SECONDS)
                 // AI 规划和聊天可能要几十秒；改训练要连续调用好几次工具，超时太短的话
                 // 服务器其实改完了、App 却显示失败，用户重发又改一遍
@@ -78,6 +98,9 @@ public final class ApiClient {
                     return chain.proceed(req.build());
                 })
                 .build();
+    }
+
+    private static Api build(String baseUrl, OkHttpClient http) {
         return new Retrofit.Builder()
                 .baseUrl(baseUrl)
                 .client(http)

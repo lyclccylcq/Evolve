@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:paddingHorizontal="24dp" android:paddingTop="12dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="退出只清除这台手机的登录状态和本机计时，服务器上的训练、饮食和聊天记录会保留。重新登录需要原访问口令；丢失时请联系管理员重置。"
+        android:lineSpacingExtra="3dp" android:textAppearance="@style/TextAppearance.Evolve.Body" />
+    <com.google.android.material.checkbox.MaterialCheckBox android:id="@+id/saved_token_check"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+        android:text="我已保存访问口令，知道如何重新登录" />
+</LinearLayout>

@@ -53,6 +53,14 @@ final class ChatPhoto {
         if (file != null) file.delete();
     }
 
+    static void clearDrafts(Context context) {
+        File[] files = directory(context).listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (file.getName().matches("(?:capture|ready)-[a-f0-9-]{36}\\.jpg")) delete(file);
+        }
+    }
+
     static File prepare(Context context, File source) throws IOException {
         Bitmap bitmap = null;
         File result = null;

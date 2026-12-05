@@ -1,5 +1,6 @@
 package com.example.evolve.ui;
 
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.text.Editable;
@@ -23,7 +24,7 @@ import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
 import com.example.evolve.data.Prefs;
 import com.example.evolve.databinding.ActivitySettingsBinding;
-import com.example.evolve.databinding.DialogJoinBinding;
+import com.example.evolve.databinding.DialogSignOutBinding;
 import com.example.evolve.databinding.ItemMenuRowBinding;
 import com.example.evolve.timer.BackgroundAccess;
 import com.example.evolve.timer.FloatingTimer;
@@ -34,6 +35,8 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.Calendar;
+import java.util.Map;
+import retrofit2.Call;
 
 /** 设置：服务器、训练计时（悬浮窗）、外观（日间 / 夜间）、数据管理。 */
 public class SettingsActivity extends AppCompatActivity {
@@ -52,6 +55,7 @@ public class SettingsActivity extends AppCompatActivity {
     private ItemMenuRowBinding lockRow;
     private ItemMenuRowBinding backgroundRow;
     private ItemMenuRowBinding exactAlarmRow;
+    private Call<Map<String, String>> verification;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,12 +69,10 @@ public class SettingsActivity extends AppCompatActivity {
         b.tokenInput.setText(Prefs.token(this));
         b.testButton.setOnClickListener(v -> test());
         b.joinButton.setOnClickListener(v -> showJoin());
-        b.saveButton.setOnClickListener(v -> {
-            if (baseUrl() == null) return;
-            Prefs.save(this, text(b.urlInput.getText()), text(b.tokenInput.getText()));
-            Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show();
-            finish();
-        });
+        b.saveButton.setOnClickListener(v -> saveAccount());
+        b.guideButton.setOnClickListener(v -> startActivity(new Intent(this, QuickStartActivity.class)));
+        b.signOutButton.setOnClickListener(v -> showSignOut());
+        b.signOutButton.setEnabled(!Prefs.token(this).isEmpty());
 
         b.floatingRow.setOnClickListener(v -> toggleFloatingTimer());
         buildTimerRows();
@@ -109,45 +111,70 @@ public class SettingsActivity extends AppCompatActivity {
         });
     }
 
-    /** 用邀请码加入：服务器新建账号并返回口令，直接保存，用户不用看到口令 */
-    private void showJoin() {
+    private void saveAccount() {
         String url = baseUrl();
         if (url == null) return;
-        DialogJoinBinding j = DialogJoinBinding.inflate(getLayoutInflater());
-        if (!text(b.tokenInput.getText()).isEmpty()) {
-            j.note.setText("已经填了访问口令。用邀请码加入会换成一个新账号，原来账号的数据还在服务器上，但这台手机就看不到了。");
+        String server = text(b.urlInput.getText());
+        String token = text(b.tokenInput.getText());
+        if (token.isEmpty()) {
+            if (!Prefs.token(this).isEmpty()) showSignOut();
+            else Toast.makeText(this, "请输入原访问口令，或使用邀请码创建账号", Toast.LENGTH_LONG).show();
+            return;
         }
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
-                .setTitle("用邀请码加入")
-                .setView(j.getRoot())
-                .setNegativeButton("取消", null)
-                .setPositiveButton("加入", null)
-                .show();
-        Button join = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        // 自己处理点击，填错时对话框不关
-        join.setOnClickListener(v -> {
-            String code = text(j.codeInput.getText());
-            String name = text(j.nameInput.getText());
-            if (code.isEmpty() || name.isEmpty()) {
-                Toast.makeText(this, "邀请码和名字都要填", Toast.LENGTH_SHORT).show();
-                return;
+        accountBusy(true);
+        verification = ApiClient.build(url, token).profile();
+        verification.enqueue(new ApiCallback<Map<String, String>>(this) {
+            @Override public void onFinally() { verification = null; accountBusy(false); }
+            @Override public void onSuccess(Map<String, String> profile) {
+                if (profile == null) { onError("未收到账号信息，请检查服务器地址"); return; }
+                if (!AccountSession.accept(SettingsActivity.this, server, token, false)) {
+                    onError("保存失败，原登录信息未更改"); return;
+                }
+                AccountSession.openHome(SettingsActivity.this, MainActivity.TAB_PROFILE, false);
             }
-            join.setEnabled(false);
-            ApiClient.build(url, "").join(new Models.JoinRequest(code, name)).enqueue(new ApiCallback<Models.JoinResult>(this) {
-                @Override
-                public void onFinally() {
-                    join.setEnabled(true);
-                }
-
-                @Override
-                public void onSuccess(Models.JoinResult body) {
-                    Prefs.save(SettingsActivity.this, text(b.urlInput.getText()), body.token);
-                    dialog.dismiss();
-                    Toast.makeText(SettingsActivity.this, "加入成功，欢迎 " + name, Toast.LENGTH_SHORT).show();
-                    finish();
-                }
-            });
         });
+    }
+
+    private void accountBusy(boolean busy) {
+        for (View view : new View[]{b.saveButton, b.testButton, b.joinButton, b.guideButton,
+                b.signOutButton, b.urlInput, b.tokenInput}) view.setEnabled(!busy);
+        if (!busy) b.signOutButton.setEnabled(!Prefs.token(this).isEmpty());
+    }
+
+    @Override protected void onPause() {
+        if (verification != null) {
+            verification.cancel();
+            verification = null;
+            accountBusy(false);
+        }
+        super.onPause();
+    }
+
+    private void showJoin() {
+        Runnable open = () -> startActivity(new Intent(this, WelcomeActivity.class)
+                .putExtra(WelcomeActivity.EXTRA_SERVER, text(b.urlInput.getText())));
+        if (Prefs.token(this).isEmpty()) { open.run(); return; }
+        new MaterialAlertDialogBuilder(this).setTitle("创建另一个账号？")
+                .setMessage("邀请码会创建新账号。请先保存当前访问口令，以便以后返回原账号；原数据仍保存在服务器上。")
+                .setNegativeButton("取消", null).setPositiveButton("继续创建", (d, w) -> open.run()).show();
+    }
+
+    private void showSignOut() {
+        DialogSignOutBinding view = DialogSignOutBinding.inflate(getLayoutInflater());
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this).setTitle("退出账号")
+                .setView(view.getRoot()).setNegativeButton("取消", null)
+                .setNeutralButton("复制访问口令", null)
+                .setPositiveButton("退出账号", (d, w) -> {
+                    if (AccountSession.signOut(this)) AccountSession.openWelcome(this);
+                    else Toast.makeText(this, "无法保存退出状态，请稍后重试", Toast.LENGTH_LONG).show();
+                }).create();
+        dialog.setOnShowListener(ignored -> {
+            Button exit = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            exit.setEnabled(false);
+            view.savedTokenCheck.setOnCheckedChangeListener((button, checked) -> exit.setEnabled(checked));
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> AccountSession.copyToken(this));
+        });
+        dialog.show();
     }
 
     @Override

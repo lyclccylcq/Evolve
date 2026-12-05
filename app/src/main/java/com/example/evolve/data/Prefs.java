@@ -14,6 +14,8 @@ public final class Prefs {
     private static final String AUTH_NAME = "evolve_auth";
     private static final String KEY_URL = "server_url";
     private static final String KEY_TOKEN = "token";
+    private static final String KEY_SIGNED_OUT = "signed_out";
+    private static final String KEY_QUICK_START = "quick_start_pending";
     private static final String KEY_NIGHT_MODE = "night_mode";
     private static final String KEY_FLOATING_TIMER = "floating_timer";
     private static final String KEY_FLOATING_ASKED = "floating_timer_asked";
@@ -33,7 +35,8 @@ public final class Prefs {
 
     /** 用户在设置里填过就用填的，否则用打包时内置的服务器 */
     public static String serverUrl(Context context) {
-        String saved = prefs(context).getString(KEY_URL, "");
+        String saved = auth(context).contains(KEY_URL) ? auth(context).getString(KEY_URL, "")
+                : prefs(context).getString(KEY_URL, "");
         return saved.trim().isEmpty() ? BuildConfig.DEFAULT_SERVER_URL : saved;
     }
 
@@ -42,6 +45,7 @@ public final class Prefs {
     }
 
     public static String token(Context context) {
+        if (isSignedOut(context)) return "";
         String saved = auth(context).getString(KEY_TOKEN, "");
         if (saved.trim().isEmpty()) {
             // 旧版本把口令和其他设置存在一起（会被备份），搬过来
@@ -53,6 +57,25 @@ public final class Prefs {
             }
         }
         return saved.trim().isEmpty() ? BuildConfig.DEFAULT_TOKEN : saved;
+    }
+
+    public static boolean isSignedOut(Context context) {
+        return auth(context).getBoolean(KEY_SIGNED_OUT, false);
+    }
+
+    public static boolean quickStartPending(Context context) {
+        return auth(context).getBoolean(KEY_QUICK_START, false);
+    }
+
+    public static boolean finishQuickStart(Context context) {
+        return auth(context).edit().putBoolean(KEY_QUICK_START, false).commit();
+    }
+
+    public static boolean signOut(Context context) {
+        boolean saved = auth(context).edit().remove(KEY_TOKEN).putBoolean(KEY_SIGNED_OUT, true)
+                .putBoolean(KEY_QUICK_START, false).commit();
+        if (saved) prefs(context).edit().remove(KEY_TOKEN).apply();
+        return saved;
     }
 
     /** 某个动作上次用的重量加减步长，没设置过返回 0 */
@@ -123,10 +146,18 @@ public final class Prefs {
     }
 
     /** 地址和内置的一样时不保存，这样以后安装包换了内置服务器也会跟着换 */
-    public static void save(Context context, String url, String token) {
+    public static boolean save(Context context, String url, String token) {
+        return saveAccount(context, url, token, false);
+    }
+
+    /** 地址与口令必须一起落盘，避免进程中断后把新地址和旧口令拼成一个会话。 */
+    public static boolean saveAccount(Context context, String url, String token, boolean quickStart) {
         String u = url.trim();
         if (u.equals(BuildConfig.DEFAULT_SERVER_URL)) u = "";
-        prefs(context).edit().putString(KEY_URL, u).remove(KEY_TOKEN).apply();
-        auth(context).edit().putString(KEY_TOKEN, token.trim()).apply();
+        boolean saved = auth(context).edit().putString(KEY_URL, u).putString(KEY_TOKEN, token.trim())
+                .putBoolean(KEY_SIGNED_OUT, false).putBoolean(KEY_QUICK_START, quickStart).commit();
+        // 旧版和换机备份仍可读取非敏感的服务器地址；本版的活动会话以 auth 中的原子记录为准。
+        if (saved) prefs(context).edit().putString(KEY_URL, u).remove(KEY_TOKEN).apply();
+        return saved;
     }
 }

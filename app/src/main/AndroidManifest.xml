@@ -53,6 +53,8 @@
             android:name=".ui.ChatActivity"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.SettingsActivity" />
+        <activity android:name=".ui.WelcomeActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.QuickStartActivity" android:exported="false" />
         <activity android:name=".ui.ReportActivity" />
 
         <service

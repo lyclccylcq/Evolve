@@ -18,6 +18,7 @@ import androidx.fragment.app.FragmentTransaction;
 
 import com.example.evolve.R;
 import com.example.evolve.data.ApiClient;
+import com.example.evolve.data.Prefs;
 import com.example.evolve.databinding.ActivityMainBinding;
 import com.example.evolve.timer.WorkoutTimer;
 
@@ -26,6 +27,8 @@ public class MainActivity extends AppCompatActivity {
     static final int TAB_COACH = 2;
 
     static final int TAB_PROFILE = 4;
+    static final String EXTRA_TAB = "start_tab";
+    static final String EXTRA_EQUIPMENT = "start_equipment";
 
     private static final String[] TAGS = {"today", "diet", "coach", "stats", "profile"};
     private static final int[] NAV_IDS = {
@@ -36,10 +39,22 @@ public class MainActivity extends AppCompatActivity {
     private final Fragment[] tabs = new Fragment[TAGS.length];
     private ActivityMainBinding b;
     private int current;
+    private String account;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!ApiClient.isConfigured(this) || Prefs.token(this).trim().isEmpty()) {
+            startActivity(new Intent(this, WelcomeActivity.class));
+            finish();
+            return;
+        }
+        if (Prefs.quickStartPending(this)) {
+            startActivity(new Intent(this, QuickStartActivity.class));
+            finish();
+            return;
+        }
+        account = ApiClient.accountKey(this);
         b = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(b.getRoot());
         InsetsUtil.apply(b.root, b.bottomBar);
@@ -51,6 +66,13 @@ public class MainActivity extends AppCompatActivity {
             tabs[2] = ChatFragment.newInstance(ChatFragment.THREAD_COACH, null);
             tabs[3] = new StatsFragment();
             tabs[4] = new ProfileFragment();
+            if (getIntent().getBooleanExtra(EXTRA_EQUIPMENT, false)) {
+                Bundle args = new Bundle();
+                args.putBoolean(EXTRA_EQUIPMENT, true);
+                tabs[4].setArguments(args);
+            }
+            current = getIntent().getIntExtra(EXTRA_TAB, TAB_TODAY);
+            if (current < 0 || current >= tabs.length) current = TAB_TODAY;
             FragmentTransaction tx = fm.beginTransaction();
             for (int i = 0; i < tabs.length; i++) {
                 tx.add(R.id.container, tabs[i], TAGS[i]);
@@ -69,12 +91,10 @@ public class MainActivity extends AppCompatActivity {
             }
             return true;
         });
+        b.bottomNav.setSelectedItemId(NAV_IDS[current]);
 
         // 还没填口令也检查更新（不需要口令），这样换了口令、重装的手机也能拿到新版本
         Updater.checkOnLaunch(this);
-        if (!ApiClient.isConfigured(this)) {
-            startActivity(new Intent(this, SettingsActivity.class));
-        }
         requestNotificationPermission();
         WorkoutTimer.get().restore(this);
     }
@@ -97,6 +117,11 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (b == null || isFinishing()) return;
+        if (!account.equals(ApiClient.accountKey(this))) {
+            AccountSession.openHome(this, TAB_TODAY, false);
+            return;
+        }
         Updater.resumePendingInstall(this);
     }
 
