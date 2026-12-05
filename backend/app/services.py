@@ -1,5 +1,7 @@
 """业务逻辑。HTTP 接口和 AI 工具调用共用这一层，保证两边行为一致。"""
+import hashlib
 import json
+import math
 import re
 from datetime import date, timedelta, timezone
 from typing import Any
@@ -9,6 +11,10 @@ from .db import connect
 
 
 class NotFound(Exception):
+    pass
+
+
+class Conflict(Exception):
     pass
 
 
@@ -919,20 +925,37 @@ def list_meals(day: str) -> list[dict]:
 
 
 def add_meal(meal: dict) -> dict:
+    values = (
+        date.fromisoformat(meal["date"]).isoformat() if meal.get("date") else today(),
+        meal["meal"], meal["description"],
+        *(float(meal.get(key) or 0) for key in ("calories", "protein_g", "carbs_g", "fat_g")),
+    )
+    if any(not math.isfinite(value) or value < 0 for value in values[3:]):
+        raise ValueError("营养数值须为非负有限数")
+    request_id = meal.get("request_id")
+    if request_id is not None and (not isinstance(request_id, str)
+                                  or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", request_id)):
+        raise ValueError("记餐请求标识无效")
+    fingerprint = hashlib.sha256(json.dumps(values, ensure_ascii=False, allow_nan=False).encode()).hexdigest()
     with connect() as conn:
+        if request_id:
+            # Serialize lookup + meal insert + ledger insert in one transaction.
+            conn.execute("BEGIN IMMEDIATE")
+            previous = conn.execute("SELECT * FROM meal_submission WHERE request_id = ?", (request_id,)).fetchone()
+            if previous:
+                if previous["fingerprint"] != fingerprint:
+                    raise Conflict("这次记餐的内容已变化，请返回饮食页核对")
+                row = conn.execute("SELECT * FROM meal_log WHERE id = ?", (previous["meal_id"],)).fetchone()
+                if row is None:
+                    raise Conflict("这条饮食记录已删除，请返回饮食页核对")
+                return dict(row)
         cur = conn.execute(
             "INSERT INTO meal_log (date, meal, description, calories, protein_g, carbs_g, fat_g) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                date.fromisoformat(meal["date"]).isoformat() if meal.get("date") else today(),
-                meal["meal"],
-                meal["description"],
-                float(meal.get("calories") or 0),
-                float(meal.get("protein_g") or 0),
-                float(meal.get("carbs_g") or 0),
-                float(meal.get("fat_g") or 0),
-            ),
+            "VALUES (?, ?, ?, ?, ?, ?, ?)", values,
         )
+        if request_id:
+            conn.execute("INSERT INTO meal_submission (request_id, fingerprint, meal_id) VALUES (?, ?, ?)",
+                         (request_id, fingerprint, cur.lastrowid))
         row = conn.execute("SELECT * FROM meal_log WHERE id = ?", (cur.lastrowid,)).fetchone()
     return dict(row)
 

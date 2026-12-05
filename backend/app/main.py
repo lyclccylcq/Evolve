@@ -14,9 +14,9 @@ load_dotenv()
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request  # noqa: E402
 from fastapi.concurrency import run_in_threadpool  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
-from pydantic import BaseModel  # noqa: E402
+from pydantic import BaseModel, Field  # noqa: E402
 
-from . import ai, chat_photo, clock, db, equipment, guides, services as svc, stats, training_review as review, users  # noqa: E402
+from . import ai, chat_photo, clock, db, equipment, guides, meal_photo, services as svc, stats, training_review as review, users  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 
@@ -94,6 +94,11 @@ def health() -> dict:
 @api.exception_handler(svc.NotFound)
 def _not_found(_: Request, e: svc.NotFound):
     return JSONResponse({"detail": str(e)}, status_code=404)
+
+
+@api.exception_handler(svc.Conflict)
+def _conflict(_: Request, e: svc.Conflict):
+    return JSONResponse({"detail": str(e)}, status_code=409)
 
 
 @api.exception_handler(ai.QuotaExceeded)
@@ -452,18 +457,44 @@ def get_diet(date: str | None = None) -> dict:
 
 
 class MealBody(BaseModel):
-    meal: str
-    description: str
-    calories: float = 0
-    protein_g: float = 0
-    carbs_g: float = 0
-    fat_g: float = 0
+    meal: str = Field(min_length=1, max_length=32)
+    description: str = Field(min_length=1, max_length=4000)
+    calories: float = Field(default=0, ge=0, le=100000, allow_inf_nan=False)
+    protein_g: float = Field(default=0, ge=0, le=100000, allow_inf_nan=False)
+    carbs_g: float = Field(default=0, ge=0, le=100000, allow_inf_nan=False)
+    fat_g: float = Field(default=0, ge=0, le=100000, allow_inf_nan=False)
     date: str | None = None
+    request_id: str | None = Field(default=None, min_length=16, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 @api.post("/meals")
 def add_meal(body: MealBody) -> dict:
     return svc.add_meal(body.model_dump())
+
+
+class ConfirmedMealBody(MealBody):
+    date: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    request_id: str = Field(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+@api.post("/meals/confirm")
+def confirm_meal(body: ConfirmedMealBody) -> dict:
+    # A dedicated route prevents old servers from silently ignoring request_id.
+    return svc.add_meal(body.model_dump())
+
+
+@api.post("/diet/photo/estimate")
+async def estimate_meal_photo(request: Request) -> dict:
+    body = await chat_photo.read_body(request)
+    message, image = await run_in_threadpool(chat_photo.validate, body)
+    try:
+        return await run_in_threadpool(meal_photo.estimate, message, image)
+    except ai.QuotaExceeded:
+        raise
+    except Exception as error:
+        # Never log model output, photo bytes or exception text containing an image.
+        logging.warning("meal photo estimate failed (%s)", type(error).__name__)
+        raise HTTPException(502, "饮食估算失败，请重试或手动录入") from None
 
 
 @api.delete("/meals/{meal_id}")
