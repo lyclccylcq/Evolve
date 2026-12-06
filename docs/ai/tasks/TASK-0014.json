@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0014",
-  "spec_version": 3,
+  "spec_version": 4,
   "status": "READY",
-  "title": "Synchronize synthetic Android UI tests with focused new windows",
+  "title": "Prepare healthy emulator UI and synchronize core UI tests",
   "objective": "Diagnose and repair FR-1803 UI-test synchronization exposed by post-merge main CI 47607841695. Preserve the approved PR #3 merge, all first-run failure evidence and every business assertion; isolate test-only changes in a reviewable follow-up branch.",
   "architecture": [
     "Codex directly implements while Claude dispatch is paused, from verified main d9264bb6dca6143c7f87f8529a5dde4055ff821b in codex/stability-ui-focus; preserve all existing worktrees.",
@@ -13,7 +13,9 @@
     "Publish a draft follow-up PR bound to this task. The user approved PR #3 only; any further main merge still requires actual authorization. This batch changes no runtime code, API, database, signing material, APK version, server, paid model or cloud resources.",
     "Capture the first UI wait failure before teardown into the existing synthetic evidence folder: screenshot, window/activity/power state. First follow-up run 47609625401 exposed persistent missing focus; diagnostics must not waive focus requirements or turn any failed suite into a pass.",
     "The core-suite registry must identify Java test classes by JUnit test/runner annotations, including non-Test filenames and inherited runner classes, while excluding plain diagnostic fixtures. Add a focused fixture regression; retain exact registration of the three real business suites.",
-    "Capture one focused-ready baseline per UI suite as well as first failures, so the diagnostics path is exercised and future cold-start focus failures can be compared to known focused windows. All snapshots use the synthetic disposable device only."
+    "Capture one focused-ready baseline per UI suite as well as first failures, so the diagnostics path is exercised and future cold-start focus failures can be compared to known focused windows. All snapshots use the synthetic disposable device only.",
+    "Run 47612229430 captured the actual blocker: the focused window is Application Not Responding: com.android.systemui, while Evolve is the focused app and the device is Awake. Before the single instrumentation execution, require a stable focused launcher. On an already guarded disposable emulator only, acknowledge at most one exact SystemUI startup ANR via the android:id/aerr_wait node from a UIAutomator XML dump, after saving its screenshot/window state and rechecking focus. Never acknowledge another process ANR, never close an app, and never recover during or retry a failed business suite. Ambiguous controls, changed focus to another ANR, persistent ANR or missing launcher remain BLOCKED. Record any recovery explicitly.",
+    "Collect final window state and fail if an ANR window is present after the suite, even when JUnit reports OK. No SystemUI or app dialog is acknowledged after instrumentation starts."
   ],
   "non_goals": [
     "Product/runtime changes, suppression/skipping of tests, automatic retry masking, wider API matrix, device acceptance, another main merge, production deployment or new APK release."
@@ -37,8 +39,8 @@
     },
     {
       "id": "AC-2",
-      "requirement": "Verifier snapshots/restores screen timeout on success and failure, preserves explicit sleep/Doze tests, and retains refusal of physical devices before mutations.",
-      "verification": "Failure-injection host tests for existing and absent timeout values and restoration on instrumentation timeout; unchanged device guards and seven alarm cases."
+      "requirement": "Verifier snapshots/restores screen timeout on success and failure, preserves explicit sleep/Doze tests, and retains refusal of physical devices before mutations. Startup UI recovery is limited to the exact SystemUI Wait control before tests and refuses Evolve/other-process ANRs, ambiguous/missing controls, focus races or persistently unhealthy UI; a business suite still runs at most once.",
+      "verification": "Failure-injection host tests for existing and absent timeout values and restoration on instrumentation timeout; unchanged device guards and seven alarm cases. Fake ADB cases for healthy UI, one safe SystemUI acknowledgment, app/foreign ANR refusal, XML/control errors, focus races and persistent startup failure."
     },
     {
       "id": "AC-3",
@@ -72,7 +74,8 @@
     "Fresh cloud emulator loading differs from local and pre-merge cloud runs; focused-window and new-instance waits must use observable state, not arbitrary sleeps.",
     "K70 physical acceptance and primary checkout unstaged comparison remain pending; no real user data may be read.",
     "First main run is a real failure even if a later run succeeds.",
-    "Focused-window synchronization exposed cloud windows that never become focused; capture focus ownership at the failing instant instead of inferring the cause from final screenshots."
+    "Focused-window synchronization exposed cloud windows that never become focused; capture focus ownership at the failing instant instead of inferring the cause from final screenshots.",
+    "Startup SystemUI ANR was confirmed by focus owner, Awake power state and screenshot. Recovery must be bounded, auditable, before tests only, and cannot hide any Evolve failure."
   ],
   "rollback": "Revert the follow-up test/verifier commit; preserve first failure artifacts and do not disable the required check.",
   "review_budget": {
