@@ -106,6 +106,8 @@ class FakeAdb:
         if args[:2] == ["shell", "getprop"]:
             return props[args[2]]
         if args[:3] == ["shell", "settings", "get"]:
+            if args[4] == "screen_off_timeout":
+                return self.options.get("screen_timeout", "null")
             return "1.0" if args[3] == "global" else "null"
         return ""
 
@@ -157,6 +159,21 @@ class DeviceRunnerTests(unittest.TestCase):
         self.assertIn(["shell", "settings", "put", "global", "window_animation_scale", "1.0"], adb.calls)
         self.assertIn(["shell", "settings", "delete", "system", "user_rotation"], adb.calls)
         self.assertIn(["shell", "dumpsys", "battery", "reset"], adb.calls)
+
+    def test_screen_timeout_is_bounded_and_restored_after_success_or_timeout(self):
+        for previous, timeout in [("60000", False), ("null", False), ("60000", True), ("null", True)]:
+            with self.subTest(previous=previous, timeout=timeout), tempfile.TemporaryDirectory() as out:
+                adb = FakeAdb(screen_timeout=previous, timeout=timeout)
+                with mock.patch.object(verify, "source_identity", return_value={}), contextlib.redirect_stdout(io.StringIO()):
+                    code = verify.verify(artifacts=Path(out), root=self.root, adb=adb)
+                self.assertEqual(1 if timeout else 0, code)
+                extend = ["shell", "settings", "put", "system", "screen_off_timeout", "1800000"]
+                restore = (["shell", "settings", "delete", "system", "screen_off_timeout"] if previous == "null"
+                           else ["shell", "settings", "put", "system", "screen_off_timeout", previous])
+                instrument_index = next(i for i, args in enumerate(adb.calls) if args[:3] == ["shell", "am", "instrument"])
+                self.assertLess(adb.calls.index(extend), instrument_index)
+                self.assertGreater(adb.calls.index(restore), instrument_index)
+                self.assertIn("com.example.evolve.timer.RestAlarmInstrumentedTest", adb.calls[instrument_index][-2])
 
     def test_late_app_crash_fails_even_after_junit_ok(self):
         code, result = self.run_check(FakeAdb(late_crash=True))

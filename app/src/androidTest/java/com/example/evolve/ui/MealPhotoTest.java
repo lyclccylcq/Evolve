@@ -276,7 +276,10 @@ public class MealPhotoTest {
         bitmap.recycle();
     }
     private MealPhotoActivity start() throws Exception {
+        MealPhotoActivity previous = current();
         main(() -> context.startActivity(MealPhotoActivity.intent(context, "2026-12-05").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)));
+        // A queued same-class launch can leave the previous instance RESUMED briefly.
+        await(() -> current() != null && current() != previous);
         MealPhotoActivity opened = activity();
         if ("landscape".equals(InstrumentationRegistry.getArguments().getString("photo_orientation"))) {
             main(() -> opened.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
@@ -290,10 +293,22 @@ public class MealPhotoTest {
     }
     private static MealPhotoActivity current() {
         AtomicReference<MealPhotoActivity> value = new AtomicReference<>();
-        main(() -> { for (Activity activity : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) if (activity instanceof MealPhotoActivity) value.set((MealPhotoActivity) activity); });
+        main(() -> { for (Activity activity : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) if (activity instanceof MealPhotoActivity && !activity.isFinishing() && !activity.isDestroyed()) value.set((MealPhotoActivity) activity); });
         return value.get();
     }
-    private static MealPhotoActivity activity() throws Exception { await(() -> current() != null); return current(); }
+    private static MealPhotoActivity activity() throws Exception {
+        AtomicReference<MealPhotoActivity> ready = new AtomicReference<>();
+        await(() -> {
+            MealPhotoActivity candidate = current();
+            AtomicBoolean focused = new AtomicBoolean();
+            main(() -> focused.set(candidate != null && !candidate.isFinishing()
+                    && !candidate.isDestroyed() && candidate.hasWindowFocus()));
+            if (!focused.get()) return false;
+            ready.set(candidate);
+            return true;
+        });
+        return ready.get();
+    }
     private static MealPhotoActivity another(MealPhotoActivity old) throws Exception { await(() -> current() != null && current() != old); return current(); }
     private EditText dialogField(int id) {
         AtomicReference<EditText> result = new AtomicReference<>();

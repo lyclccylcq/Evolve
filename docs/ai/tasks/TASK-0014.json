@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0014",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Synchronize synthetic Android UI tests with focused new windows",
+  "objective": "Diagnose and repair FR-1803 UI-test synchronization exposed by post-merge main CI 47607841695. Preserve the approved PR #3 merge, all first-run failure evidence and every business assertion; isolate test-only changes in a reviewable follow-up branch.",
+  "architecture": [
+    "Codex directly implements while Claude dispatch is paused, from verified main d9264bb6dca6143c7f87f8529a5dde4055ff821b in codex/stability-ui-focus; preserve all existing worktrees.",
+    "Account and meal UI test helpers must distinguish a newly launched Activity from the prior resumed Activity and wait for a foreground focused non-finishing window before interactions requiring focus. Restored modal dialogs retain their dedicated Espresso dialog-root checks. Do not change business assertions, suite membership, expected counts or add retries that hide failures.",
+    "Set and restore a bounded synthetic-emulator screen-off timeout in the host verifier so cold-run background load cannot turn off the UI mid-suite. Explicit screen-off and forced-Doze rest cases must continue to execute unchanged.",
+    "Record first main attempt honestly: 24 passing cases, six failures (four unfocused roots, clipboard access, account-switch launch race), no app crashes and seven rest-alarm passes. A passing rerun does not erase this history.",
+    "Publish a draft follow-up PR bound to this task. The user approved PR #3 only; any further main merge still requires actual authorization. This batch changes no runtime code, API, database, signing material, APK version, server, paid model or cloud resources."
+  ],
+  "non_goals": [
+    "Product/runtime changes, suppression/skipping of tests, automatic retry masking, wider API matrix, device acceptance, another main merge, production deployment or new APK release."
+  ],
+  "allowed_paths": [
+    "app/src/androidTest/java/com/example/evolve/ui/AccountOnboardingTest.java",
+    "app/src/androidTest/java/com/example/evolve/ui/MealPhotoTest.java",
+    "scripts/verify_instrumentation.py",
+    "scripts/tests/test_verify_instrumentation.py",
+    "docs/verification/system-test-ci.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Focus-sensitive account and meal tests interact only with non-finishing foreground windows; same-class launches wait for a new Activity instance. Existing model, data isolation, rotation, clipboard and dialog assertions remain intact.",
+      "verification": "Review complete test diff and execute all 30 core instrumented cases, including account switch, clipboard and food dialogs."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Verifier snapshots/restores screen timeout on success and failure, preserves explicit sleep/Doze tests, and retains refusal of physical devices before mutations.",
+      "verification": "Failure-injection host tests for existing and absent timeout values and restoration on instrumentation timeout; unchanged device guards and seven alarm cases."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "No failed/skipped/empty/incomplete/crashed suite can pass and the follow-up has exact-head cloud evidence.",
+      "verification": "All host/workflow regressions, test APK build, exact-head core CI artifact identity/outcomes and required four-job CI."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Main merge and first failed run remain traceable; follow-up source and merge authorization are distinct from PR #3.",
+      "verification": "Task record and independent documentation progress, draft PR and unchanged standing merge policy."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 -m unittest discover -s scripts/tests -v",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Fresh cloud emulator loading differs from local and pre-merge cloud runs; focused-window and new-instance waits must use observable state, not arbitrary sleeps.",
+    "K70 physical acceptance and primary checkout unstaged comparison remain pending; no real user data may be read.",
+    "First main run is a real failure even if a later run succeeds."
+  ],
+  "rollback": "Revert the follow-up test/verifier commit; preserve first failure artifacts and do not disable the required check.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}

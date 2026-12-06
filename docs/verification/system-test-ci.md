@@ -57,3 +57,9 @@ python3 scripts/verify_project.py android-instrumentation \
 未来经授权合并时，项目 required_checks 包含 `android-instrumentation`；这不等于已设置 GitHub 分支保护，也不授予自动合并权限。
 
 实现依据：[Android 命令行测试](https://developer.android.com/studio/test/command-line)、[android-emulator-runner](https://github.com/ReactiveCircus/android-emulator-runner)。第三方模拟器 action 固定到已核对的提交 a421e43855164a8197daf9d8d40fe71c6996bb0d。
+
+## 合并后时序回归（TASK-0014）
+
+2026-12-06，PR #3 已按用户明确授权合入 main（d9264bb）。首次 main 推送检查 [47607841695](https://github.com/lyclccylcq/Evolve/actions/runs/47607841695) 的构建、后端和工作流检查通过；设备套件有 24 项通过、6 项失败，无应用崩溃，7 项闹钟用例全部通过。失败包括 4 项无窗口焦点、剪贴板读取和账号切换后的 Activity 实例竞态；失败日志与产物保留，不以先前 PR 的通过结果覆盖。
+
+TASK-0014 在独立分支修正测试同步：界面操作前等待未结束且真正取得焦点的窗口；同类 Activity 启动须等待新实例，避免取回旧页面的模型。旋转后恢复模态编辑器仍使用 Espresso 的对话框根检查，业务断言、用例清单和失败门禁保持完整。隔离验证器另行保存并延长系统自动息屏超时，在成功、失败或超时时恢复；它不替代测试显式息屏和强制 Doze，也不代表已确认首次失败由自动息屏造成。后续 CI 及合并状态统一登记在[执行进度](https://github.com/lyclccylcq/Evolve-docs/blob/main/progress.md)。

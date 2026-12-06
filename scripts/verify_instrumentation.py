@@ -192,7 +192,10 @@ def verify(serial="emulator-5554", artifacts=None, api_level=36, *, root=ROOT, a
             adb.command(["shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS"])
         for namespace, name, value in [("global", n, "0") for n in
                 ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")] + [
-                ("system", "accelerometer_rotation", "0"), ("system", "user_rotation", "0")]:
+                ("system", "accelerometer_rotation", "0"), ("system", "user_rotation", "0"),
+                # Keep UI fixtures awake during the bounded suite. Explicit sleep/Doze
+                # tests still control power state and are not replaced by this timeout.
+                ("system", "screen_off_timeout", "1800000")]:
             previous = adb.text(["shell", "settings", "get", namespace, name])
             restore.append((namespace, name, previous))
             adb.command(["shell", "settings", "put", namespace, name, value])
