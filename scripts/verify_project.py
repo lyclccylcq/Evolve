@@ -21,6 +21,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+ANDROID_TEST_TASKS = (":app:assembleDebug", ":app:assembleDebugAndroidTest")
 ANDROID_TASKS = (
     ":app:assembleDebug",
     ":app:testDebugUnitTest",
@@ -249,7 +250,7 @@ def android(gradle_user_home=None, tasks=None):
                "-Dorg.gradle.java.installations.auto-download=false", "-Pandroid.builder.sdkDownload=false"]
     command.extend(tasks or ANDROID_TASKS)
     report("INFO", "Android JDK {}, offline Gradle {}; using existing cache {}.".format(java_major(home), version, cache))
-    report("LIMIT", "Existing unit/instrumentation tests are Android template tests; build/lint success does not prove product behavior.")
+    report("LIMIT", "Build/JVM/lint do not run device tests; use android-instrumentation on an isolated emulator. Device and real-model acceptance remain separate.")
     try:
         result = subprocess.run(command, cwd=str(ROOT), env=env)
     except OSError as exc:
@@ -264,10 +265,13 @@ def android(gradle_user_home=None, tasks=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=("backend", "backend-syntax", "backend-smoke", "backend-tests", "android", "_backend-smoke", "_backend-tests"))
+    parser.add_argument("check", choices=("backend", "backend-syntax", "backend-smoke", "backend-tests", "android", "android-test-apks", "android-instrumentation", "_backend-smoke", "_backend-tests"))
     parser.add_argument("--python", help="Existing backend Python; otherwise EVOLVE_VERIFY_PYTHON, local .venv, then current Python")
     parser.add_argument("--gradle-user-home", help="Existing Gradle cache; no distribution or dependency downloads")
     parser.add_argument("--tasks", nargs="+", choices=ANDROID_TASKS, help="Subset of the three permitted Android checks")
+    parser.add_argument("--serial", default="emulator-5554", help="Explicit disposable emulator for android-instrumentation")
+    parser.add_argument("--artifacts", type=Path, help="Device evidence parent directory")
+    parser.add_argument("--api-level", type=int, default=36, help="Required emulator API")
     args = parser.parse_args()
     if args.check == "backend-syntax":
         return backend_syntax()
@@ -280,6 +284,11 @@ def main():
         return result if result else backend_smoke(args.python)
     if args.check == "android":
         return android(args.gradle_user_home, args.tasks)
+    if args.check == "android-test-apks":
+        return android(args.gradle_user_home, ANDROID_TEST_TASKS)
+    if args.check == "android-instrumentation":
+        from verify_instrumentation import verify
+        return verify(args.serial, args.artifacts, args.api_level)
     try:
         return _backend_smoke_child(tests=args.check == "_backend-tests")
     except Exception as exc:

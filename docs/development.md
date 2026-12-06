@@ -84,7 +84,9 @@ git diff --check
 
 后端检查隔离 dotenv、数据库与网络，使用临时数据和模型替身。Android 检查选择 JDK 17/21，执行 debug 构建、JVM 测试及 lint，默认复用离线依赖缓存。缓存不足时需先处理开发环境，不能把跳过记为通过。
 
-现有 CI 分别运行工作流约束、后端检查、Android 构建／JVM／lint；设备系统测试单独执行，尚未接入云端版本矩阵。构建通过不代表真实设备、识别质量或生产部署已验收。各功能证据在 [docs/verification](verification/)。
+CI 分别运行工作流约束、后端检查、Android 构建／JVM／lint 与 API 36 核心系统测试。核心设备集合使用隔离模拟器，日志和截图独立上传；更广的 Android 版本矩阵仍待扩展。构建通过不代表真实设备、识别质量或生产部署已验收。各功能证据在 [docs/verification](verification/)。
+
+本地设备测试先执行 `python3 scripts/verify_project.py android-test-apks`，再在隔离模拟器启动后执行 `python3 scripts/verify_project.py android-instrumentation --serial emulator-5554`。设备限制、结果判定和产物见[核心系统测试说明](verification/system-test-ci.md)。
 
 开发约束以 [AGENTS.md](../AGENTS.md) 为准。当前 Codex 直接实现、审查和验证，Claude 调度暂停；保留任务 Spec 与项目记录，不因普通修改恢复旧派工流程。
 

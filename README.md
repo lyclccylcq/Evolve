@@ -61,6 +61,8 @@
 
 正式安装包已配置服务器地址，普通使用者无需自行部署后端或填写 AI API Key。AI 服务由后端统一调用，使用服务端配置的模型与额度；自建实例的配置方式见[开发与部署指南](docs/development.md)。
 
+朋友试用可按[一周试用清单](docs/trial-guide.md)记录环境、操作与反馈。
+
 ### 拍照估算饮食
 
 进入 **饮食 → 拍照估算**，拍照或选取相册图片，可补充食物份量和用油说明。估算后核对食物、份量、日期与餐次，再确认保存。
@@ -125,7 +127,7 @@ python3 scripts/ai_workflow.py validate
 git diff --check
 ```
 
-后端验证使用临时数据库和模型替身；Android 检查包含构建、JVM 测试与 lint。系统测试、真实模型效果和真机体验单独验收。当前协作按 [AGENTS.md](AGENTS.md) 的临时约定由 Codex 直接处理，Claude 派工暂停。
+后端验证使用临时数据库和模型替身；Android 检查包含构建、JVM 测试与 lint。CI 另以独立 API 36 模拟器任务执行账号、拍照饮食与提醒的[核心系统回归](docs/verification/system-test-ci.md)；真实模型效果和真机体验单独验收。当前协作按 [AGENTS.md](AGENTS.md) 的临时约定由 Codex 直接处理，Claude 派工暂停。
 
 ## 仓库导航
 
@@ -135,6 +137,7 @@ git diff --check
 | [backend/app/](backend/app/) | HTTP 接口、业务规则、SQLite、用户隔离及 AI 编排 |
 | [backend/tests/](backend/tests/) | 使用合成数据与模型替身的后端行为回归 |
 | [deploy/](deploy/) | Google Cloud 部署、用户管理、备份与 APK 发布脚本 |
+| [docs/trial-guide.md](docs/trial-guide.md) | 一周试用清单、真机提醒记录和反馈模板 |
 | [docs/verification/](docs/verification/) | 训练、教练、照片、账号与提醒的验收记录 |
 | [docs/ai/](docs/ai/) | 工单约定、协作流程与任务 Spec |
 | [tools/](tools/) | 动作数据、肌群图与器材图标的维护工具 |
