@@ -512,6 +512,20 @@ class CombinedReviewTests(unittest.TestCase):
             worker.tick()
         self.assertEqual(observations, [clock.DEFAULT_TZ])
 
+    def test_worker_survives_discovery_error_and_resumes_without_restart(self):
+        worker = cr.Worker(lambda path: None)
+        attempts = []
+        def tick():
+            attempts.append(len(attempts) + 1)
+            if len(attempts) == 1:
+                raise ValueError('synthetic-private-registry-contents')
+            worker.stop_event.set()
+        with mock.patch.object(worker, 'tick', side_effect=tick), mock.patch.object(cr, 'POLL_SECONDS', 0):
+            with self.assertLogs('app.coach_review', level='WARNING') as captured:
+                worker.loop()
+        self.assertEqual(attempts, [1, 2])
+        self.assertNotIn('synthetic-private-registry-contents', str(captured.output))
+
     def test_manual_review_still_works_when_periodic_review_is_disabled(self):
         cr.set_policy(False, False)
         result = cr.request_review()['latest']

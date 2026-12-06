@@ -617,7 +617,12 @@ class Worker:
 
     def loop(self):
         while not self.stop_event.is_set():
-            self.tick()
+            try:
+                self.tick()
+            except Exception as error:
+                # Registry discovery can fail before the per-account guard. Keep
+                # the daemon alive so a corrected registry needs no server restart.
+                log.warning('coach worker discovery failed (%s)', type(error).__name__)
             self.stop_event.wait(POLL_SECONDS)
 
     def stop(self):
