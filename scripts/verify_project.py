@@ -69,6 +69,8 @@ def backend_smoke(python=None, *, tests=False):
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHON_DOTENV_DISABLED": "1",
         "PYDANTIC_DISABLE_PLUGINS": "__all__",
+        # Tests exercise recovery/ticks explicitly; do not launch a real daemon.
+        "EVOLVE_COACH_WORKER_ENABLED": "0",
     })
     report("INFO", "Backend smoke: temporary data, dotenv disabled, outbound network blocked, Pydantic plugins disabled.")
     try:

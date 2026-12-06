@@ -68,6 +68,8 @@ def update_profile(patch: dict) -> dict:
                 "ON CONFLICT(date) DO UPDATE SET weight = excluded.weight",
                 (today(), weight),
             )
+        from . import coach_review
+        coach_review.queue_plan(conn, "profile")
     return profile
 
 
@@ -526,6 +528,8 @@ def _touch(conn, session_id: int) -> None:
             "UPDATE session_report SET status = 'outdated' WHERE session_id = ? AND status = 'ready'",
             (session_id,),
         )
+        from . import coach_review
+        coach_review.queue_report(conn, session_id, "correction")
 
 
 def add_exercise(session_id: int, ex: dict, position: int | None = None) -> dict:
@@ -645,6 +649,8 @@ def finish_session(session_id: int, notes: str | None = None) -> dict:
             "UPDATE session SET status = 'done', finished_at = ?, notes = COALESCE(?, notes) WHERE id = ?",
             (clock.stamp(), notes, session_id),
         )
+        from . import coach_review
+        coach_review.queue_report(conn, session_id)
     return get_session(session_id)
 
 
@@ -655,8 +661,11 @@ def set_session_calories(session_id: int, calories: float) -> None:
 
 def delete_session(session_id: int) -> None:
     with connect() as conn:
+        _write_lock(conn)
         conn.execute("DELETE FROM session WHERE id = ?", (session_id,))
         conn.execute("DELETE FROM chat_message WHERE thread = ?", (f"session-{session_id}",))
+        from . import coach_review
+        coach_review.after_delete(conn, session_id)
 
 
 def list_sessions(limit: int = 30) -> list[dict]:
@@ -850,6 +859,8 @@ def set_equipment(ids: list[str]) -> list[str]:
     with connect() as conn:
         conn.execute("DELETE FROM equipment_owned")
         conn.executemany("INSERT OR IGNORE INTO equipment_owned (id) VALUES (?)", [(i,) for i in ids])
+        from . import coach_review
+        coach_review.queue_plan(conn, "equipment")
     return get_equipment_ids()
 
 
@@ -895,6 +906,11 @@ def reset(scope: str) -> None:
     with connect() as conn:
         for sql in statements:
             conn.execute(sql)
+        if scope in ("all", "sessions", "plans", "profile", "strength"):
+            # Review snapshots must not retain data the user explicitly removed.
+            conn.execute("DELETE FROM coach_job")
+            conn.execute("DELETE FROM coach_plan_version")
+            conn.execute("UPDATE session_report SET status='outdated',coach_job_id=NULL WHERE coach_job_id IS NOT NULL")
 
 
 # ---------- 饮食 ----------

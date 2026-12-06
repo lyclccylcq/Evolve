@@ -48,6 +48,14 @@
                     app:iconTint="@color/ink3" />
             </LinearLayout>
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/plan_review_button"
+                style="@style/Widget.Evolve.Button.Text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:text="计划复核与自动适配" />
+
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/section_group"
                 android:layout_width="match_parent"

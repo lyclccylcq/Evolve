@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0015",
+  "spec_version": 4,
+  "status": "READY",
+  "title": "Brief training reports with durable adaptive plan reviews",
+  "objective": "Implement the user-approved combined short post-workout report and plan reassessment, including profile/equipment-change and weekly triggers, bounded authorized adoption, truthful receipts and preserved workout snapshots. Long-term coaching memory remains deferred.",
+  "architecture": [
+    "Codex directly implements while Claude is paused. Base is verified main d9264bb6dca6143c7f87f8529a5dde4055ff821b. New worktree /Users/yukina/.codex/worktrees/coach-review/Evolve, branch codex/coach-post-workout-review. PR #4 remains separate and unmerged; preserve all primary work and existing worktrees.",
+    "Create per-account persisted review jobs with immutable versioned input/feedback snapshots, dedupe keys, bounded attempts, leases/tokens and source-event application receipts. A server lifespan worker scans only registered existing account DBs in explicitly bound DB/timezone contexts; weekly checks run without the App. Offline verifier disables daemon startup and tests the worker explicitly with synthetic DBs and stub models.",
+    "Use one main structured AI analysis for the brief report (summary and attention) plus a keep/adjust/confirm/insufficient decision and optional full candidate weekly plan. Capture relevant day/session feedback before existing chat cleanup; snapshots belong to this review only, not long-term memory. Preserve existing caloric/factual/progression behavior and count model calls normally.",
+    "Canonical service mutations enqueue/coalesce profile/equipment changes; finish/corrections enqueue current session revision; weekly and manual checks share the engine. Tasks survive restart, changed input invalidates old results, duplicate/repeated generations never duplicate application, jobs and receipts remain bound to their original account.",
+    "Introduce a bounded curated exercise catalog with stable ids, aliases, kind/pattern and equipment alternatives. Validate changed exercises against actual available gear; unknown new/changed movements require a reliable mapping and cannot be silently auto-approved. Unchanged legacy movements remain readable; known unavailable gear conflicts must be visible. New replacement weights use that movement's own history or explicit confirmation, never raw cross-movement transfer.",
+    "Keep report creation automatically reviewing by default. Offer explicit product settings for scheduled/change review and automatic adoption, default auto-adopt off. Existing chat long-term mutation guards remain intact; autonomous review has its own narrow policy. Small in-place changes can auto-apply only when opted in, supported by current facts and constraints. As conservative product limits, automatic reductions are at most one set or 10 percent weight with observed high effort or repeated underperformance; no additional AI weight raise beyond existing progression. Structural/frequency/large changes require explicit proposal confirmation. These bounds are product policy, not physiological guarantees.",
+    "Version and atomically apply the future weekly template with exact input/base-plan checks and host-generated diffs; preserve completed/active session snapshots and existing sets. Preserve matching next targets, invalidate only incompatible ones, prevent double progression. Explicit apply/discard and conditional undo use the same concurrency checks; undo creates a new recorded plan version, never rewrites history.",
+    "Android shows three short report sections with expandable facts/differences; plan outcome is rendered only from host receipt. Add a reusable review/settings screen accessible from report and profile, with status, manual review, explicit confirmation/discard/undo and account/lifecycle guards. Old reports and servers remain usable.",
+    "Persist model errors/retry exhaustion and user-visible incomplete states without logging user snapshots or model output. Retain old plan on failure, show known gear conflicts and never report a suggested mutation as saved. Enforce separate automatic-call cap and bounded merging/attempts; no real model or production access during verification.",
+    "Deliver reviewed commits and a draft feature PR with exact-head CI evidence. This authorization covers implementation and ordinary reviewable publication, not another main merge, production deployment or signed APK release. Update independent documentation progress after evidence; changes to the formal requirement book require synchronized Word export and page inspection.",
+    "Show known equipment conflicts on the Today screen with a review entry, so an unresolved unavailable movement is not silently recommended. Update old start-page copy to describe the stable template and actual post-workout reassessment.",
+    "Register the six new PlanReviewTest cases as a fourth core suite; synthetic transcript regressions derive their fixture count from the explicit registry and still reject a missing review suite. Fixed light-session fallback also respects actual available equipment.",
+    "Include body-weight trends, actual session timing and recent factual revisions. Automatic numeric prescription changes consume a unique performance-evidence key so editing unrelated profile fields cannot compound the same fatigue evidence; automatic movement replacement repairs an actual equipment conflict. Explicit user confirmations remain independently version checked."
+  ],
+  "non_goals": [
+    "Long-term AI memory, production deployment, signed release, merging PR #4 or the feature PR, complete offline sync or wholesale report-system replacement beyond the shared review pipeline."
+  ],
+  "allowed_paths": [
+    "backend/app/db.py",
+    "backend/app/services.py",
+    "backend/app/ai.py",
+    "backend/app/main.py",
+    "backend/app/coach_review.py",
+    "backend/app/plan_constraints.py",
+    "backend/tests/test_coach_review.py",
+    "backend/tests/test_stable_training.py",
+    "backend/tests/test_day_lifecycle.py",
+    "app/src/main/java/com/example/evolve/ui/ReportActivity.java",
+    "app/src/main/java/com/example/evolve/ui/PlanReviewActivity.java",
+    "app/src/main/java/com/example/evolve/ui/ProfileFragment.java",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/res/layout/activity_report.xml",
+    "app/src/main/res/layout/activity_plan_review.xml",
+    "app/src/main/res/layout/fragment_profile.xml",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "app/src/androidTest/java/com/example/evolve/ui/PlanReviewTest.java",
+    "scripts/verify_project.py",
+    "scripts/tests/test_verify_project.py",
+    "scripts/verify_instrumentation.py",
+    "docs/verification/coach-plan-review.md",
+    "app/src/main/java/com/example/evolve/ui/TodayFragment.java",
+    "app/src/main/res/layout/fragment_today.xml",
+    "scripts/tests/test_verify_instrumentation.py"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Default report is a concise summary, attention and truthful plan outcome, with expandable details and old-data compatibility.",
+      "verification": "Synthetic combined-output tests, model claim rejection, Android JSON compatibility and UI behavior."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "The combined analysis uses actual session facts, recent trends, latest profile/gear/plan and feedback captured before chat cleanup; existing progression remains authoritative.",
+      "verification": "Stub-call payload assertions, cleanup/finish/correction cases, malformed/empty outputs, no duplicate weight raises and existing stable-training regressions."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Finish/correction, profile/gear, weekly and manual triggers feed persisted per-account jobs with restart recovery, coalescing, caps, bounded attempts and source-event dedupe.",
+      "verification": "Explicit worker/lease restart/failure/timezone/duplicate tests; weekly operation without client requests; original-account isolation and missing/deleted DB refusal."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Structured plan checks enforce usable equipment, known changed movements, applicable training/time constraints and input/base-plan freshness; missing evidence cannot silently apply.",
+      "verification": "Table-driven proposal validation and stale interleaving tests, actual gear removal scenario, unknown movement refusal and candidate correction cases."
+    },
+    {
+      "id": "AC-5",
+      "requirement": "Auto adoption requires explicit enablement and conservative bounded policy; confirmation/discard/undo are version checked, atomic, preserve active/historical sets and do not compound existing targets.",
+      "verification": "Opt-in, automatic small change, large change pending, exact confirmation, duplicate/repeated generation, concurrent plan edit, failed-write rollback and conditional undo tests."
+    },
+    {
+      "id": "AC-6",
+      "requirement": "Android exposes review settings, statuses and actions with original-account guards, while failed/queued/proposed results never appear as applied.",
+      "verification": "Meaningful JVM and new instrumented UI cases for short/detail view, actual actions, stale responses and account change; build/lint plus core device CI."
+    },
+    {
+      "id": "AC-7",
+      "requirement": "Full reviewed scope, exact-head CI and traceable implementation records; untouched primary files/old branches and no unauthorized merge/deployment.",
+      "verification": "Scope checks, source binding, required four jobs, documentation evidence and final clean worktree."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py backend",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/verify_project.py backend-tests",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/verify_project.py android",
+      "required": true
+    },
+    {
+      "id": "CHECK-4",
+      "command": "python3 -m unittest discover -s scripts/tests -v",
+      "required": true
+    },
+    {
+      "id": "CHECK-5",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-6",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Local backend dependency import recently timed out; diagnose existing interpreters/caches and record failures, never import app against default production data.",
+    "Local emulator factory userdata preflight lacks disk space; owned artifacts only, cloud isolated device CI may be needed. Existing main UI-focus flakiness is separately diagnosed in PR #4.",
+    "Model output, profile changes, source corrections and concurrent workers are untrusted or racing; host checks and transaction receipts are authoritative.",
+    "A task restart may repeat an external model call, but must never apply a plan mutation twice; model-cost caps are not an exactly-once billing guarantee.",
+    "Exercise/time mappings are a bounded product policy; unmapped movements require explicit handling and real phone/model quality remain separate acceptance."
+  ],
+  "rollback": "Revert feature commits; keep additive tables/history for diagnosis. Disable background review/auto-adopt settings; use version-checked undo for eligible future plans, without rewriting historical sessions.",
+  "review_budget": {
+    "max_diff_bytes": 300000
+  }
+}

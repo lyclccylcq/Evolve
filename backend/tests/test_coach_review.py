@@ -1,0 +1,557 @@
+"""Synthetic behavior checks for combined reports, concurrency and plan receipts."""
+import copy
+import json
+from pathlib import Path
+import sys
+import time
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import Script, TMP, ai, clock, db, fc, fresh_db, make_program, resp, svc  # noqa: E402
+from app import coach_review as cr, equipment, plan_constraints as rules, training_review as facts  # noqa: E402
+from test_stable_training import on, template_hash  # noqa: E402
+
+
+def reply(decision='keep', plan=None, summary='这次训练的记录已核对。', attention='注意最后几组的完成情况。', reason='根据当前记录保持安排。'):
+    return resp(fc('review_training', dict(summary=summary, attention=attention,
+                                         decision=decision, reason=reason, plan=plan), 'review-1'))
+
+
+def candidate():
+    program = copy.deepcopy(svc.get_active_program())
+    program = {k: program[k] for k in ('name', 'description', 'days')}
+    for day in program['days']:
+        day.setdefault('focus', '')
+        for ex in day['exercises']:
+            ex.update(rules.normalized(ex), catalog_id=rules.resolve(ex) or '')
+    return program
+
+
+class CombinedReviewTests(unittest.TestCase):
+    def setUp(self):
+        fresh_db()
+        self.program = make_program()
+        svc.set_equipment(list(equipment.BY_ID))
+        with db.connect() as conn:
+            conn.execute('DELETE FROM coach_job')
+
+    def train(self, day='2026-10-26', rpe=7, notes=None):
+        with on(day):
+            session = ai.plan_today()
+            ex = next(e for e in session['exercises'] if e['name'] == '杠铃卧推')
+            for _ in range(3):
+                svc.log_set(ex['id'], 60, 8, rpe)
+            svc.finish_session(session['id'], notes)
+            facts.after_change(session['id'])
+            job_id = cr.enqueue_report(session['id'])
+        return session, job_id
+
+    def run_job(self, job_id, output=None):
+        script = Script(output or reply())
+        with mock.patch.object(ai, '_complete', script):
+            self.assertTrue(cr.run_one(job_id, include_delayed=True))
+        return cr.view(job_id)['latest'], script
+
+    def row(self, job_id):
+        with db.connect() as conn:
+            return dict(conn.execute('SELECT * FROM coach_job WHERE id=?', (job_id,)).fetchone())
+
+    def test_short_report_and_structured_review_share_one_call(self):
+        session, job_id = self.train()
+        before = template_hash()
+        result, script = self.run_job(job_id)
+        report = svc.get_report(session['id'])
+        self.assertEqual((result['status'], result['decision']), ('ready', 'kept'))
+        self.assertEqual(report['status'], 'ready')
+        self.assertEqual(len(script.calls), 1)
+        self.assertEqual(script.calls[0]['tool_choice']['name'], 'review_training')
+        self.assertEqual(report['content'].count('**'), 6)
+        self.assertLess(len(report['content']), 250)
+        self.assertIn('记录了 3 组', report['details'])
+        self.assertIn('60kg×8', report['details'])
+        self.assertEqual(template_hash(), before)
+
+    def test_feedback_is_snapshotted_before_chat_cleanup(self):
+        with on('2026-10-26'):
+            svc.add_chat_message('coach', 'user', '今天只有半小时，这段是合成反馈')
+            session, job_id = self.train(notes='因为时间不足提前结束')
+            svc.clear_chat('coach')
+            svc.clear_chat(f"session-{session['id']}")
+            _, script = self.run_job(job_id)
+        payload = json.loads(script.calls[0]['input'][1]['content'])
+        self.assertIn('合成反馈', json.dumps(payload['feedback'], ensure_ascii=False))
+        self.assertEqual(payload['session']['notes'], '因为时间不足提前结束')
+        self.assertEqual(payload['equipment'], sorted(equipment.BY_ID))
+        self.assertIn('recent', payload)
+        self.assertIn('next_targets', payload)
+        self.assertIn('body_weight', payload)
+        self.assertIn('minutes', payload['session'])
+        self.assertEqual(payload['review_date'], '2026-10-26')
+        self.assertEqual(payload['user_timezone'], 'Australia/Sydney')
+
+    def test_actual_progression_is_preserved_and_not_applied_twice(self):
+        self.train('2026-10-26')
+        session, job_id = self.train('2026-10-30')
+        self.run_job(job_id)
+        self.assertIn('61.5kg', svc.get_report(session['id'])['content'])
+        for _ in range(2):
+            with mock.patch.object(ai, '_complete', Script(reply())):
+                cr.generate_report(session['id'], force=True)
+        with db.connect() as conn:
+            targets = conn.execute("SELECT weight FROM next_target WHERE status='active'").fetchall()
+        self.assertEqual([t['weight'] for t in targets], [61.5])
+        self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 60)
+
+    def test_default_requires_confirmation_and_exact_apply_then_undo(self):
+        session, job_id = self.train(rpe=9)
+        plan = candidate()
+        plan['days'][0]['exercises'][0]['weight'] = 57.0
+        before = copy.deepcopy(svc.get_active_program())
+        result, _ = self.run_job(job_id, reply('adjust', plan))
+        self.assertEqual(result['decision'], 'confirmation_required')
+        self.assertEqual(svc.get_active_program(), before)
+        self.assertNotIn('已调整下次安排', svc.get_report(session['id'])['content'])
+        out = cr.act(job_id, 'apply')['latest']
+        self.assertEqual(out['decision'], 'adjusted')
+        self.assertTrue(out['can_undo'])
+        self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 57)
+        self.assertEqual(svc.get_session(session['id'])['exercises'][0]['target_weight'], 60)
+        with self.assertRaises(svc.Conflict):
+            cr.act(job_id, 'apply')
+        self.assertEqual(cr.act(job_id, 'undo')['latest']['decision'], 'undone')
+        self.assertEqual(svc.get_active_program(), before)
+
+    def test_opted_in_small_supported_reduction_is_automatic_and_keeps_active_snapshot(self):
+        cr.set_policy(True, True)
+        _, first = self.train(rpe=9)
+        with on('2026-10-30'):
+            active = ai.plan_today()
+        original_active = copy.deepcopy(svc.get_session(active['id']))
+        plan = candidate()
+        plan['days'][0]['exercises'][0]['weight'] = 57.0
+        result, _ = self.run_job(first, reply('adjust', plan))
+        self.assertEqual(result['decision'], 'adjusted')
+        self.assertEqual(svc.get_session(active['id']), original_active)
+        with on('2026-11-02'):
+            future = ai.plan_today()
+        self.assertEqual(future['exercises'][0]['target_weight'], 57)
+
+    def test_model_cannot_add_another_raise_automatically(self):
+        cr.set_policy(True, True)
+        _, job_id = self.train(rpe=7)
+        plan = candidate()
+        plan['days'][0]['exercises'][0]['weight'] = 65.0
+        out, _ = self.run_job(job_id, reply('adjust', plan))
+        self.assertEqual(out['decision'], 'confirmation_required')
+        self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 60)
+
+    def test_unrelated_profile_edit_cannot_reuse_fatigue_for_another_auto_reduction(self):
+        cr.set_policy(True, True)
+        _, job_id = self.train(rpe=9)
+        plan = candidate(); plan['days'][0]['exercises'][0]['weight'] = 57.0
+        self.run_job(job_id, reply('adjust', plan))
+        svc.update_profile({'age': '30'})
+        next_job = cr.view()['latest']['id']
+        plan = candidate(); plan['days'][0]['exercises'][0]['weight'] = 54.0
+        result, _ = self.run_job(next_job, reply('adjust', plan))
+        self.assertEqual(result['decision'], 'confirmation_required')
+        self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 57)
+
+    def test_regeneration_shares_the_original_receipt_and_does_not_compound(self):
+        cr.set_policy(True, True)
+        session, job_id = self.train(rpe=9)
+        plan = candidate()
+        plan['days'][0]['exercises'][0]['weight'] = 57.0
+        self.run_job(job_id, reply('adjust', plan))
+        second = candidate()
+        second['days'][0]['exercises'][0]['weight'] = 54.0
+        with mock.patch.object(ai, '_complete', Script(reply('adjust', second))):
+            cr.generate_report(session['id'], force=True)
+        latest_id = svc.get_report(session['id'])['coach_job_id']
+        self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 57)
+        with db.connect() as conn:
+            self.assertEqual(conn.execute('SELECT COUNT(*) FROM coach_plan_version').fetchone()[0], 1)
+        self.assertTrue(cr.view(latest_id)['latest']['can_undo'])
+        cr.act(latest_id, 'undo')
+        self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 60)
+        self.assertEqual(cr.view(job_id)['latest']['decision'], 'undone')
+        self.assertIn('已撤销', svc.get_report(session['id'])['content'])
+
+    def test_declared_big_change_and_unsupported_reduction_stay_pending(self):
+        cr.set_policy(True, True)
+        _, job_id = self.train(rpe=7)
+        plan = candidate()
+        plan['days'][0]['exercises'][0]['weight'] = 57.0
+        out, _ = self.run_job(job_id, reply('adjust', plan))
+        self.assertEqual(out['decision'], 'confirmation_required')
+
+    def test_equipment_removal_is_durable_and_known_conflicts_are_visible(self):
+        svc.set_equipment([i for i in equipment.BY_ID if i != 'barbell'])
+        out = cr.view()
+        self.assertEqual(out['latest']['trigger'], 'equipment')
+        self.assertTrue(any('杠铃卧推' in c for c in out['conflicts']))
+        with db.connect() as conn:
+            snap = json.loads(conn.execute('SELECT snapshot FROM coach_job WHERE id=?', (out['latest']['id'],)).fetchone()[0])
+        self.assertNotIn('barbell', snap['equipment'])
+
+    def test_available_equivalent_replacement_applies_without_transferring_weight(self):
+        days = copy.deepcopy(self.program['days'])
+        for day in days:
+            if not any(e['name'] == '杠铃卧推' for e in day['exercises']):
+                day.update(type='rest', exercises=[])
+        svc.set_program(self.program['name'], self.program['description'], days)
+        cr.set_policy(True, True)
+        svc.set_equipment([i for i in equipment.BY_ID if i != 'barbell'])
+        job_id = cr.view()['latest']['id']
+        plan = candidate()
+        for day in plan['days']:
+            for ex in day['exercises']:
+                if ex['name'] == '杠铃卧推':
+                    ex.update(name='俯卧撑', catalog_id='pushup', weight=0.0)
+        out, _ = self.run_job(job_id, reply('adjust', plan))
+        self.assertEqual(out['decision'], 'adjusted')
+        self.assertFalse(cr.view()['conflicts'])
+        self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 0)
+
+    def test_new_movement_without_own_weight_evidence_needs_confirmation(self):
+        cr.set_policy(True, True)
+        _, job_id = self.train()
+        plan = candidate()
+        plan['days'][0]['exercises'][0].update(name='哑铃卧推', catalog_id='dumbbell_bench', weight=20.0)
+        out, _ = self.run_job(job_id, reply('adjust', plan))
+        self.assertEqual(out['decision'], 'confirmation_required')
+
+    def test_changed_input_supersedes_inflight_result_and_queues_latest(self):
+        _, job_id = self.train(rpe=9)
+        plan = candidate()
+        plan['days'][0]['exercises'][0]['weight'] = 57.0
+        before = template_hash()
+        def changing(_snapshot):
+            svc.update_profile({'session_minutes': '45'})
+            return rules.Analysis.model_validate(dict(summary='复核', attention='注意完成情况', decision='adjust', reason='合成依据', plan=plan))
+        with mock.patch.object(cr, 'analyze', changing):
+            cr.run_one(job_id, include_delayed=True)
+        self.assertEqual(self.row(job_id)['status'], 'superseded')
+        self.assertEqual(template_hash(), before)
+        with db.connect() as conn:
+            latest = conn.execute("SELECT * FROM coach_job WHERE kind='report' ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertNotEqual(latest['id'], job_id)
+        self.assertEqual(json.loads(latest['snapshot'])['profile']['session_minutes'], '45')
+
+    def test_concurrent_manual_plan_edit_prevents_candidate_apply(self):
+        _, job_id = self.train(rpe=9)
+        plan = candidate()
+        plan['days'][0]['exercises'][0]['weight'] = 57.0
+        self.run_job(job_id, reply('adjust', plan))
+        day = copy.deepcopy(svc.get_active_program()['days'][0])
+        day['name'] = '用户刚修改的名称'
+        svc.update_program_day(0, day)
+        with self.assertRaises(svc.Conflict):
+            cr.act(job_id, 'apply')
+        self.assertEqual(svc.get_active_program()['days'][0]['name'], day['name'])
+
+    def test_discard_never_changes_plan_or_claims_a_write(self):
+        _, job_id = self.train()
+        plan = candidate()
+        plan['days'][0]['exercises'][0]['weight'] = 65.0
+        before = template_hash()
+        self.run_job(job_id, reply('confirm', plan))
+        out = cr.act(job_id, 'discard')['latest']
+        self.assertEqual(out['decision'], 'discarded')
+        self.assertEqual(template_hash(), before)
+        self.assertFalse(out['can_apply'])
+
+    def test_repeated_same_scope_changes_coalesce_and_noop_deduplicates(self):
+        for weight in ('70', '71', '72', '72'):
+            svc.update_profile({'weight_kg': weight})
+        with db.connect() as conn:
+            pending = conn.execute("SELECT * FROM coach_job WHERE kind='plan' AND status='queued'").fetchall()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(json.loads(pending[0]['snapshot'])['profile']['weight_kg'], '72')
+
+    def test_expired_lease_can_resume_and_old_token_cannot_write(self):
+        _, job_id = self.train()
+        with db.connect() as conn:
+            conn.execute("UPDATE coach_job SET status='running',attempts=1,lease_until=?,claim_token='old' WHERE id=?", (time.time()-1, job_id))
+        self.run_job(job_id)
+        self.assertEqual((self.row(job_id)['status'], self.row(job_id)['attempts']), ('ready', 2))
+        fake = rules.Analysis.model_validate(dict(summary='旧工作进程', attention='无', decision='keep', reason='无', plan=None))
+        self.assertFalse(cr._complete(self.row(job_id), 'old', fake))
+        self.assertNotIn('旧工作进程', svc.get_report(self.row(job_id)['source_id'])['content'])
+
+    def test_retry_exhaustion_and_expired_last_attempt_are_not_permanent_pending(self):
+        session, job_id = self.train()
+        with mock.patch.object(ai, '_complete', side_effect=RuntimeError('synthetic-sensitive-error')):
+            with self.assertLogs('app.coach_review', level='WARNING') as logs:
+                for _ in range(cr.MAX_ATTEMPTS):
+                    cr.run_one(job_id, include_delayed=True)
+        self.assertNotIn('synthetic-sensitive-error', str(logs.output))
+        self.assertEqual(self.row(job_id)['status'], 'failed')
+        self.assertEqual(svc.get_report(session['id'])['status'], 'failed')
+        self.assertFalse(cr.run_one(job_id, include_delayed=True))
+        with db.connect() as conn:
+            conn.execute("UPDATE coach_job SET status='running',lease_until=?,attempts=? WHERE id=?", (time.time()-1, cr.MAX_ATTEMPTS, job_id))
+            conn.execute("UPDATE session_report SET status='pending' WHERE session_id=?", (session['id'],))
+        cr.run_one(job_id, include_delayed=True)
+        self.assertEqual(svc.get_report(session['id'])['status'], 'failed')
+        self.assertTrue(svc.get_session(session['id'])['exercises'][0]['sets'])
+
+    def test_failed_apply_rolls_back_plan_and_receipt_together(self):
+        _, job_id = self.train(rpe=9)
+        plan = candidate()
+        plan['days'][0]['exercises'][0]['weight'] = 57.0
+        self.run_job(job_id, reply('adjust', plan))
+        before = template_hash()
+        with db.connect() as conn:
+            conn.execute("CREATE TRIGGER reject_receipt BEFORE INSERT ON coach_plan_version BEGIN SELECT RAISE(ABORT,'synthetic rollback'); END")
+        with self.assertRaises(Exception):
+            cr.act(job_id, 'apply')
+        self.assertEqual(template_hash(), before)
+        with db.connect() as conn:
+            self.assertEqual(conn.execute('SELECT COUNT(*) FROM coach_plan_version').fetchone()[0], 0)
+
+    def test_unknown_or_unavailable_new_exercise_and_time_limits_are_rejected(self):
+        _, job_id = self.train()
+        with db.connect() as conn:
+            snapshot = json.loads(conn.execute('SELECT snapshot FROM coach_job WHERE id=?', (job_id,)).fetchone()[0])
+        for field, value in [('catalog_id', 'invented'), ('name', '未映射的新动作')]:
+            plan = candidate()
+            plan['days'][0]['exercises'][0][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                rules.validate(snapshot, rules.Plan.model_validate(plan))
+        plan = candidate()
+        without_gear = copy.deepcopy(snapshot)
+        without_gear['equipment'] = []
+        with self.assertRaises(ValueError):
+            rules.validate(without_gear, rules.Plan.model_validate(plan))
+        snapshot['profile']['session_minutes'] = '1'
+        with self.assertRaises(ValueError):
+            rules.validate(snapshot, rules.Plan.model_validate(plan))
+        snapshot['profile'] = {'days_per_week': '1'}
+        with self.assertRaises(ValueError):
+            rules.validate(snapshot, rules.Plan.model_validate(plan))
+        for person in [{'days_per_week': '0'}, {'session_minutes': '0'}, {'session_minutes': '-30'}, {'days_per_week': '暂时不确定'}]:
+            snapshot['profile'] = person
+            with self.subTest(profile=person), self.assertRaises(ValueError):
+                rules.validate(snapshot, rules.Plan.model_validate(plan))
+
+    def test_no_plan_and_insufficient_data_have_no_mutating_effect(self):
+        session, job_id = self.train()
+        before = template_hash()
+        result, _ = self.run_job(job_id, reply('insufficient', reason='缺少本次疲劳原因，先保持。'))
+        self.assertEqual(result['decision'], 'insufficient')
+        self.assertEqual(template_hash(), before)
+        self.assertNotIn('已调整', svc.get_report(session['id'])['content'])
+
+    def test_weekly_tick_is_once_per_business_week_without_any_app_request(self):
+        with on('2026-10-26'):
+            first = cr.weekly_tick()
+            self.assertIsNotNone(first)
+            self.assertIsNone(cr.weekly_tick())
+        with on('2026-11-02'):
+            self.assertIsNotNone(cr.weekly_tick())
+        cr.set_policy(False, False)
+        with on('2026-11-09'):
+            self.assertIsNone(cr.weekly_tick())
+
+    def test_new_business_week_can_retry_a_previously_exhausted_plan_check(self):
+        with on('2026-10-26'):
+            job_id = cr.weekly_tick()
+            with mock.patch.object(ai, '_complete', side_effect=RuntimeError('synthetic offline')):
+                for _ in range(cr.MAX_ATTEMPTS):
+                    cr.run_one(job_id, include_delayed=True)
+            self.assertEqual(self.row(job_id)['status'], 'failed')
+        with on('2026-11-02'):
+            self.assertEqual(cr.weekly_tick(), job_id)
+            self.assertEqual((self.row(job_id)['status'], self.row(job_id)['attempts'], self.row(job_id)['manual']), ('queued', 0, 0))
+
+    def test_auto_daily_cap_does_not_silently_leave_report_pending(self):
+        session, job_id = self.train()
+        with mock.patch.object(cr, 'AUTO_DAILY_LIMIT', 0), mock.patch.object(cr, 'analyze') as model:
+            cr.run_one(job_id, include_delayed=True)
+        self.assertFalse(model.called)
+        self.assertEqual(self.row(job_id)['status'], 'failed')
+        self.assertEqual(svc.get_report(session['id'])['status'], 'failed')
+
+    def test_global_ai_quota_exhaustion_is_not_retried_in_a_loop(self):
+        session, job_id = self.train()
+        with mock.patch.object(ai, '_complete', side_effect=ai.QuotaExceeded('synthetic quota')) as model:
+            cr.run_one(job_id, include_delayed=True)
+            self.assertFalse(cr.run_one(job_id, include_delayed=True))
+        self.assertEqual(model.call_count, 1)
+        self.assertEqual(self.row(job_id)['status'], 'failed')
+        self.assertIn('额度', self.row(job_id)['error'])
+        self.assertEqual(svc.get_report(session['id'])['status'], 'failed')
+
+    def test_reset_removes_review_snapshots_and_prevents_late_apply(self):
+        _, job_id = self.train()
+        old = self.row(job_id)
+        svc.reset('sessions')
+        self.assertEqual(cr.view()['latest'], None)
+        analysis = rules.Analysis.model_validate(dict(summary='无', attention='无', decision='keep', reason='无', plan=None))
+        self.assertFalse(cr._complete(old, 'any-old-token', analysis))
+
+    def test_deleted_session_disappears_from_snapshots_and_its_target_is_revoked(self):
+        first, old_job = self.train('2026-10-26')
+        second, _ = self.train('2026-10-30')
+        svc.delete_session(first['id'])
+        with db.connect() as conn:
+            for row in conn.execute('SELECT source_id,snapshot FROM coach_job'):
+                snapshot = json.loads(row['snapshot'])
+                self.assertNotEqual(row['source_id'], first['id'])
+                self.assertNotIn(first['id'], [s['id'] for s in snapshot['recent']])
+            self.assertFalse(conn.execute("SELECT 1 FROM next_target WHERE status='active'").fetchone())
+            self.assertFalse(conn.execute('SELECT 1 FROM coach_job WHERE id=?', (old_job,)).fetchone())
+        self.assertEqual(len(svc.get_session(second['id'])['exercises'][0]['sets']), 3)
+
+    def test_completion_claims_are_not_forwarded_as_saved_plan(self):
+        session, job_id = self.train()
+        self.run_job(job_id, reply(summary='已修改周计划。', reason='已更新目标重量。'))
+        content = svc.get_report(session['id'])['content']
+        self.assertNotIn('已修改周计划', content)
+        self.assertNotIn('已更新目标重量', content)
+        self.assertIn('保持当前计划', content)
+
+    def test_worker_runs_registered_scopes_with_timezone_and_restores_context(self):
+        original = db._current.get()
+        paths = []
+        for number, zone in enumerate(('Asia/Shanghai', 'America/New_York')):
+            path = TMP / f'worker-{time.time_ns()}-{number}.db'
+            db.use(str(path)); db.init_db(); make_program()
+            svc.set_setting('timezone', zone)
+            svc.set_equipment(['barbell', 'flat_bench'])
+            paths.append(path)
+        db.use(original)
+        observations = []
+        def inspect(snapshot):
+            observations.append((db._current.get(), clock.zone().key))
+            return rules.Analysis.model_validate(dict(summary='已复核', attention='无', decision='keep', reason='保持', plan=None))
+        worker = cr.Worker(lambda path: db.init_db())
+        future = time.time() + 10
+        with mock.patch.object(worker, 'paths', return_value=[*paths, TMP / 'missing-worker.db']), mock.patch.object(cr, 'analyze', inspect), mock.patch.object(cr.time, 'time', return_value=future):
+            worker.tick()
+        self.assertEqual(observations, [(str(paths[0]), 'Asia/Shanghai'), (str(paths[1]), 'America/New_York')])
+        self.assertEqual(db._current.get(), original)
+        self.assertFalse((TMP / 'missing-worker.db').exists())
+
+    def test_worker_discovery_rejects_unregistered_names_and_symlink_escape(self):
+        from app import users
+        folder = TMP / f'worker-paths-{time.time_ns()}'
+        folder.mkdir()
+        outside = TMP / f'worker-outside-{time.time_ns()}.db'
+        outside.touch()
+        (folder / 'escape.db').symlink_to(outside)
+        worker = cr.Worker(lambda path: None)
+        with mock.patch.object(users, 'USERS_DIR', folder), mock.patch.object(users, 'load', return_value={'valid': {}, '../escape': {}, 'escape': {}}):
+            paths = list(worker.paths())
+        self.assertIn(folder / 'valid.db', paths)
+        self.assertNotIn(folder / 'escape.db', paths)
+        self.assertEqual(len(paths), 2)  # owner + one registered normal path
+
+    def test_disabled_daemon_and_explicit_tick_are_separate(self):
+        worker = cr.Worker(lambda path: None)
+        with mock.patch.dict(cr.os.environ, {'EVOLVE_COACH_WORKER_ENABLED': '0'}):
+            worker.start()
+        self.assertIsNone(worker.thread)
+        with mock.patch.dict(cr.os.environ, {'EVOLVE_COACH_WORKER_ENABLED': '1'}), mock.patch.object(worker, 'tick', side_effect=worker.stop_event.set) as tick:
+            worker.start()
+            worker.thread.join(timeout=2)
+            self.assertTrue(tick.called)
+            worker.stop()
+        self.assertFalse(worker.thread.is_alive())
+
+    def test_invalid_saved_timezone_falls_back_without_stranding_jobs(self):
+        svc.set_setting('timezone', 'invalid/timezone')
+        worker = cr.Worker(lambda path: None)
+        future = time.time() + 10
+        observations = []
+        def inspect(snapshot):
+            observations.append(clock.zone().key)
+            return rules.Analysis.model_validate(dict(summary='复核', attention='无', decision='keep', reason='保持', plan=None))
+        svc.update_profile({'weight_kg': '70'})
+        with mock.patch.object(worker, 'paths', return_value=[Path(db._current.get())]), mock.patch.object(cr, 'analyze', inspect), mock.patch.object(cr.time, 'time', return_value=future):
+            worker.tick()
+        self.assertEqual(observations, [clock.DEFAULT_TZ])
+
+    def test_manual_review_still_works_when_periodic_review_is_disabled(self):
+        cr.set_policy(False, False)
+        result = cr.request_review()['latest']
+        self.assertIsNotNone(result)
+        self.assertEqual(result['status'], 'queued')
+
+
+class ReviewApiTests(unittest.TestCase):
+    def setUp(self):
+        from fastapi.testclient import TestClient
+        from app import main, users
+        from support import write_users_file
+        self.users = users
+        self.folder = TMP / f'api-review-{time.time_ns()}'
+        self.folder.mkdir()
+        self.patches = [mock.patch.object(users, 'USERS_FILE', write_users_file()),
+                        mock.patch.object(users, 'USERS_DIR', self.folder), mock.patch.object(users, '_cache', (-1.0, {}))]
+        original_bind = clock.bind
+        self.patches.append(mock.patch.object(clock, 'bind', side_effect=lambda zone: original_bind(zone, clock.parse_instant('2026-10-26T10:00:00+08:00'))))
+        for patch in self.patches:
+            patch.start(); self.addCleanup(patch.stop)
+        self.client = TestClient(main.app)
+        original = db._current.get()
+        db.use(users.db_path('alice')); db.init_db(); make_program(); svc.set_equipment(list(equipment.BY_ID))
+        self.addCleanup(db.use, original)
+
+    def call(self, method, path, user='alice', **kwargs):
+        return self.client.request(method, '/api' + path,
+                                   headers={'Authorization': 'Bearer token-' + user, 'X-Timezone': 'Asia/Shanghai'}, **kwargs)
+
+    def test_settings_and_review_jobs_are_account_scoped(self):
+        self.assertEqual(self.client.get('/api/coach/review').status_code, 401)
+        mine = self.call('PUT', '/coach/review/settings', json={'enabled': True, 'auto_apply': True})
+        self.assertEqual(mine.status_code, 200)
+        self.assertTrue(mine.json()['auto_apply'])
+        job_id = mine.json()['latest']['id']
+        self.assertFalse(self.call('GET', '/coach/review', user='bob').json()['auto_apply'])
+        self.assertEqual(self.call('GET', f'/coach/review/{job_id}', user='bob').status_code, 404)
+        self.assertEqual(self.call('PUT', '/coach/review/settings', json={'enabled': 1, 'auto_apply': False}).status_code, 422)
+        self.assertNotIn('snapshot', mine.text)
+        self.assertNotIn('input_hash', mine.text)
+
+    def test_finish_returns_brief_with_real_confirmation_and_undo_receipts(self):
+        with on('2026-10-26'):
+            svc.add_chat_message('coach', 'user', '本次合成反馈')
+        session = self.call('POST', '/today/start').json()
+        ex = session['exercises'][0]
+        self.call('POST', f"/exercises/{ex['id']}/sets", json={'weight': 60, 'reps': 8, 'rpe': 9})
+        plan = candidate()
+        plan['days'][0]['exercises'][0]['weight'] = 57.0
+        scripted = Script(reply('adjust', plan))
+        with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(ai, '_complete', scripted):
+            done = self.call('POST', f"/sessions/{session['id']}/finish", json={'notes': '当天合成备注'})
+        self.assertEqual(done.status_code, 200)
+        report = self.call('GET', f"/sessions/{session['id']}/report").json()
+        self.assertEqual(report['status'], 'ready')
+        self.assertEqual(report['review']['decision'], 'confirmation_required')
+        self.assertEqual(len(scripted.calls), 1)
+        self.assertIn('本次合成反馈', json.dumps(scripted.calls[0], ensure_ascii=False))
+        self.assertEqual(svc.chat_history('coach'), [])
+        job_id = report['review']['id']
+        applied = self.call('POST', f'/coach/review/{job_id}/apply')
+        self.assertEqual(applied.status_code, 200)
+        self.assertEqual(applied.json()['latest']['decision'], 'adjusted')
+        self.assertEqual(self.call('POST', f'/coach/review/{job_id}/apply').status_code, 409)
+        unchanged = self.call('GET', f"/sessions/{session['id']}").json()
+        self.assertEqual(unchanged['exercises'][0]['target_weight'], 60)
+        self.assertEqual(len(unchanged['exercises'][0]['sets']), 1)
+        undone = self.call('POST', f'/coach/review/{job_id}/undo')
+        self.assertEqual(undone.status_code, 200)
+        self.assertEqual(undone.json()['latest']['decision'], 'undone')
+
+    def test_today_shows_equipment_conflicts_before_any_training_start(self):
+        self.call('PUT', '/equipment', json={'ids': []})
+        today = self.call('GET', '/today').json()
+        self.assertTrue(any('杠铃卧推' in item for item in today['plan_conflicts']))
+
+
+
+if __name__ == '__main__':
+    unittest.main()

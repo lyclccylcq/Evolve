@@ -23,6 +23,7 @@ RUNNER = TEST_APP + "/androidx.test.runner.AndroidJUnitRunner"
 CORE_CLASSES = (
     APP + ".ui.AccountOnboardingTest",
     APP + ".ui.MealPhotoTest",
+    APP + ".ui.PlanReviewTest",
     APP + ".timer.RestAlarmInstrumentedTest",
 )
 APK_PATHS = (

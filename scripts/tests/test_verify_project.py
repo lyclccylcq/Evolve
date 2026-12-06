@@ -67,6 +67,7 @@ class ParentRunnerTests(unittest.TestCase):
             self.assertEqual(env["EVOLVE_TOKEN"], "offline-test-owner")
             self.assertEqual(env["PYTHON_DOTENV_DISABLED"], "1")
             self.assertEqual(env["PYTHONDONTWRITEBYTECODE"], "1")
+            self.assertEqual(env["EVOLVE_COACH_WORKER_ENABLED"], "0")
             for key in supplied:
                 if key not in ("EVOLVE_DB", "EVOLVE_USERS", "EVOLVE_TOKEN"):
                     self.assertNotIn(key, env)

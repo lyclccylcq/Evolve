@@ -18,6 +18,42 @@ public class ModelsJsonTest {
             .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .create();
 
+    @Test public void shortReportAndHostReviewFieldsParse() {
+        Models.Report report = GSON.fromJson("{\"status\":\"ready\",\"content\":\"简报\",\"details\":\"事实明细\","
+                + "\"coach_job_id\":7,\"review\":{\"id\":7,\"status\":\"ready\","
+                + "\"decision\":\"confirmation_required\",\"is_current\":true,\"can_apply\":true,\"can_undo\":false,"
+                + "\"changes\":[\"周一下次目标\"]}}", Models.Report.class);
+        assertEquals("事实明细", report.details);
+        assertEquals(Long.valueOf(7), report.coachJobId);
+        assertTrue(report.review.canApply);
+        assertTrue(report.review.isCurrent);
+        assertFalse(report.review.canUndo);
+        assertEquals(1, report.review.changes.size());
+    }
+
+    @Test public void oldReportHasNoInventedReviewActions() {
+        Models.Report report = GSON.fromJson("{\"status\":\"ready\",\"content\":\"旧报告\"}", Models.Report.class);
+        assertEquals("旧报告", report.content);
+        assertNull(report.details);
+        assertNull(report.review);
+        assertNull(report.coachJobId);
+        Models.Today today = GSON.fromJson("{\"has_program\":true}", Models.Today.class);
+        assertTrue(today.planConflicts.isEmpty());
+    }
+
+    @Test public void reviewSettingsAndStaleProposalUseServerNames() {
+        Models.CoachReviewState state = GSON.fromJson("{\"enabled\":true,\"auto_apply\":false,"
+                + "\"conflicts\":[\"器材不可用\"],\"latest\":{\"id\":9,\"status\":\"ready\","
+                + "\"decision\":\"confirmation_required\",\"is_current\":false,\"can_apply\":false}}", Models.CoachReviewState.class);
+        assertTrue(state.enabled);
+        assertFalse(state.autoApply);
+        assertFalse(state.latest.canApply);
+        assertFalse(state.latest.isCurrent);
+        assertEquals(1, state.conflicts.size());
+        assertEquals("{\"enabled\":true,\"auto_apply\":false}",
+                GSON.toJson(new Models.CoachReviewSettingsRequest(true, false)));
+    }
+
     @Test
     public void strengthWithFactsAndTarget() {
         String json = "{\"exercise\":\"杠铃卧推\",\"weight\":60,\"reps\":8,\"source\":\"session\",\"date\":\"2026-10-30\","

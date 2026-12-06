@@ -24,11 +24,17 @@ public class ReportActivity extends AppCompatActivity {
     private ActivityReportBinding b;
     private long sessionId;
     private String sessionTitle = "训练";
+    private String account;
+    private String accountScope;
+    private long reviewJobId;
+    private boolean detailsExpanded;
+    private boolean foreground;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable poll = this::load;
 
     public static Intent intent(Context context, long sessionId) {
-        return new Intent(context, ReportActivity.class).putExtra(EXTRA_SESSION, sessionId);
+        return new Intent(context, ReportActivity.class).putExtra(EXTRA_SESSION, sessionId)
+                .putExtra("account_scope", PlanReviewActivity.scope(context));
     }
 
     @Override
@@ -38,12 +44,25 @@ public class ReportActivity extends AppCompatActivity {
         setContentView(b.getRoot());
         InsetsUtil.apply(b.root, null);
         sessionId = getIntent().getLongExtra(EXTRA_SESSION, -1);
+        account = ApiClient.accountKey(this);
+        accountScope = PlanReviewActivity.scope(this);
+        String expectedScope = savedInstanceState == null ? getIntent().getStringExtra("account_scope") : savedInstanceState.getString("account_scope");
+        if (expectedScope != null && !expectedScope.equals(accountScope)) { finish(); return; }
+        detailsExpanded = savedInstanceState != null && savedInstanceState.getBoolean("details_expanded");
 
         b.backButton.setOnClickListener(v -> finish());
         b.retryButton.setOnClickListener(v -> generate(false));
         b.regenerateButton.setOnClickListener(v -> generate(true));
-        b.chatButton.setOnClickListener(v -> startActivity(
-                ChatActivity.intent(this, ChatFragment.sessionThread(sessionId), sessionTitle)));
+        b.chatButton.setOnClickListener(v -> {
+            if (validAccount()) startActivity(ChatActivity.intent(this, ChatFragment.sessionThread(sessionId), sessionTitle));
+        });
+        b.detailsButton.setOnClickListener(v -> {
+            detailsExpanded = !detailsExpanded;
+            showDetails();
+        });
+        b.reviewButton.setOnClickListener(v -> {
+            if (validAccount()) startActivity(PlanReviewActivity.intent(this, reviewJobId));
+        });
 
         api().session(sessionId).enqueue(new ApiCallback<Models.Session>(this) {
             @Override
@@ -54,7 +73,30 @@ public class ReportActivity extends AppCompatActivity {
                 b.caption.setText(caption);
             }
         });
-        load();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        if (validAccount()) load();
+    }
+
+    @Override protected void onStop() {
+        foreground = false;
+        handler.removeCallbacks(poll);
+        super.onStop();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("details_expanded", detailsExpanded);
+        state.putString("account_scope", accountScope);
+        super.onSaveInstanceState(state);
+    }
+
+    private boolean validAccount() {
+        if (account != null && account.equals(ApiClient.accountKey(this))) return !isFinishing() && !isDestroyed();
+        finish();
+        return false;
     }
 
     @Override
@@ -68,6 +110,7 @@ public class ReportActivity extends AppCompatActivity {
     }
 
     private void load() {
+        if (!validAccount() || !foreground) return;
         api().report(sessionId).enqueue(new ApiCallback<Models.Report>(this) {
             @Override
             public void onSuccess(Models.Report r) {
@@ -88,6 +131,7 @@ public class ReportActivity extends AppCompatActivity {
     }
 
     private void generate(boolean force) {
+        if (!validAccount()) return;
         showState("pending");
         api().createReport(sessionId, force).enqueue(new ApiCallback<Models.Report>(this) {
             @Override
@@ -109,9 +153,22 @@ public class ReportActivity extends AppCompatActivity {
         if ("ready".equals(r.status)) {
             b.contentText.setText(Markdown.render(r.content,
                     (int) b.contentText.getPaint().measureText(Markdown.BULLET_PREFIX)));
+            boolean hasDetails = r.details != null && !r.details.isEmpty();
+            b.detailsButton.setVisibility(hasDetails ? View.VISIBLE : View.GONE);
+            b.detailsText.setText(hasDetails ? Markdown.render(r.details,
+                    (int) b.detailsText.getPaint().measureText(Markdown.BULLET_PREFIX)) : "");
+            if (!hasDetails) detailsExpanded = false;
+            showDetails();
+            reviewJobId = r.review == null ? 0 : r.review.id;
+            b.reviewButton.setVisibility(reviewJobId > 0 ? View.VISIBLE : View.GONE);
         } else if ("pending".equals(r.status)) {
-            handler.postDelayed(poll, POLL_MS);
+            if (foreground) handler.postDelayed(poll, POLL_MS);
         }
+    }
+
+    private void showDetails() {
+        b.detailsText.setVisibility(detailsExpanded ? View.VISIBLE : View.GONE);
+        b.detailsButton.setText(detailsExpanded ? "收起详细记录与依据" : "展开详细记录与依据");
     }
 
     private void showState(String status) {

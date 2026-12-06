@@ -40,6 +40,21 @@ public interface Api {
     @POST("sessions/{id}/report")
     Call<Models.Report> createReport(@Path("id") long sessionId, @Query("force") boolean force);
 
+    @GET("coach/review")
+    Call<Models.CoachReviewState> coachReview();
+
+    @GET("coach/review/{id}")
+    Call<Models.CoachReviewState> coachReviewJob(@Path("id") long id);
+
+    @PUT("coach/review/settings")
+    Call<Models.CoachReviewState> setCoachReviewSettings(@Body Models.CoachReviewSettingsRequest body);
+
+    @POST("coach/review")
+    Call<Models.CoachReviewState> requestCoachReview();
+
+    @POST("coach/review/{id}/{action}")
+    Call<Models.CoachReviewState> coachReviewAction(@Path("id") long id, @Path("action") String action);
+
     @GET("reports")
     Call<List<Models.Report>> reports(@Query("limit") int limit);
 

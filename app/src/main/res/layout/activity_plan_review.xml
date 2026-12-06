@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:orientation="vertical">
+
+    <LinearLayout style="@style/Evolve.Header">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/back_button"
+            style="@style/Widget.Evolve.IconButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="返回"
+            app:icon="@drawable/ic_arrow_back" />
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="计划复核"
+            android:textAppearance="@style/TextAppearance.Evolve.Display" />
+    </LinearLayout>
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="20dp">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="训练结束后，教练会结合实际记录生成简报并复核计划。调整用于之后开始的训练。"
+                android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/review_enabled"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="资料变化和每周自动复评" />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/auto_apply"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="允许自动采用小幅调整" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="20dp"
+                android:text="开启后，符合器材、数据和幅度条件的调整会自动生效；较大的改动仍由你确认。可以查看差异并撤销。"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+            <TextView
+                android:id="@+id/conflicts_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:textColor="@color/ink"
+                android:textAppearance="@style/TextAppearance.Evolve.Body"
+                android:visibility="gone" />
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/loading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:indeterminate="true"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/status_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="正在读取复评状态…"
+                android:textAppearance="@style/TextAppearance.Evolve.Title" />
+            <TextView
+                android:id="@+id/changes_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:textAppearance="@style/TextAppearance.Evolve.Body"
+                android:textIsSelectable="true" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/apply_button"
+                style="@style/Widget.Evolve.Button.Soft"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="应用这项调整"
+                android:visibility="gone" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/discard_button"
+                style="@style/Widget.Evolve.Button.Text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="保持原计划，忽略建议"
+                android:visibility="gone" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/undo_button"
+                style="@style/Widget.Evolve.Button.Text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="撤销本次调整"
+                android:visibility="gone" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/manual_button"
+                style="@style/Widget.Evolve.Button.Soft"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:text="重新评估我的计划" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/refresh_button"
+                style="@style/Widget.Evolve.Button.Text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="刷新状态" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+</LinearLayout>

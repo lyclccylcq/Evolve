@@ -4,6 +4,7 @@ import os
 import threading
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -14,9 +15,9 @@ load_dotenv()
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request  # noqa: E402
 from fastapi.concurrency import run_in_threadpool  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
-from pydantic import BaseModel, Field  # noqa: E402
+from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
 
-from . import ai, chat_photo, clock, db, equipment, guides, meal_photo, services as svc, stats, training_review as review, users  # noqa: E402
+from . import ai, chat_photo, clock, coach_review, db, equipment, guides, meal_photo, services as svc, stats, training_review as review, users  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 
@@ -82,7 +83,17 @@ async def require_user(authorization: str = Header(default=""), x_timezone: str 
 db.use(db.DB_PATH)
 _prepare(db.DB_PATH)
 
-app = FastAPI(title="Evolve")
+@asynccontextmanager
+async def lifespan(_app):
+    worker = coach_review.Worker(_prepare)
+    worker.start()
+    try:
+        yield
+    finally:
+        await run_in_threadpool(worker.stop)
+
+
+app = FastAPI(title="Evolve", lifespan=lifespan)
 api = FastAPI(dependencies=[Depends(require_user)])
 
 
@@ -153,6 +164,7 @@ def get_today() -> dict:
         # 今天的训练被取消了（只影响今天，周计划不变）；点「开始训练」会恢复今天
         "cancelled": override is not None,
         "cancel_reason": override["reason"] if override else "",
+        "plan_conflicts": coach_review.rules.conflicts(program, svc.get_equipment_ids()),
         # 兼容 1.5 及以前的 App
         "next_day": {"index": plan_day["index"], "name": plan_day["name"]} if plan_day else None,
     }
@@ -190,10 +202,10 @@ def _finish(session_id: int, notes: str | None, background: BackgroundTasks) -> 
     svc.finish_session(session_id, notes)
     # 每组表现、力量数据、本周汇总和下次目标只按实际记录同步，不依赖 AI；失败也不影响已经保存的训练
     review.after_change(session_id)
+    coach_review.enqueue_report(session_id)
     # 这次训练结束了，教练的对话从头开始；训练中的对话等报告生成后再清（报告要用）
     svc.clear_chat("coach")
     # 热量估算和训练报告要调 AI，放到后台，不让用户等；App 看到 pending 会等报告生成
-    svc.set_report(session_id, "pending")
     background.add_task(_after_finish, session_id)
     return svc.get_session(session_id)
 
@@ -291,7 +303,12 @@ def _report_view(session_id: int) -> dict:
     if not report:
         return {"session_id": session_id, "status": "none", "content": ""}
     # 服务重启等原因导致一直停在 pending，超过 5 分钟就当作失败，允许重新生成
-    if report["status"] == "pending" and report["created_at"] < _minutes_ago(5):
+    if report.get("coach_job_id"):
+        try:
+            report["review"] = coach_review.view(report["coach_job_id"])["latest"]
+        except svc.NotFound:
+            report["status"] = "outdated"
+    elif report["status"] == "pending" and report["created_at"] < _minutes_ago(5):
         report["status"] = "failed"
     return report
 
@@ -313,9 +330,41 @@ def create_report(session_id: int, background: BackgroundTasks, force: bool = Fa
     current = _report_view(session_id)
     if current["status"] == "pending" or (current["status"] == "ready" and not force):
         return current
-    svc.set_report(session_id, "pending")
+    coach_review.enqueue_report(session_id, manual=True,
+                                force=force or current["status"] == "failed")
     background.add_task(_generate_report, session_id)
     return _report_view(session_id)
+
+
+class ReviewPolicyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    enabled: bool
+    auto_apply: bool
+
+
+@api.get("/coach/review")
+def get_coach_review() -> dict:
+    return coach_review.view()
+
+
+@api.put("/coach/review/settings")
+def put_coach_review_settings(body: ReviewPolicyBody) -> dict:
+    return coach_review.set_policy(body.enabled, body.auto_apply)
+
+
+@api.post("/coach/review")
+def request_coach_review() -> dict:
+    return coach_review.request_review()
+
+
+@api.get("/coach/review/{job_id}")
+def get_coach_review_job(job_id: int) -> dict:
+    return coach_review.view(job_id)
+
+
+@api.post("/coach/review/{job_id}/{action}")
+def act_on_coach_review(job_id: int, action: str) -> dict:
+    return coach_review.act(job_id, action)
 
 
 @api.get("/sessions/{session_id}/review")

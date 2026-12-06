@@ -13,6 +13,16 @@ from support import (TMP, TOKENS, WEEK, Script, ai, clock, db, fresh_db, make_pr
                      write_users_file)
 
 from app import training_review as review  # noqa: E402
+from app import coach_review  # noqa: E402
+from support import fc, resp  # noqa: E402
+
+
+def brief_reply(attention="注意实际完成情况。"):
+    return resp(fc("review_training", {
+        "summary": "本次训练记录已复核。", "attention": attention,
+        "decision": "keep", "reason": "需要两次按同样安排完成的训练，当前保持原目标。",
+        "plan": None,
+    }, "review-1"))
 
 SYD = "Australia/Sydney"
 BENCH = "杠铃卧推"
@@ -101,6 +111,7 @@ class StablePlanTest(Base):
         self.assertEqual(svc.get_active_program()["days"], days)
 
     def test_rest_day_and_extra_training_use_fixed_sessions(self):
+        svc.set_equipment(["elliptical"])
         with mock.patch.object(ai, "_complete", Script()):
             rest = self.start("2026-10-29")  # 周四休息日
             self.assertEqual(rest["title"], "休息日加练：有氧（中低强度）")
@@ -110,6 +121,13 @@ class StablePlanTest(Base):
             again = self.start("2026-10-29")
         self.assertTrue(again["title"].startswith("加练："))
         self.assertIn("今天已经练过", again["notes"])
+
+    def test_light_training_without_elliptical_uses_available_bodyweight_options(self):
+        svc.set_equipment([])
+        with mock.patch.object(ai, "_complete", Script()) as model:
+            session = self.start("2026-10-29")
+        self.assertEqual(len(model.calls), 0)
+        self.assertEqual([e["name"] for e in session["exercises"]], ["动态热身", "快走", "平板支撑"])
 
     def test_missing_plan_is_actionable(self):
         svc.reset("plans")
@@ -186,19 +204,27 @@ class FactsTest(Base):
         with mock.patch.object(ai, "_complete", mock.Mock(side_effect=RuntimeError("offline"))):
             with self.assertRaises(RuntimeError):
                 ai.generate_report(s["id"])
+            pending = svc.get_report(s["id"])
+            self.assertEqual(pending["status"], "pending")
+            for _ in range(coach_review.MAX_ATTEMPTS - 1):
+                coach_review.run_one(pending["coach_job_id"], include_delayed=True)
         self.assertEqual(svc.get_report(s["id"])["status"], "failed")
         self.assertEqual(len(self.performance(s["id"])), 3)
         self.assertEqual(svc.get_strength(BENCH)["weight"], 60)
 
     def test_report_states_facts_and_unadopted_suggestions(self):
+        from app import equipment
+        svc.set_equipment(list(equipment.BY_ID))
         s = self.train("2026-10-26")
-        with mock.patch.object(ai, "_complete", Script(say("**下次怎么练**\n- 卧推可以试 65kg"))):
+        with mock.patch.object(ai, "_complete", Script(brief_reply("卧推可以试 65kg，但本次没有采用这项建议。"))):
             content = ai.generate_report(s["id"])
         report = svc.get_report(s["id"])
         self.assertEqual((report["status"], report["revision"]), ("ready", review.data_revision(s["id"])))
-        self.assertIn("**数据更新（按实际记录）**\n- 杠铃卧推：记录了 3 组，力量数据 60kg×8", content)
-        self.assertIn(f"保持原来的目标：{BENCH}（需要两次按同样安排完成的训练）", content)
-        self.assertIn("其他建议没有自动采用", content)
+        self.assertIn("杠铃卧推：记录了 3 组", report["details"])
+        self.assertIn("60kg×8", report["details"])
+        self.assertIn("保持当前计划", content)
+        self.assertIn("需要两次按同样安排完成的训练", content)
+        self.assertNotIn("已调整下次安排", content)
         self.assertEqual(targets(), [])  # 报告里的 65kg 不会变成目标
 
     def test_sets_changed_while_report_generates_mark_it_outdated(self):
@@ -208,11 +234,17 @@ class FactsTest(Base):
         def complete(messages, **kwargs):
             with on("2026-10-26", 12):
                 svc.log_set(ex["id"], 60, 8, 7)  # 生成报告期间又补记了一组
-            return say("报告")
+            return brief_reply()
 
         with mock.patch.object(ai, "_complete", complete):
-            ai.generate_report(s["id"])
-        self.assertEqual(svc.get_report(s["id"])["status"], "outdated")
+            with self.assertRaises(RuntimeError):
+                ai.generate_report(s["id"])
+        current = svc.get_report(s["id"])
+        self.assertEqual(current["status"], "pending")
+        self.assertEqual(current["revision"], review.data_revision(s["id"]))
+        with db.connect() as conn:
+            old = conn.execute("SELECT status FROM coach_job WHERE source_id=? ORDER BY id LIMIT 1", (s["id"],)).fetchone()
+        self.assertEqual(old["status"], "superseded")
         # 晚到的旧报告不能覆盖已经开始的新一轮生成
         svc.set_report(s["id"], "pending", revision="newer")
         self.assertEqual(svc.save_report(s["id"], "older", "旧内容", "older"), "superseded")
@@ -342,7 +374,7 @@ class ProgressionTest(Base):
         fri = self.train("2026-10-30")
         for _ in range(3):
             review.after_change(fri["id"])
-            with mock.patch.object(ai, "_complete", Script(say("报告"))):
+            with mock.patch.object(ai, "_complete", Script(brief_reply())):
                 ai.generate_report(fri["id"])
         self.assertEqual([(t["weight"], t["status"]) for t in targets()], [(61.5, "active")])
 
@@ -467,7 +499,10 @@ class ApiTest(unittest.TestCase):
         strength = {s["exercise"]: s for s in self.call("GET", "/strength").json()}
         self.assertEqual([(s["weight"], s["reps"]) for s in strength[BENCH]["last_sets"]], [(60, 8), (62.5, 6)])
         self.assertIsNone(strength[BENCH]["next_target"])
-        self.assertIn(self.call("GET", f"/sessions/{session['id']}/report").json()["status"], ("failed", "outdated"))
+        report = self.call("GET", f"/sessions/{session['id']}/report").json()
+        self.assertEqual(report["status"], "pending")
+        self.assertEqual(report["review"]["status"], "queued")
+        self.assertEqual(report["revision"], info["current_revision"])
 
 
 if __name__ == "__main__":

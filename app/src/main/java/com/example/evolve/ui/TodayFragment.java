@@ -198,6 +198,8 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
 
     private void render() {
         Models.Session s = session();
+        b.planConflictButton.setVisibility(today.planConflicts != null && !today.planConflicts.isEmpty() ? View.VISIBLE : View.GONE);
+        b.planConflictButton.setOnClickListener(v -> startActivity(PlanReviewActivity.intent(requireContext(), 0)));
         Models.PlanDay plan = today.planDay;
         String todayDate = Format.isoDate(Calendar.getInstance());
         renderWeek();
@@ -235,7 +237,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
             } else {
                 b.titleText.setText(plan.name);
                 b.notesText.setText((Format.isBlank(plan.focus) ? "" : plan.focus + "\n")
-                        + "AI 会参考你最近几天的训练，安排今天每个动作的具体内容。");
+                        + "按当前周计划安排。训练结束后会结合实际记录复核下次安排。");
                 b.startButton.setVisibility(View.VISIBLE);
                 b.startButton.setText(plan.isCardio() ? "开始今天的有氧" : "开始今天的训练");
             }
