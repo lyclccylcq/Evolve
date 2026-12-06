@@ -307,6 +307,7 @@ public class MealPhotoTest {
             ready.set(candidate);
             return true;
         });
+        UiTestDiagnostics.captureReady("meal");
         return ready.get();
     }
     private static MealPhotoActivity another(MealPhotoActivity old) throws Exception { await(() -> current() != null && current() != old); return current(); }

@@ -9,23 +9,27 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.File;
 import java.io.FileOutputStream;
 
-/** First-failure snapshots from a disposable synthetic device, before teardown hides the UI. */
+/** Focused-ready and first-failure snapshots from a disposable synthetic device before teardown. */
 final class UiTestDiagnostics {
     private UiTestDiagnostics() { }
 
-    static void capture(String scope) {
+    static void capture(String scope) { capture(scope, "first-failure"); }
+    static void captureReady(String scope) { capture(scope, "ready"); }
+
+    private static void capture(String scope, String state) {
+        String prefix = scope + "-" + state;
         try {
             Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
             File directory = context.getExternalFilesDir("photo-test-evidence");
             if (directory == null || (!directory.isDirectory() && !directory.mkdirs())) return;
-            File marker = new File(directory, scope + "-first-failure-window.txt");
+            File marker = new File(directory, prefix + "-window.txt");
             if (marker.exists()) return;
             shell(marker, "dumpsys window");
-            shell(new File(directory, scope + "-first-failure-activity.txt"), "dumpsys activity activities");
-            shell(new File(directory, scope + "-first-failure-power.txt"), "dumpsys power");
+            shell(new File(directory, prefix + "-activity.txt"), "dumpsys activity activities");
+            shell(new File(directory, prefix + "-power.txt"), "dumpsys power");
             Bitmap bitmap = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
             if (bitmap != null) {
-                try (FileOutputStream out = new FileOutputStream(new File(directory, scope + "-first-failure.png"))) {
+                try (FileOutputStream out = new FileOutputStream(new File(directory, prefix + ".png"))) {
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
                 } finally { bitmap.recycle(); }
             }

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0014",
-  "spec_version": 2,
+  "spec_version": 3,
   "status": "READY",
   "title": "Synchronize synthetic Android UI tests with focused new windows",
   "objective": "Diagnose and repair FR-1803 UI-test synchronization exposed by post-merge main CI 47607841695. Preserve the approved PR #3 merge, all first-run failure evidence and every business assertion; isolate test-only changes in a reviewable follow-up branch.",
@@ -11,7 +11,9 @@
     "Set and restore a bounded synthetic-emulator screen-off timeout in the host verifier so cold-run background load cannot turn off the UI mid-suite. Explicit screen-off and forced-Doze rest cases must continue to execute unchanged.",
     "Record first main attempt honestly: 24 passing cases, six failures (four unfocused roots, clipboard access, account-switch launch race), no app crashes and seven rest-alarm passes. A passing rerun does not erase this history.",
     "Publish a draft follow-up PR bound to this task. The user approved PR #3 only; any further main merge still requires actual authorization. This batch changes no runtime code, API, database, signing material, APK version, server, paid model or cloud resources.",
-    "Capture the first UI wait failure before teardown into the existing synthetic evidence folder: screenshot, window/activity/power state. First follow-up run 47609625401 exposed persistent missing focus; diagnostics must not waive focus requirements or turn any failed suite into a pass."
+    "Capture the first UI wait failure before teardown into the existing synthetic evidence folder: screenshot, window/activity/power state. First follow-up run 47609625401 exposed persistent missing focus; diagnostics must not waive focus requirements or turn any failed suite into a pass.",
+    "The core-suite registry must identify Java test classes by JUnit test/runner annotations, including non-Test filenames and inherited runner classes, while excluding plain diagnostic fixtures. Add a focused fixture regression; retain exact registration of the three real business suites.",
+    "Capture one focused-ready baseline per UI suite as well as first failures, so the diagnostics path is exercised and future cold-start focus failures can be compared to known focused windows. All snapshots use the synthetic disposable device only."
   ],
   "non_goals": [
     "Product/runtime changes, suppression/skipping of tests, automatic retry masking, wider API matrix, device acceptance, another main merge, production deployment or new APK release."
@@ -22,7 +24,8 @@
     "scripts/verify_instrumentation.py",
     "scripts/tests/test_verify_instrumentation.py",
     "docs/verification/system-test-ci.md",
-    "app/src/androidTest/java/com/example/evolve/ui/UiTestDiagnostics.java"
+    "app/src/androidTest/java/com/example/evolve/ui/UiTestDiagnostics.java",
+    "scripts/tests/test_system_test_workflow.py"
   ],
   "worker_context": [],
   "review_mode": "full",

@@ -345,6 +345,7 @@ public class AccountOnboardingTest {
             ready.set(candidate);
             return true;
         });
+        UiTestDiagnostics.captureReady("account");
         return ready.get();
     }
     private static boolean focused(Activity activity) {
