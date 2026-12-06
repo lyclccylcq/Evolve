@@ -202,6 +202,11 @@ public class PlanReviewActivity extends AppCompatActivity {
         b.discardButton.setVisibility(View.GONE);
         b.undoButton.setVisibility(View.GONE);
         b.changesText.setText("");
+        if (job != null && "superseded".equals(job.status) && requestedJob > 0) {
+            requestedJob = 0;
+            handler.post(poll);
+            return;
+        }
         if (job == null) {
             b.statusText.setText("还没有复评结果。完成训练后会生成简报并复核计划，也可以主动重新评估。 ");
             return;

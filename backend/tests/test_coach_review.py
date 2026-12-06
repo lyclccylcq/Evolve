@@ -270,6 +270,44 @@ class CombinedReviewTests(unittest.TestCase):
         self.assertEqual(len(pending), 1)
         self.assertEqual(json.loads(pending[0]['snapshot'])['profile']['weight_kg'], '72')
 
+    def test_reverting_profile_to_an_earlier_queued_input_revives_the_right_job(self):
+        svc.update_profile({'age': '30'}); first = cr.view()['latest']['id']
+        svc.update_profile({'age': '31'}); second = cr.view()['latest']['id']
+        svc.update_profile({'age': '30'})
+        self.assertEqual(cr.view()['latest']['id'], first)
+        self.assertEqual(self.row(first)['status'], 'queued')
+        self.assertEqual(self.row(second)['status'], 'superseded')
+        result, _ = self.run_job(first)
+        self.assertEqual(result['status'], 'ready')
+
+    def test_reverting_a_set_correction_restores_the_cached_ready_report(self):
+        session, job_id = self.train()
+        self.run_job(job_id)
+        ex_id = svc.get_session(session['id'])['exercises'][0]['id']
+        with on('2026-10-26', 12):
+            changed = svc.log_set(ex_id, 60, 8, 7)
+            extra = changed['exercises'][0]['sets'][-1]['id']
+            self.assertEqual(svc.get_report(session['id'])['status'], 'pending')
+            svc.delete_set(extra)
+        report = svc.get_report(session['id'])
+        self.assertEqual((report['status'], report['coach_job_id']), ('ready', job_id))
+        self.assertEqual(cr.view()['latest']['id'], job_id)
+        self.assertIn('保持当前计划', report['content'])
+
+    def test_reverting_to_inflight_report_restores_its_pointer_before_result_arrives(self):
+        session, job_id = self.train()
+        with db.connect() as conn:
+            conn.execute("UPDATE coach_job SET status='running',claim_token='inflight',lease_until=? WHERE id=?", (time.time()+100, job_id))
+        old = self.row(job_id)
+        ex_id = svc.get_session(session['id'])['exercises'][0]['id']
+        with on('2026-10-26', 12):
+            changed = svc.log_set(ex_id, 60, 8, 7)
+            svc.delete_set(changed['exercises'][0]['sets'][-1]['id'])
+        self.assertEqual(svc.get_report(session['id'])['coach_job_id'], job_id)
+        analysis = rules.Analysis.model_validate(dict(summary='完成复核', attention='无', decision='keep', reason='保持当前安排', plan=None))
+        self.assertTrue(cr._complete(old, 'inflight', analysis))
+        self.assertEqual(svc.get_report(session['id'])['status'], 'ready')
+
     def test_expired_lease_can_resume_and_old_token_cannot_write(self):
         _, job_id = self.train()
         with db.connect() as conn:

@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS coach_job (
  result TEXT NOT NULL DEFAULT '{}',
  error TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL,
+ updated_at REAL NOT NULL DEFAULT 0,
  UNIQUE(kind, source_id, input_hash, event_key)
 );
 CREATE INDEX IF NOT EXISTS idx_coach_job_pending ON coach_job(status, available_at);
@@ -153,19 +154,32 @@ def _queue(conn, kind, source_id, trigger, manual=False, force=False, feedback=N
     key, event = digest(snapshot), _event(snapshot)
     old = conn.execute('SELECT * FROM coach_job WHERE kind=? AND source_id=? AND input_hash=? AND event_key=?',
                        (kind, source_id, key, event)).fetchone()
+    conn.execute("UPDATE coach_job SET status='superseded',error='已合并到当前数据的复评' WHERE kind=? AND source_id=? AND status='queued' AND id!=?",
+                 (kind, source_id, old['id'] if old else -1))
     if old:
-        if (force and old['status'] in ('ready', 'failed', 'superseded')) or (trigger == 'weekly' and old['status'] == 'failed'):
+        conn.execute('UPDATE coach_job SET updated_at=? WHERE id=?', (time.time(), old['id']))
+        if old['status'] == 'superseded' or (force and old['status'] in ('ready', 'failed')) or (trigger == 'weekly' and old['status'] == 'failed'):
             conn.execute("UPDATE coach_job SET status='queued',attempts=0,available_at=?,lease_until=0,claim_token='',manual=?,trigger=?,created_at=?,error='',result='{}' WHERE id=?",
                          (time.time(), int(manual), trigger, clock.stamp(), old['id']))
         else:
+            if manual and old['status'] == 'queued':
+                conn.execute('UPDATE coach_job SET manual=1,available_at=? WHERE id=?', (time.time(), old['id']))
+            if kind == 'report':
+                report_status = 'failed' if old['status'] == 'failed' else 'pending'
+                conn.execute("INSERT INTO session_report(session_id,status,revision,coach_job_id) VALUES (?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET status=excluded.status,revision=excluded.revision,coach_job_id=excluded.coach_job_id",
+                             (source_id, report_status, snapshot['session']['revision'], old['id']))
+            if kind == 'report' and old['status'] == 'ready':
+                cached = json.loads(old['result'])
+                receipt = conn.execute('SELECT * FROM coach_plan_version WHERE event_key=?', (event,)).fetchone()
+                if cached.get('decision') == 'adjusted' and (not receipt or receipt['status'] != 'applied' or not _same_plan(snapshot['program'], json.loads(receipt['after_plan']))):
+                    cached.update(decision='kept', reason='此前调整已处理，保持你现在设置的计划，不重复采用。')
+                    conn.execute('UPDATE coach_job SET result=? WHERE id=?', (dumps(cached), old['id']))
+                _write_report(conn, old, cached)
             return old['id']
         job_id = old['id']
     else:
-        # Coalesce only not-yet-started work in the same scope, never active leases.
-        conn.execute("UPDATE coach_job SET status='superseded',error='已合并到较新的复评' WHERE kind=? AND source_id=? AND status='queued'",
-                     (kind, source_id))
-        job_id = conn.execute('INSERT INTO coach_job(kind,source_id,event_key,input_hash,snapshot,available_at,manual,trigger,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-                              (kind, source_id, event, key, dumps(snapshot), time.time() + (0 if manual else 2), int(manual), trigger, clock.stamp())).lastrowid
+        job_id = conn.execute('INSERT INTO coach_job(kind,source_id,event_key,input_hash,snapshot,available_at,manual,trigger,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+                              (kind, source_id, event, key, dumps(snapshot), time.time() + (0 if manual else 2), int(manual), trigger, clock.stamp(), time.time())).lastrowid
     if kind == 'report':
         conn.execute("INSERT INTO session_report(session_id,status,revision,coach_job_id) VALUES (?,'pending',?,?) ON CONFLICT(session_id) DO UPDATE SET status='pending',revision=excluded.revision,coach_job_id=excluded.coach_job_id",
                      (source_id, snapshot['session']['revision'], job_id))
@@ -239,7 +253,7 @@ def job_view(conn, row):
 def view(job_id=None):
     with db.connect() as conn:
         state = capture(conn)
-        row = _row(conn, job_id) if job_id else conn.execute('SELECT * FROM coach_job ORDER BY id DESC LIMIT 1').fetchone()
+        row = _row(conn, job_id) if job_id else conn.execute("SELECT * FROM coach_job WHERE status!='superseded' ORDER BY updated_at DESC,id DESC LIMIT 1").fetchone()
         week = (clock.today().toordinal() - clock.today().weekday())
         return policy(conn) | {'latest': job_view(conn, row) if row else None,
                                'conflicts': rules.conflicts(state['program'], state['equipment']),

@@ -230,6 +230,9 @@ CREATE TABLE IF NOT EXISTS app_setting (
 
 # 旧数据库升级：给已有表补列
 MIGRATIONS = {
+    "coach_job": {
+        "updated_at": "REAL NOT NULL DEFAULT 0",
+    },
     "session": {
         "calories": "REAL",       # AI 估算的消耗热量
         "finished_at": "TEXT",
