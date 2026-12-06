@@ -10,17 +10,22 @@ import android.os.Build;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Log;
 
 import androidx.annotation.Nullable;
 
 /**
- * 休息结束提醒的送达：到点时用 ELAPSED_REALTIME_WAKEUP 闹钟唤醒 CPU（不点亮屏幕），由 RestAlarmReceiver 震动。
+ * 休息结束提醒由系统 alarm-clock 闹钟唤醒 CPU，再由 RestAlarmReceiver 震动。
  * 不能只靠 TimerService 的整秒刷新：Handler 按 uptimeMillis 计时，CPU 睡着时不走，息屏后提醒会一直拖到亮屏。
  * 闹钟、整秒刷新、训练页三条路径都走 deliver → consume：按存下来的代号只放行一次，先记下「提醒过了」再震动。
  *
- * 有「闹钟和提醒」权限（Android 12 起要用户在系统设置里允许）时用精确闹钟，低电耗模式下也会准时响，
- * 但系统限制这类闹钟大约每 9 分钟最多一次。没有权限时退回不精确的闹钟，并在倒计时期间开一个有时限的防睡眠锁，
- * 普通息屏能准时；深度低电耗模式会忽略防睡眠锁，提醒可能晚到。强行停止 App 会清掉所有闹钟。
+ * 闹钟是主路径：进程被杀、前台服务没能启动（休息在 App 退到后台后才开始）时只有它能送达，所以必须精确。
+ * Android 13 起靠安装时授予的 USE_EXACT_ALARM，Android 12 靠 SCHEDULE_EXACT_ALARM（默认允许，用户可以关掉），见 AndroidManifest。
+ * alarm-clock 闹钟用于用户刚设定的休息结束提醒，避免短间隔连续休息受到 allow-while-idle 配额推迟。
+ * 系统会显示下一次闹钟；点击后回到 App。拿不到权限时才退回不精确闹钟，可能晚到。
+ *
+ * 倒计时期间不管闹钟精不精确都开一个有时限的防睡眠锁，让整秒刷新在息屏时也走，系统推迟闹钟时还有第二条路。
+ * 防睡眠锁救不了被冻结或杀掉的进程，这时只有闹钟。强行停止 App 会清掉所有闹钟。
  */
 public final class RestAlarm {
     private RestAlarm() {}
@@ -28,6 +33,7 @@ public final class RestAlarm {
     static final String ACTION_DUE = "com.example.evolve.timer.REST_DUE";
     static final String EXTRA_GENERATION = "generation";
 
+    private static final String TAG = "EvolveRest";
     private static final String PREFS = "rest_alarm";
     /** 震动是异步的，提醒时让 CPU 多醒这么久，震完再睡 */
     private static final long ALERT_LOCK_MS = 3000;
@@ -74,10 +80,13 @@ public final class RestAlarm {
      */
     static void deliver(Context context, long token) {
         Context app = context.getApplicationContext();
+        // 先接住 CPU，再消费并释放倒计时锁，避免两把锁之间的空档让震动拖到下次亮屏。
+        PowerManager.WakeLock alertLock = holdAlertLock(app);
         String next = consume(app, token);
         if (next != null) {
-            holdAlertLock(app);
             TimerService.alertRestEnded(app, next);
+        } else if (alertLock != null && alertLock.isHeld()) {
+            alertLock.release();
         }
         if (next != null || token == RestDeadline.ANY) {
             // 闹钟可能把已经被杀掉的进程拉起来，这时 WorkoutTimer 还没恢复
@@ -91,14 +100,20 @@ public final class RestAlarm {
     @Nullable
     private static synchronized String consume(Context app, long token) {
         RestDeadline d = load(app);
-        RestDeadline.Verdict verdict = d.check(token, SystemClock.elapsedRealtime(), bootId(app));
-        if (verdict == RestDeadline.Verdict.EARLY && token != RestDeadline.ANY) {
+        long now = SystemClock.elapsedRealtime();
+        boolean byAlarm = token != RestDeadline.ANY;
+        RestDeadline.Verdict verdict = d.check(token, now, bootId(app));
+        if (byAlarm || verdict == RestDeadline.Verdict.FIRE) {
+            Log.i(TAG, "delivery " + verdict + " byAlarm=" + byAlarm + " lateMs=" + (now - d.endAt));
+        }
+        if (verdict == RestDeadline.Verdict.EARLY && byAlarm) {
             arm(app, d); // 闹钟来早了：按原来的代号重新定
             return null;
         }
         if (verdict != RestDeadline.Verdict.FIRE) return null;
         RestDeadline done = d.consumed();
         save(app, done);
+        recordDelivery(app, d.generation, byAlarm, now - d.endAt);
         cancelAlarm(app);
         releaseCountdownLock();
         return done.label;
@@ -115,7 +130,9 @@ public final class RestAlarm {
             PendingIntent pi = pendingIntent(app, d.generation);
             if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
                 try {
-                    am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, d.endAt, pi);
+                    long triggerAt = RestDeadline.alarmClockTime(d.endAt,
+                            SystemClock.elapsedRealtime(), System.currentTimeMillis());
+                    am.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAt, TimerService.openApp(app)), pi);
                     exact = true;
                 } catch (SecurityException ignored) {
                     // 检查之后权限刚好被收回：按没有权限处理
@@ -123,11 +140,9 @@ public final class RestAlarm {
             }
             if (!exact) am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, d.endAt, pi);
         }
-        if (exact) {
-            releaseCountdownLock();
-        } else {
-            holdCountdownLock(app, d.endAt);
-        }
+        Log.i(TAG, "armed generation=" + d.generation + " alarmClock=" + exact
+                + " inMs=" + (d.endAt - SystemClock.elapsedRealtime()));
+        holdCountdownLock(app, d.endAt);
     }
 
     private static void cancelAlarm(Context app) {
@@ -139,6 +154,7 @@ public final class RestAlarm {
     private static PendingIntent pendingIntent(Context app, long generation) {
         Intent intent = new Intent(app, RestAlarmReceiver.class)
                 .setAction(ACTION_DUE)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND) // 到点的提醒不排在后台广播后面等
                 .putExtra(EXTRA_GENERATION, generation);
         return PendingIntent.getBroadcast(app, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -161,12 +177,14 @@ public final class RestAlarm {
         if (countdownLock != null && countdownLock.isHeld()) countdownLock.release();
     }
 
-    private static void holdAlertLock(Context app) {
+    @Nullable
+    private static PowerManager.WakeLock holdAlertLock(Context app) {
         PowerManager pm = app.getSystemService(PowerManager.class);
-        if (pm == null) return;
+        if (pm == null) return null;
         PowerManager.WakeLock lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Evolve:restAlert");
         lock.setReferenceCounted(false);
         lock.acquire(ALERT_LOCK_MS);
+        return lock;
     }
 
     // ---------- 存储 ----------
@@ -187,6 +205,24 @@ public final class RestAlarm {
                 .putInt("boot", d.bootId)
                 .putString("state", d.state.name())
                 .commit();
+    }
+
+    private static void recordDelivery(Context app, long generation, boolean byAlarm, long lateMs) {
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean("delivered", true)
+                .putLong("delivered_generation", generation)
+                .putBoolean("delivered_by_alarm", byAlarm)
+                .putLong("delivered_late_ms", lateMs)
+                .apply();
+    }
+
+    /** 设置页显示最近一次提醒是怎么送达的，没提醒过是 null。锁屏没感觉到震动时，靠它分清是提醒晚了还是震动没被感觉到 */
+    @Nullable
+    public static String lastDeliveryText(Context context) {
+        SharedPreferences p = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!p.getBoolean("delivered", false)) return null;
+        return "最近一次提醒：" + RestDeadline.describeDelivery(
+                p.getBoolean("delivered_by_alarm", false), p.getLong("delivered_late_ms", 0));
     }
 
     /** 开机次数；读不到返回 -1（当作未知） */

@@ -19,6 +19,8 @@ import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.os.PowerManager;
+import android.util.Log;
 import android.text.format.DateUtils;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -105,6 +107,9 @@ public class TimerService extends Service {
         createChannels(this);
         floating = new FloatingTimer(this);
         instance = this;
+        // startForegroundService 的请求可能还在排队，计时就已被跳过或到点。
+        // 先履行前台服务启动义务，再让 onStartCommand 按最新状态更新或停止。
+        showForegroundNotification();
     }
 
     @Override
@@ -142,13 +147,17 @@ public class TimerService extends Service {
         }
         // 开始休息、开始 / 暂停计时后，上一条提醒已经过时了；留着的话系统会把它和计时通知折叠成一组，看不到大字倒计时
         NotificationManagerCompat.from(this).cancel(ID_ALERT);
-        int type = Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0;
-        ServiceCompat.startForeground(this, ID_TIMER, buildNotification(), type);
+        showForegroundNotification();
         running = true;
         floating.update(pageVisible);
         handler.removeCallbacks(tick);
         tickDueAt = SystemClock.uptimeMillis();
         handler.post(tick);
+    }
+
+    private void showForegroundNotification() {
+        int type = Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0;
+        ServiceCompat.startForeground(this, ID_TIMER, buildNotification(), type);
     }
 
     /** 每到整秒一次：刷新悬浮窗，检查休息是否结束、计时是否到了目标 */
@@ -326,7 +335,13 @@ public class TimerService extends Service {
         } else {
             vibrator = context.getSystemService(Vibrator.class);
         }
-        if (vibrator == null || !vibrator.hasVibrator()) return;
+        if (vibrator == null || !vibrator.hasVibrator()) {
+            Log.i("EvolveRest", "vibration unavailable");
+            return;
+        }
+        PowerManager power = context.getSystemService(PowerManager.class);
+        Log.i("EvolveRest", "vibration requested screenOff=" + (power != null && !power.isInteractive())
+                + " usage=alarm");
         long[] pattern = {0, 180, 120, 180};
         if (Build.VERSION.SDK_INT >= 33) {
             vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1),
@@ -350,7 +365,7 @@ public class TimerService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static PendingIntent openApp(Context context) {
+    static PendingIntent openApp(Context context) {
         Intent intent = new Intent(context, MainActivity.class)
                 .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);

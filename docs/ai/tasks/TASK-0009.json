@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0009",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Fix screen-off rest alarms and ship reminder changes",
+  "objective": "Deliver each rest reminder with the screen off, including Doze and process recovery, and include the pending reminder fixes in the actual release APK. Codex implements directly under the user's temporary workflow override and continuing push/release authorization.",
+  "architecture": [
+    "Use released 1.15 commit 2b13cf1 as the baseline. Include the existing uncommitted exact-alarm permissions, foreground receiver delivery, bounded wake locks and reminder diagnostics.",
+    "Use setAlarmClock for the user's active rest timer. Declare USE_EXACT_ALARM on API 33+, retain SCHEDULE_EXACT_ALARM for API 31/32 and retain a documented fallback when exact alarms are unavailable.",
+    "Keep the deadline in elapsedRealtime. Recompute the RTC alarm from remaining time after the system TIME_SET broadcast. Preserve generation, duplicate suppression, extension, cancellation and reboot invalidation.",
+    "Acquire the short alert wake lock before consuming the deadline and releasing the countdown lock. Log timing, source and screen state without workout content.",
+    "Verify actual AlarmManager delivery, screen state and vibrator records in an isolated emulator, including forced Doze, consecutive rests and no Handler/service dependency. Report physical-device limitations accurately.",
+    "Release 1.16 with the existing signing identity. Push the code and verify the public version, APK size and checksum. Use synthetic or offline timer data."
+  ],
+  "non_goals": [
+    "Backend business changes, real training records, forcing the screen on, overriding DND or user vibration settings, or resuming Claude dispatch."
+  ],
+  "allowed_paths": [
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/example/evolve/timer/BackgroundAccess.java",
+    "app/src/main/java/com/example/evolve/timer/RestAlarm.java",
+    "app/src/main/java/com/example/evolve/timer/RestAlarmReceiver.java",
+    "app/src/main/java/com/example/evolve/timer/RestDeadline.java",
+    "app/src/main/java/com/example/evolve/timer/TimerService.java",
+    "app/src/main/java/com/example/evolve/ui/SettingsActivity.java",
+    "app/src/test/java/com/example/evolve/timer/RestDeadlineTest.java",
+    "app/src/test/java/com/example/evolve/timer/RestAlarmManifestTest.java",
+    "app/src/androidTest/java/com/example/evolve/timer/RestAlarmInstrumentedTest.java",
+    "app/build.gradle.kts",
+    "README.md",
+    "docs/verification/rest-reminders.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "The built APK grants exact-alarm capability by default on Android 13+ and registers the active rest as an alarm-clock event, while retaining Android 12 compatibility.",
+      "verification": "Manifest JVM regressions, APK inspection and emulator package/alarm dumps."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Screen-off and forced-Doze delivery requests an alarm-usage vibration without TimerService or Handler execution. Consecutive short rests both fire.",
+      "verification": "Instrumented or host-controlled Android tests recording the deadline, delivery, screen state and system vibration result."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Extension, skipping, stale broadcasts, process recovery and wall-clock changes preserve one-shot deadline semantics. Wake locks are timeout bounded.",
+      "verification": "RestDeadline JVM regressions and targeted Android behavior checks."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Release 1.16 uses the previous signing identity, is pushed, and has publicly downloadable metadata and APK with the expected version, size and checksum.",
+      "verification": "Build, JVM tests, lint, CI, signature comparison and public update download verification."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py android",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "No physical device is currently attached. OEM power management and physical vibration require device confirmation.",
+    "The active rest becomes the system's next alarm and may show an alarm icon.",
+    "User DND, disabled vibration and force-stop policies continue to control whether an alert is permitted."
+  ],
+  "rollback": "Restore the previous signed APK and latest.json, and revert this task's commit. No backend schema migration.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}

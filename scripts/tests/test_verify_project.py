@@ -153,5 +153,22 @@ class ChildIsolationTests(unittest.TestCase):
             guard("sqlite3.connect", (":memory:",))
 
 
+class DeviceCommandDispatchTests(unittest.TestCase):
+    def test_test_apks_command_builds_both_application_and_runner_offline(self):
+        with (mock.patch.object(sys, "argv", ["verify_project.py", "android-test-apks"]),
+              mock.patch.object(verify, "android", return_value=0) as android):
+            self.assertEqual(0, verify.main())
+        android.assert_called_once_with(None, (":app:assembleDebug", ":app:assembleDebugAndroidTest"))
+
+    def test_instrumentation_command_propagates_selected_emulator_and_failure(self):
+        import verify_instrumentation
+        with (mock.patch.object(sys, "argv", ["verify_project.py", "android-instrumentation",
+                                             "--serial", "emulator-5556", "--api-level", "36",
+                                             "--artifacts", "AI_WORK/test-evidence"]),
+              mock.patch.object(verify_instrumentation, "verify", return_value=1) as device):
+            self.assertEqual(1, verify.main())
+        device.assert_called_once_with("emulator-5556", Path("AI_WORK/test-evidence"), 36)
+
+
 if __name__ == "__main__":
     unittest.main()

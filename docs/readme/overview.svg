@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="title desc">
+  <title id="title">Evolve — 训练、饮食与进步记录</title>
+  <desc id="desc">Evolve 项目概览。训练有计划，饮食有记录，进步有依据。右侧用三个相连的圆点表示训练、饮食和复盘。</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#15101f"/><stop offset="1" stop-color="#251a3b"/></linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#bda2ff"/><stop offset="1" stop-color="#8051ed"/></linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity=".035"/></pattern>
+  </defs>
+  <rect width="1200" height="340" rx="20" fill="url(#background)"/>
+  <rect width="1200" height="340" rx="20" fill="url(#grid)"/>
+  <g font-family="Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="48" y="43" width="30" height="4" rx="2" fill="#ae8cff"/>
+    <text x="90" y="50" font-size="13" font-weight="600" letter-spacing="3" fill="#bba9d5">PERSONAL FITNESS COMPANION</text>
+    <text x="45" y="139" font-size="78" font-weight="700" letter-spacing="-3" fill="#faf8ff">Evolve<tspan fill="#ae8cff">.</tspan></text>
+    <text x="48" y="193" font-size="26" font-weight="500" fill="#e9e0f5">训练有计划，饮食有记录，进步有依据。</text>
+    <text x="49" y="246" font-size="15" letter-spacing="1" fill="#b7a8cc">周计划 · 拍照饮食 · AI 教练 · 训练复盘</text>
+    <path d="M49 280H625" stroke="#ffffff" stroke-opacity=".12"/>
+    <text x="49" y="306" font-size="11" letter-spacing="2" fill="#9989ae">ANDROID / FASTAPI / SQLITE / RECORD YOUR PROGRESS</text>
+    <circle cx="950" cy="170" r="113" fill="none" stroke="#bda2ff" stroke-opacity=".08" stroke-width="38"/>
+    <circle cx="950" cy="170" r="113" fill="none" stroke="url(#accent)" stroke-width="2" stroke-dasharray="3 8"/>
+    <path d="M867 93L1033 93L950 251Z" fill="#bda2ff" fill-opacity=".035" stroke="#bda2ff" stroke-opacity=".2"/>
+    <g fill="#241936" stroke="#9f7adc" stroke-width="1.5">
+      <circle cx="867" cy="93" r="31"/>
+      <circle cx="1033" cy="93" r="31"/>
+      <circle cx="950" cy="251" r="31"/>
+    </g>
+    <g fill="none" stroke="#e3d4ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M851 90V96M856 84V102M856 93H878M878 84V102M883 90V96"/>
+      <path d="M1021 81V90Q1021 96 1026 96V105M1026 81V90M1031 81V90M1042 81V105M1042 81Q1035 88 1042 93"/>
+      <path d="M935 263V247M946 263V240M957 263V234M934 232L943 227L953 230L965 220" transform="translate(2 4)"/>
+    </g>
+    <g font-size="13" text-anchor="middle" fill="#e0d2f3" letter-spacing="1">
+      <text x="867" y="145">训练</text>
+      <text x="1033" y="145">饮食</text>
+      <text x="950" y="309">复盘</text>
+    </g>
+    <text x="950" y="185" font-size="13" text-anchor="middle" letter-spacing="3" fill="#a18eb9">PROGRESS</text>
+  </g>
+</svg>

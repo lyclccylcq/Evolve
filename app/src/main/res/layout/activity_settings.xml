@@ -52,7 +52,7 @@
             <TextView
                 style="@style/Evolve.SectionLabel"
                 android:layout_marginTop="16dp"
-                android:text="服务器" />
+                android:text="账号与服务器" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -93,7 +93,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:lineSpacingExtra="4dp"
-                    android:text="第一次使用时点下面的「用邀请码加入」，或者直接填管理员发的访问口令；每个口令对应一份独立的数据。服务器地址已内置，一般不需要修改，清空后保存会恢复成内置的地址。"
+                    android:text="访问口令是回到原账号的凭证，请妥善保存。邀请码用于创建新账号。服务器地址已内置，通常无需修改。退出账号不会删除服务器上的数据。"
                     android:textAppearance="@style/TextAppearance.Evolve.Caption" />
 
                 <LinearLayout
@@ -117,7 +117,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="10dp"
                         android:layout_weight="1"
-                        android:text="保存" />
+                        android:text="验证并保存" />
                 </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
@@ -127,6 +127,14 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:text="用邀请码加入" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/guide_button" style="@style/Widget.Evolve.Button.Soft"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:text="查看入门指南" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/sign_out_button" style="@style/Widget.Evolve.Button.Text"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:text="退出账号" />
             </LinearLayout>
 
             <TextView

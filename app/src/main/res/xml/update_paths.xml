@@ -2,4 +2,5 @@
 <!-- 下载的新版本安装包放在 cache/updates/，通过 FileProvider 交给系统安装器 -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <cache-path name="chat_photos" path="chat_photos/" />
 </paths>

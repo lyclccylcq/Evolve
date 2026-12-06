@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0013",
+  "spec_version": 3,
+  "status": "READY",
+  "title": "1.18 stability closeout: emulator CI, release baseline and trial checklist",
+  "objective": "Continue requirements plan 1.1 by implementing FR-1803 core emulator CI, completing the FR-1804 trial guide and recording an honest FR-1801 release/workspace baseline. Preserve physical K70 acceptance as pending, publish the tested engineering branch and documentation progress, and prepare mainline integration for review without merging or redeploying runtime code.",
+  "architecture": [
+    "Codex directly implements under the temporary Claude suspension from clean faf50dc09b23df25dc2a16274d53498d28dce952 in an isolated codex/stability-system-tests worktree. Preserve the primary checkout and all earlier branches.",
+    "Add an independent API 36 emulator CI job on existing PR/main workflow events, using a pinned android-emulator-runner commit and existing synthetic account, meal-photo and rest-alarm classes. Keep build/JVM/lint/backend results separate; default to a single core image rather than expanding the version matrix or calling a paid model.",
+    "Add a stdlib host verifier exposed through scripts/verify_project.py. Require an explicitly selected emulator, verify qemu/API before mutations, install only current debug/test APKs, bound subprocess execution, and produce structured results/logs/screenshots. Fail on skipped/empty/incomplete/failed instrumentation and app crashes even if a JUnit OK summary exists. Never use a physical device or read real app data.",
+    "Gate future authorized merges on the new CI job while leaving merge_authorized=false. Add meaningful offline verifier regressions and retain the local/CI artifact source identity.",
+    "Provide a one-week 3–5-person trial checklist and privacy-preserving feedback template linked from README; distinguish invitation/signup, returning login, stable training, photo confirmation, records and physical vibration. Record FR-1801 gaps rather than claim root changes or main integration have been resolved.",
+    "User request authorizes continuing the plan and publishing a reviewable branch/draft PR. Existing commit/push/deployment instructions persist; this engineering-only batch needs no server or APK publication. Main merges, production data recovery, resource expansion and paid-model evaluation remain separate.",
+    "Prepare one aggregate draft integration PR targeting main because main is an ancestor 11 reviewed/released commits behind the selected base. Bind this task scope separately to faf50dc..new head and preserve existing draft PRs as references. A combined integration PR lists all included tasks/commits rather than declaring this engineering task as the scope of prior releases. New runtime modifications remain forbidden; merging still needs actual authorization."
+  ],
+  "non_goals": [
+    "Runtime behavior, database migrations, account/offline 1.19 implementation, physical-device acceptance, Play publication, resuming Claude dispatch, new agents, merging main or publishing an APK for engineering-only changes."
+  ],
+  "allowed_paths": [
+    ".github/workflows/checks.yml",
+    "scripts/verify_project.py",
+    "scripts/verify_instrumentation.py",
+    "scripts/tests/test_verify_instrumentation.py",
+    "scripts/tests/test_verify_project.py",
+    "scripts/ai_dispatch_config.json",
+    "README.md",
+    "docs/development.md",
+    "docs/trial-guide.md",
+    "docs/verification/system-test-ci.md",
+    "docs/verification/release-baseline.md",
+    "scripts/tests/test_system_test_workflow.py"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "A separate bounded API 36 CI job runs all existing core account/onboarding, meal-photo and rest-alarm instrumented tests and publishes isolated artifacts; builds/backend/JVM/lint remain separately reported.",
+      "verification": "Local isolated emulator run plus exact-head cloud CI and artifact summary."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "The verifier refuses physical/missing/wrong-API devices before installation or data mutation, rejects missing APKs, empty/skipped/incomplete/failing or crashed suites, and cannot treat a JUnit OK line as sufficient proof.",
+      "verification": "Meaningful offline failure-injection/parser regressions plus successful emulator evidence."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Result artifacts identify source/APKs/API/classes/test outcomes and include diagnostic logs/screenshots; errors/timeouts remain failures or environment blocks rather than passes, and emulator settings are restored.",
+      "verification": "Inspect structured results and diagnostic files from local and CI runs; unit failure-path tests."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "The trial checklist covers joining, returning login, planning, first workout, data preservation, photo review and rest reminder cases with version/scenario-linked feedback and no request for secrets or personal records.",
+      "verification": "Review checklist against current UI and verification records, verify links and distinct manual acceptance states."
+    },
+    {
+      "id": "AC-5",
+      "requirement": "The release/workspace audit records exact main/development/release commits, outstanding PRs and any unreadable/unknown root state, without deleting or overwriting existing work or claiming K70/mainline completion.",
+      "verification": "Read-only metadata and bounded source comparisons, clean isolated worktree, accurate independent progress record."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 -m unittest discover -s scripts/tests -v",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Physical phone is not connected; K70 vibration/camera remain pending.",
+    "Primary iCloud checkout diff timed out during the initial read-only check; preserve uncertain state and do not mark FR-1801 complete.",
+    "Emulator boot/hardware acceleration and timing can differ on GitHub; report failures honestly and diagnose before changing assertions.",
+    "Existing Git HTTPS transport was unreliable; GitHub API can publish exact verified objects if needed."
+  ],
+  "rollback": "Revert this engineering/docs commit; no application schema/data or server changes. Disable the new emulator job only via an explicit reviewed fix, not by silently weakening assertions.",
+  "review_budget": {
+    "max_diff_bytes": 180000
+  }
+}

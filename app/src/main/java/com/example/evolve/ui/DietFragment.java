@@ -1,5 +1,6 @@
 package com.example.evolve.ui;
 
+import android.app.Activity;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.SpannableStringBuilder;
@@ -11,6 +12,8 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.ColorRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -36,6 +39,16 @@ public class DietFragment extends Fragment {
     private FragmentDietBinding b;
     private MealAdapter adapter;
     private final Calendar day = Calendar.getInstance();
+    private final ActivityResultLauncher<android.content.Intent> mealPhoto = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) return;
+                String savedDate = result.getData().getStringExtra(MealPhotoActivity.EXTRA_DATE);
+                if (!MealEstimate.validDate(savedDate)) return;
+                String[] parts = savedDate.split("-");
+                day.set(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]) - 1, Integer.parseInt(parts[2]));
+                if (b != null && !isHidden()) refresh();
+            });
+
 
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -60,6 +73,7 @@ public class DietFragment extends Fragment {
         b.swipe.setOnRefreshListener(this::refresh);
         b.prevDay.setOnClickListener(v -> shiftDay(-1));
         b.nextDay.setOnClickListener(v -> shiftDay(1));
+        b.photoMealButton.setOnClickListener(v -> mealPhoto.launch(MealPhotoActivity.intent(requireContext(), Format.isoDate(day))));
         b.addMealButton.setOnClickListener(v -> AddMealSheet.show(requireContext(), Format.isoDate(day), this::addMeal));
     }
 
@@ -113,15 +127,16 @@ public class DietFragment extends Fragment {
         b.nextDay.setEnabled(!isToday());
         b.nextDay.setAlpha(isToday() ? 0.3f : 1f);
         b.swipe.setRefreshing(true);
-        api().diet(Format.isoDate(day)).enqueue(new ApiCallback<Models.Diet>(this) {
+        String requestedDate = Format.isoDate(day);
+        api().diet(requestedDate).enqueue(new ApiCallback<Models.Diet>(this) {
             @Override
             public void onFinally() {
-                b.swipe.setRefreshing(false);
+                if (requestedDate.equals(Format.isoDate(day))) b.swipe.setRefreshing(false);
             }
 
             @Override
             public void onSuccess(Models.Diet diet) {
-                render(diet);
+                if (requestedDate.equals(Format.isoDate(day))) render(diet);
             }
         });
     }

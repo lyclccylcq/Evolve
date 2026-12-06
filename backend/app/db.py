@@ -87,6 +87,13 @@ CREATE TABLE IF NOT EXISTS meal_log (
     created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
+-- Persistent per-account meal write deduplication; retain tombstones after deletion.
+CREATE TABLE IF NOT EXISTS meal_submission (
+    request_id  TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    meal_id     INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS chat_message (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     thread     TEXT NOT NULL,

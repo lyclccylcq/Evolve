@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bg" android:orientation="vertical">
+    <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingHorizontal="24dp" android:paddingTop="36dp" android:paddingBottom="24dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Evolve" android:textAppearance="@style/TextAppearance.Evolve.Title" android:textColor="@color/accent" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp"
+                android:text="让训练更有方向" android:textAppearance="@style/TextAppearance.Evolve.Display" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                android:text="记录每次进步，让教练根据你的目标、身体资料和器材安排训练。"
+                android:lineSpacingExtra="4dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <com.google.android.material.button.MaterialButtonToggleGroup android:id="@+id/mode_group"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
+                app:singleSelection="true" app:selectionRequired="true">
+                <com.google.android.material.button.MaterialButton android:id="@+id/join_mode"
+                    style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:minHeight="52dp" android:text="邀请码加入" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/login_mode"
+                    style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:minHeight="52dp" android:text="原账号登录" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+            <TextView android:id="@+id/account_help" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:lineSpacingExtra="3dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <LinearLayout android:id="@+id/join_fields" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp" android:hint="邀请码">
+                    <com.google.android.material.textfield.TextInputEditText android:id="@+id/code_input"
+                        android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textCapCharacters|textNoSuggestions"
+                        android:singleLine="true" android:saveEnabled="false" />
+                </com.google.android.material.textfield.TextInputLayout>
+                <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp" android:hint="你的名字">
+                    <com.google.android.material.textfield.TextInputEditText android:id="@+id/name_input"
+                        android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textPersonName"
+                        android:maxLength="20" android:singleLine="true" android:saveEnabled="false" />
+                </com.google.android.material.textfield.TextInputLayout>
+            </LinearLayout>
+            <com.google.android.material.textfield.TextInputLayout android:id="@+id/token_layout"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp"
+                android:hint="原账号访问口令" android:visibility="gone" app:endIconMode="password_toggle">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/token_input"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textPassword"
+                    android:singleLine="true" android:saveEnabled="false" />
+            </com.google.android.material.textfield.TextInputLayout>
+            <TextView android:id="@+id/error" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:visibility="gone" android:accessibilityLiveRegion="polite"
+                android:textAppearance="@style/TextAppearance.Evolve.Secondary" android:textColor="@color/accent" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/submit_button" style="@style/Widget.Evolve.Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:text="加入并开始使用" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/advanced_button" style="@style/Widget.Evolve.Button.Text"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="更换 Evolve 服务器" />
+            <com.google.android.material.textfield.TextInputLayout android:id="@+id/server_layout"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Evolve 服务器地址" android:visibility="gone">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/server_input"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textUri"
+                    android:singleLine="true" android:saveEnabled="false" />
+            </com.google.android.material.textfield.TextInputLayout>
+            <TextView android:id="@+id/server_help" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:visibility="gone" android:text="服务器地址已内置，通常无需修改。使用其他 Evolve 服务器时，填写邀请人提供的地址。"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

@@ -57,6 +57,7 @@ public class ProfileFragment extends Fragment {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable saveEquipment = this::saveEquipment;
     private boolean equipmentDirty;
+    private String account;
 
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -66,6 +67,7 @@ public class ProfileFragment extends Fragment {
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        account = ApiClient.accountKey(requireContext());
         b.settingsButton.setOnClickListener(v -> startActivity(new Intent(requireContext(), SettingsActivity.class)));
         b.swipe.setOnRefreshListener(this::refresh);
 
@@ -74,7 +76,9 @@ public class ProfileFragment extends Fragment {
             if (!ids.isEmpty()) showSection(ids.get(0));
         });
         b.sectionGroup.check(savedInstanceState != null
-                ? savedInstanceState.getInt(KEY_SECTION, R.id.chip_body) : R.id.chip_body);
+                ? savedInstanceState.getInt(KEY_SECTION, R.id.chip_body)
+                : getArguments() != null && getArguments().getBoolean(MainActivity.EXTRA_EQUIPMENT)
+                ? R.id.chip_gear : R.id.chip_body);
 
         // 身体
         label(b.statHeight, "身高");
@@ -133,7 +137,7 @@ public class ProfileFragment extends Fragment {
     public void onDestroyView() {
         // 离开页面前把还没保存的器材选择存掉
         handler.removeCallbacks(saveEquipment);
-        if (equipmentDirty) saveEquipment();
+        if (equipmentDirty && account.equals(ApiClient.accountKey(requireContext()))) saveEquipment();
         b = null;
         super.onDestroyView();
     }
@@ -314,6 +318,7 @@ public class ProfileFragment extends Fragment {
     private void saveEquipment() {
         if (!isAdded()) return;
         equipmentDirty = false;
+        if (!account.equals(ApiClient.accountKey(requireContext()))) return;
         api().setEquipment(new Models.EquipmentRequest(new ArrayList<>(equipmentAdapter.selected())))
                 .enqueue(new ApiCallback<Models.Equipment>(this) {
                     @Override

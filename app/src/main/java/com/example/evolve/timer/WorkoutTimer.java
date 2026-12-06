@@ -59,6 +59,20 @@ public final class WorkoutTimer {
     private static final String PREFS = "workout_timer";
     private static final Gson GSON = new Gson();
     private boolean restored;
+    private int accountGeneration;
+
+    /** 退出或切换账号只结束本机计时，不向服务器写入或删除任何训练数据。 */
+    public void clearForAccountSwitch(Context context) {
+        accountGeneration++;
+        restored = true;
+        mode = Mode.IDLE;
+        exercise = null;
+        restEndAt = 0;
+        restNext = "";
+        running = false;
+        accumulatedMs = 0;
+        changed(context);
+    }
 
     /**
      * App 被系统杀掉后重新打开时恢复计时（小米等系统后台管得严）。
@@ -264,10 +278,12 @@ public final class WorkoutTimer {
         changed(context);
 
         Context app = context.getApplicationContext();
+        int requestAccount = accountGeneration;
         ApiClient.get(app).logSet(ex.id, new Models.SetRequest(ex.targetWeight, reps, null))
                 .enqueue(new Callback<Models.Session>() {
                     @Override
                     public void onResponse(@NonNull Call<Models.Session> call, @NonNull Response<Models.Session> resp) {
+                        if (requestAccount != accountGeneration) return;
                         Models.Session session = resp.body();
                         if (!resp.isSuccessful() || session == null) {
                             Toast.makeText(app, "记录失败，请在训练页手动记录", Toast.LENGTH_LONG).show();
@@ -284,6 +300,7 @@ public final class WorkoutTimer {
 
                     @Override
                     public void onFailure(@NonNull Call<Models.Session> call, @NonNull Throwable t) {
+                        if (requestAccount != accountGeneration || call.isCanceled()) return;
                         Toast.makeText(app, "记录失败：连接不上服务器，请在训练页手动记录", Toast.LENGTH_LONG).show();
                     }
                 });

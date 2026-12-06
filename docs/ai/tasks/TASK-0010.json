@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0010",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "Account recovery, safe sign-out and first-use guidance",
+  "objective": "Make joining versus returning to an existing account explicit, preserve server data on sign-out, guide first-time users through saving their access credential, profile/equipment and starting with the coach, and publish 1.17 under the user's continuing commit/push/deploy authorization.",
+  "architecture": [
+    "Codex directly implements under the user's continuing Claude-workflow suspension. Reuse the clean released 1.16 worktree on a new codex/onboarding-account branch; preserve the primary checkout's existing changes.",
+    "Keep the current invitation and bearer-token backend protocol. Validate existing credentials using GET profile before saving them. Keep invitation requests in a ViewModel so rotation cannot submit another join.",
+    "Add a welcome screen with distinct invite and existing-token login paths, optional server override, recoverable errors and no automatic resubmission after process death.",
+    "Commit the active server and credential together in the excluded auth preferences. Explicit sign-out overrides build-time debug credentials and does not delete server data. Clear local timers, requests and photo drafts on account changes.",
+    "Gate protected screens before creating their fragments when no credential is present. Rebuild the activity task after a successful account change, reject stale account callbacks, and avoid flushing old equipment edits into another account.",
+    "Add a first-use guide after joining, with credential backup and direct links to profile, equipment, coach and today's training. Keep the guide accessible from Settings and avoid forcing existing users through it on upgrade."
+  ],
+  "non_goals": [
+    "Username/password or SMS authentication, changing backend identities, deleting server accounts/data, real AI calls, changing the rest-alarm design, or resuming Claude dispatch."
+  ],
+  "allowed_paths": [
+    "app/src/main/AndroidManifest.xml",
+    "app/build.gradle.kts",
+    "app/src/main/java/com/example/evolve/data/Prefs.java",
+    "app/src/main/java/com/example/evolve/data/ApiClient.java",
+    "app/src/main/java/com/example/evolve/data/ApiCallback.java",
+    "app/src/main/java/com/example/evolve/timer/WorkoutTimer.java",
+    "app/src/main/java/com/example/evolve/ui/AccountSession.java",
+    "app/src/main/java/com/example/evolve/ui/WelcomeActivity.java",
+    "app/src/main/java/com/example/evolve/ui/WelcomeViewModel.java",
+    "app/src/main/java/com/example/evolve/ui/QuickStartActivity.java",
+    "app/src/main/java/com/example/evolve/ui/MainActivity.java",
+    "app/src/main/java/com/example/evolve/ui/SettingsActivity.java",
+    "app/src/main/java/com/example/evolve/ui/ProfileFragment.java",
+    "app/src/main/java/com/example/evolve/ui/ChatPhoto.java",
+    "app/src/main/res/layout/activity_welcome.xml",
+    "app/src/main/res/layout/activity_quick_start.xml",
+    "app/src/main/res/layout/dialog_sign_out.xml",
+    "app/src/main/res/layout/activity_settings.xml",
+    "app/src/androidTest/java/com/example/evolve/ui/AccountOnboardingTest.java",
+    "README.md",
+    "docs/verification/account-onboarding.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {"id": "AC-1", "requirement": "Fresh signed-out users see a welcome screen with separate invitation and existing-account login choices, without protected screen requests or a notification permission prompt underneath.", "verification": "Isolated emulator activity and synthetic request checks."},
+    {"id": "AC-2", "requirement": "An existing token is verified before saving; invalid or failed login preserves the previous session. Successful login restores the same synthetic server account, without calling join.", "verification": "Instrumented tests with a local fake server and distinct synthetic accounts."},
+    {"id": "AC-3", "requirement": "Invitation signup is single-flight across rotation, persists its resulting credential, and opens an actionable first-use guide. Errors remain on the form with a retry path.", "verification": "Instrumented delayed signup, rotation, error and navigation checks."},
+    {"id": "AC-4", "requirement": "Sign-out explains credential recovery, requires acknowledgement, cancels local timer/session work and retains server data. Old account callbacks or delayed equipment saves cannot modify/render the next account.", "verification": "Synthetic session-switch, timer cancellation and callback/dirty equipment regressions."},
+    {"id": "AC-5", "requirement": "The guide offers credential copy, profile/equipment, coach and training entry points and is available again in Settings. Existing users keep their data and are not forced through it on upgrade.", "verification": "Emulator navigation and UI inspection at portrait, landscape and large-font sizes; physical-device checks reported separately."}
+  ],
+  "checks": [
+    {"id": "CHECK-1", "command": "python3 scripts/verify_project.py android", "required": true},
+    {"id": "CHECK-2", "command": "python3 scripts/ai_workflow.py validate", "required": true},
+    {"id": "CHECK-3", "command": "git diff --check", "required": true}
+  ],
+  "risks": ["Physical Redmi K70 is not connected.", "A lost credential still requires administrator recovery; reusing an invitation creates a new account.", "The server may complete a signup if the OS kills the app mid-request; never automatically retry a pending signup on restoration."],
+  "rollback": "Revert task files; preserve authentication preference migration compatibility and all server databases. No server schema or protocol migration.",
+  "review_budget": {"max_diff_bytes": 120000}
+}

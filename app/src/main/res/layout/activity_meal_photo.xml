@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="?android:attr/colorBackground" android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:paddingHorizontal="12dp" android:orientation="horizontal">
+        <com.google.android.material.button.MaterialButton android:id="@+id/back_button"
+            style="@style/Widget.Evolve.IconButton" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:contentDescription="返回饮食" app:icon="@drawable/ic_chevron_left" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="拍照估算饮食" android:textAppearance="@style/TextAppearance.Evolve.Title" android:textSize="22sp" />
+    </LinearLayout>
+    <androidx.core.widget.NestedScrollView android:id="@+id/scroll" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="20dp">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="拍下食物，估算后核对份量和营养。确认前不会记录这一餐。"
+                android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:layout_marginTop="12dp" android:baselineAligned="false">
+                <com.google.android.material.button.MaterialButton android:id="@+id/take_photo"
+                    style="@style/Widget.Evolve.Button" android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:text="拍照" app:icon="@drawable/ic_camera" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/choose_photo"
+                    style="@style/Widget.Evolve.Button.Text" android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="从相册选择" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/photo_panel" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:visibility="gone" android:layout_marginTop="8dp">
+                <ImageView android:id="@+id/photo_preview" android:layout_width="match_parent" android:layout_height="180dp"
+                    android:contentDescription="待估算的食物照片" android:scaleType="fitCenter" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/remove_photo"
+                    style="@style/Widget.Evolve.Button.Text" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="移除照片" />
+            </LinearLayout>
+            <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:hint="补充食物、份量或用油（可选）" android:layout_marginTop="12dp">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/meal_photo_note"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textMultiLine"
+                    android:minLines="2" android:maxLines="4" android:maxLength="4000" />
+            </com.google.android.material.textfield.TextInputLayout>
+            <com.google.android.material.button.MaterialButton android:id="@+id/estimate_button"
+                style="@style/Widget.Evolve.Button" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="10dp" android:text="估算营养" />
+            <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/photo_progress"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                android:indeterminate="true" android:visibility="gone" />
+            <TextView android:id="@+id/estimate_notes" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="10dp" android:text="照片无法精确判断重量、用油和配方，以下数值仅供估算。"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" android:accessibilityLiveRegion="polite" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/meal_date"
+                style="@style/Widget.Evolve.Button.Text" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="14dp" android:text="选择记录日期" />
+            <com.google.android.material.chip.ChipGroup android:id="@+id/meal_photo_type"
+                android:layout_width="match_parent" android:layout_height="wrap_content" app:singleSelection="true" app:selectionRequired="true">
+                <com.google.android.material.chip.Chip android:id="@+id/photo_breakfast" style="@style/Widget.Evolve.Chip.Choice"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="早餐" />
+                <com.google.android.material.chip.Chip android:id="@+id/photo_lunch" style="@style/Widget.Evolve.Chip.Choice"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="午餐" />
+                <com.google.android.material.chip.Chip android:id="@+id/photo_dinner" style="@style/Widget.Evolve.Chip.Choice"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="晚餐" />
+                <com.google.android.material.chip.Chip android:id="@+id/photo_snack" style="@style/Widget.Evolve.Chip.Choice"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="加餐" />
+            </com.google.android.material.chip.ChipGroup>
+            <TextView android:id="@+id/food_candidates_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp"
+                android:text="食物候选" android:textAppearance="@style/TextAppearance.Evolve.Title" android:textSize="18sp" />
+            <TextView android:id="@+id/foods_empty" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:text="估算后会显示候选食物，也可以手动添加。"
+                android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <LinearLayout android:id="@+id/foods_container" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/add_food"
+                style="@style/Widget.Evolve.Button.Text" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="手动添加食物" app:icon="@drawable/ic_add" />
+            <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="18dp" android:orientation="vertical">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="这一餐 · 估算合计"
+                        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+                    <TextView android:id="@+id/estimated_calories" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp" android:textAppearance="@style/TextAppearance.Evolve.Title" android:textSize="26sp" />
+                    <TextView android:id="@+id/estimated_macros" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                android:text="点击编辑可修正名称、克数和每 100g 营养；修改克数后会自动换算合计。临时照片仅用于本次估算。"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+    <TextView android:id="@+id/meal_photo_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="20dp" android:paddingTop="6dp" android:accessibilityLiveRegion="polite"
+        android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+    <com.google.android.material.button.MaterialButton android:id="@+id/confirm_meal"
+        style="@style/Widget.Evolve.Button" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp" android:layout_marginVertical="10dp" android:text="确认保存这一餐" />
+</LinearLayout>

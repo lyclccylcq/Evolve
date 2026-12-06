@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bg" android:orientation="vertical">
+    <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+            android:paddingHorizontal="24dp" android:paddingTop="28dp" android:paddingBottom="24dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Evolve · 入门指南"
+                android:textColor="@color/accent" android:textAppearance="@style/TextAppearance.Evolve.Label" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp"
+                android:text="准备好，开始进步" android:textAppearance="@style/TextAppearance.Evolve.Display" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                android:text="按自己的节奏完成下面几步。以后可以在设置中重新查看这份指南。"
+                android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
+                android:text="01  保存访问口令" android:textAppearance="@style/TextAppearance.Evolve.Title" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                android:text="退出、重装或换手机后，用原口令恢复原账号。请保存到自己的密码管理器；丢失时联系管理员重置。邀请码会创建新账号。"
+                android:lineSpacingExtra="3dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/copy_token" style="@style/Widget.Evolve.Button.Soft"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="复制我的访问口令" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
+                android:text="02  告诉教练你的情况" android:textAppearance="@style/TextAppearance.Evolve.Title" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                android:text="在「我的」填写训练目标、身体资料、每周可练时间和伤病情况，再选择自己可用的器材。力量数据可以之后逐步补充。"
+                android:lineSpacingExtra="3dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/profile_button" style="@style/Widget.Evolve.Button.Soft"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="完善身体与训练资料" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/equipment_button" style="@style/Widget.Evolve.Button.Text"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:text="选择我能使用的器材" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
+                android:text="03  和教练制定第一份计划" android:textAppearance="@style/TextAppearance.Evolve.Title" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                android:text="到「教练」说出你的目标，例如「请根据我的资料制定一周训练计划」。也可以拍照提问，发送前检查照片和文字。"
+                android:lineSpacingExtra="3dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/coach_button" style="@style/Widget.Evolve.Button.Soft"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="去和教练聊聊" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
+                android:text="04  从今天的一组开始" android:textAppearance="@style/TextAppearance.Evolve.Title" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                android:text="在「今日」开始训练并记录每一组，休息结束会震动提醒。允许通知后，还能在通知栏查看倒计时；饮食记录和进步趋势分别在「饮食」「统计」里。"
+                android:lineSpacingExtra="3dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/start_button" style="@style/Widget.Evolve.Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:text="先进入今日训练" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

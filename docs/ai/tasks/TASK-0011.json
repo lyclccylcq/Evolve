@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0011",
+  "spec_version": 5,
+  "status": "READY",
+  "title": "Photo meal estimation with editable candidates and explicit confirmation",
+  "objective": "Prioritize FR-2201/FR-2202/FR-2203 under the user request: estimate food from a photo, edit portions/nutrients/date/meal, confirm to save exactly once, and preserve recoverable state on errors and rotation. Commit, push and publish the verified 1.18 APK and additive backend under the continuing user authorization for this project; do not merge main automatically.",
+  "architecture": [
+    "Codex implements directly while Claude dispatch is suspended. Isolated codex/photo-meal-estimation worktree starts at f92c014d6a17b99af59dae2472cb49f2b0dc9c87; preserve the primary checkout.",
+    "POST /api/diet/photo/estimate reuses bounded JPEG parsing/metadata cleaning and existing per-account AI quota. Expose exactly one non-mutating structured estimate tool; never execute general coach tools or write meals/history during analysis.",
+    "Provide editable food candidates with grams and per-100g nutrition; derive displayed totals deterministically. Show estimate uncertainty and require a separate confirmation before posting a meal.",
+    "Add optional request_id support to /api/meals using an atomic per-user SQLite submission ledger. Retry of the same payload returns the same meal; conflicting/deleted submissions fail instead of creating another meal. Legacy callers without IDs remain compatible.",
+    "New account-scoped Activity/ViewModel holds single-flight requests across rotation, persists compact drafts and pending save IDs via SavedStateHandle, and never automatically retries AI after process death. No credentials or image bytes in Bundles or logs.",
+    "Reuse private cleaned photo cache; support camera and image selection, remove/retake, bounded background processing and cleanup on discard/success/account switch. Saved but unconfirmed network writes remain locked for same-ID retry; no full offline synchronization in this task.",
+    "Update the independent requirements repository to record the user-approved reprioritization and distinguish this delivered slice from the remaining FR-1903 offline queue.",
+    "Photo confirmation uses dedicated POST /api/meals/confirm with a required request_id; an old server must reject it rather than ignore deduplication fields.",
+    "Prepare version 1.18 / code 20 for the prioritized photo-meal slice. Original stability and real-device acceptance remain separately tracked; a build is not proof of true-model nutrition accuracy.",
+    "Confirmed photo meals require an explicit calendar date; return the reviewed date to DietFragment and discard late reads for another day."
+  ],
+  "non_goals": [
+    "Full FR-1903 offline synchronization, account administration, exercise-media purchase, changing rest reminders, importing real user data, automatic main merge, or calling paid AI for tests."
+  ],
+  "allowed_paths": [
+    "backend/app/meal_photo.py",
+    "backend/app/main.py",
+    "backend/app/db.py",
+    "backend/app/services.py",
+    "backend/tests/test_meal_photo.py",
+    "app/src/main/AndroidManifest.xml",
+    "app/build.gradle.kts",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/ui/DietFragment.java",
+    "app/src/main/java/com/example/evolve/ui/ChatPhoto.java",
+    "app/src/main/java/com/example/evolve/ui/MealPhotoActivity.java",
+    "app/src/main/java/com/example/evolve/ui/MealPhotoViewModel.java",
+    "app/src/main/java/com/example/evolve/ui/MealEstimate.java",
+    "app/src/main/res/layout/fragment_diet.xml",
+    "app/src/main/res/layout/activity_meal_photo.xml",
+    "app/src/main/res/layout/item_estimated_food.xml",
+    "app/src/main/res/layout/dialog_estimated_food.xml",
+    "app/src/test/java/com/example/evolve/ui/MealEstimateTest.java",
+    "app/src/androidTest/java/com/example/evolve/ui/MealPhotoTest.java",
+    "README.md",
+    "docs/verification/photo-meal.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Food estimates are authenticated, bounded, metadata-cleaned and read only; invalid/refused/malformed/tool-injection outputs cannot mutate data or echo images/secrets. Valid estimates consume the existing quota.",
+      "verification": "Isolated backend HTTP tests with synthetic JPEGs and scripted Responses output; existing photo regressions."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Diet page opens a camera/gallery estimate flow. Food names, grams, nutrition, date and meal are editable; totals follow portions and unknown photos have a clear manual/retry path. Confirmation alone saves the reviewed data.",
+      "verification": "JVM nutrition arithmetic and instrumented fake-server UI tests plus screen inspection."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Double taps, response loss and retry do not duplicate a confirmed meal; identical separate user operations remain separate. Same key cannot mutate a different payload or recreate a deleted meal; users remain isolated.",
+      "verification": "Concurrent/restarted backend submission tests; instrumented delayed/failed save retries."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Rotation/process restoration preserves recoverable draft state without new AI calls. Errors keep inputs; cancellation clears temporary files. Account changes reject old callbacks and drafts.",
+      "verification": "Instrumented rotation, SavedStateHandle reconstruction, camera/gallery cancellation and synthetic account-switch checks."
+    },
+    {
+      "id": "AC-5",
+      "requirement": "Core app regression checks pass; report emulator, real-model and physical-device limits separately, and maintain a dated plan change/evidence record.",
+      "verification": "Project Android build/JVM/lint, backend smoke/tests, workflow validation, scoped diff and instrumented tests."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py backend",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/verify_project.py backend-tests",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/verify_project.py android",
+      "required": true
+    },
+    {
+      "id": "CHECK-4",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-5",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Photo weights and nutrients are estimates; users must be able to correct them.",
+    "Real-model quality and K70 camera use cannot be proven with stubs/emulators.",
+    "Full offline queue and durable cross-device drafts remain in FR-1903; this slice keeps recoverable in-activity state and safe retries."
+  ],
+  "rollback": "Revert task code and APK; retain the additive meal_submission ledger and existing meal records. No destructive schema migration or production data restoration.",
+  "review_budget": {
+    "max_diff_bytes": 160000
+  }
+}

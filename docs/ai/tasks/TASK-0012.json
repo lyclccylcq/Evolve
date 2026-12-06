@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0012",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Formal project README and accurate 1.18 documentation",
+  "objective": "Turn the application repository README into a polished Chinese project homepage with useful local visuals, current 1.18 product behavior, clear installation/account guidance and linked developer/reference documents. Commit and push the reviewed documentation and open a draft PR under the user's continuing repository-update authorization; do not merge or redeploy runtime code.",
+  "architecture": [
+    "Codex directly implements while the Claude workflow remains suspended. Start an isolated codex/project-readme worktree at released commit 32d2aa5db7f8737cfa01ed0cd904df3953bdc568, preserving the primary checkout and previous task.",
+    "Keep README focused on product overview, screenshots, first use, photo review/confirmation, the Android/backend/API architecture, development entry points and verified limitations. Preserve useful operational details in docs/development.md, endpoint reference in docs/api.md and historical versions in CHANGELOG.md.",
+    "Use a repository-native SVG overview and an unchanged synthetic 1.18 photo-meal screenshot. Label historical UI screenshots and test fixtures honestly. Do not create or include real user training/diet data or access credentials.",
+    "Verify descriptions against stable-training, onboarding, rest-reminder and photo-meal implementations. Starting training copies a weekly prescription without a model call; invitations create accounts, original tokens restore accounts; AI keys belong to the backend, and explicit photo confirmation is the write boundary.",
+    "Use Markdown and GitHub-supported Mermaid for readable flow diagrams. Render the homepage and SVG locally for visual review. Documentation-only checks are sufficient locally; CI results, when available, remain tied to the exact pushed commit."
+  ],
+  "non_goals": [
+    "Runtime code, schema, model configuration, release version, server deployment, mainline merges, changing project licensing or app icons, real-model requests, new agents or resuming Claude dispatch."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "CHANGELOG.md",
+    "docs/development.md",
+    "docs/api.md",
+    "docs/readme/overview.svg",
+    "docs/screenshots/photo-meal.png"
+  ],
+  "worker_context": [],
+  "review_mode": "focused",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "The README presents a coherent project overview, useful feature summary, installation and account entry points, clear navigation and accessible visuals without claiming a future feature is complete.",
+      "verification": "Review final Markdown and desktop/mobile rendered previews; verify all local anchors, file paths and image references."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Descriptions match 1.18: stable weekly prescriptions, explicit coach adjustments, read-only photo estimation, editable candidates, explicit save and request-scoped safe retry; known device/model/offline acceptance boundaries remain accurate.",
+      "verification": "Compare affected claims with implementation and committed verification documents."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Preserve useful local development, deployment, invitation/recovery, API and version-history documentation; separate backend API configuration from end-user login and distinguish public endpoints from protected data APIs.",
+      "verification": "Inspect relocated reference documents and supported commands without executing deployment or using secrets."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "All new assets contain only original vector artwork or synthetic fixtures; the project license is not misrepresented, and the third-party text/media boundary is retained.",
+      "verification": "Inspect SVG and screenshot provenance; verify data-credit links and absence of secret/config/database paths in changes."
+    },
+    {
+      "id": "AC-5",
+      "requirement": "Only approved documentation paths and the task Spec change; publish a reviewable branch/draft PR without runtime deployment or merging main.",
+      "verification": "Workflow validation, diff scope/whitespace checks, clean committed checkout and remote head/PR verification."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Some existing UI screenshots predate 1.18 and must be explicitly identified as historical layout illustrations.",
+    "GitHub Mermaid and Markdown rendering differs from a local HTML preview; preserve readable text alongside diagrams.",
+    "Physical K70 vibration/camera and real-model nutrition quality remain outside this documentation task."
+  ],
+  "rollback": "Revert only this documentation commit. No runtime or production data changes are involved; preserve previous task worktrees and root uncommitted work.",
+  "review_budget": {
+    "max_diff_bytes": 150000
+  }
+}
