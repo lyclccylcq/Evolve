@@ -360,7 +360,7 @@ public class AccountOnboardingTest {
     private static void await(BooleanSupplier condition) throws Exception {
         long deadline = SystemClock.elapsedRealtime() + 9000;
         while (!condition.getAsBoolean()) {
-            if (SystemClock.elapsedRealtime() > deadline) fail("Timed out waiting for synthetic account UI");
+            if (SystemClock.elapsedRealtime() > deadline) { UiTestDiagnostics.capture("account"); fail("Timed out waiting for synthetic account UI"); }
             SystemClock.sleep(40);
         }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();

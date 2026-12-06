@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0014",
-  "spec_version": 1,
+  "spec_version": 2,
   "status": "READY",
   "title": "Synchronize synthetic Android UI tests with focused new windows",
   "objective": "Diagnose and repair FR-1803 UI-test synchronization exposed by post-merge main CI 47607841695. Preserve the approved PR #3 merge, all first-run failure evidence and every business assertion; isolate test-only changes in a reviewable follow-up branch.",
@@ -10,7 +10,8 @@
     "Account and meal UI test helpers must distinguish a newly launched Activity from the prior resumed Activity and wait for a foreground focused non-finishing window before interactions requiring focus. Restored modal dialogs retain their dedicated Espresso dialog-root checks. Do not change business assertions, suite membership, expected counts or add retries that hide failures.",
     "Set and restore a bounded synthetic-emulator screen-off timeout in the host verifier so cold-run background load cannot turn off the UI mid-suite. Explicit screen-off and forced-Doze rest cases must continue to execute unchanged.",
     "Record first main attempt honestly: 24 passing cases, six failures (four unfocused roots, clipboard access, account-switch launch race), no app crashes and seven rest-alarm passes. A passing rerun does not erase this history.",
-    "Publish a draft follow-up PR bound to this task. The user approved PR #3 only; any further main merge still requires actual authorization. This batch changes no runtime code, API, database, signing material, APK version, server, paid model or cloud resources."
+    "Publish a draft follow-up PR bound to this task. The user approved PR #3 only; any further main merge still requires actual authorization. This batch changes no runtime code, API, database, signing material, APK version, server, paid model or cloud resources.",
+    "Capture the first UI wait failure before teardown into the existing synthetic evidence folder: screenshot, window/activity/power state. First follow-up run 47609625401 exposed persistent missing focus; diagnostics must not waive focus requirements or turn any failed suite into a pass."
   ],
   "non_goals": [
     "Product/runtime changes, suppression/skipping of tests, automatic retry masking, wider API matrix, device acceptance, another main merge, production deployment or new APK release."
@@ -20,7 +21,8 @@
     "app/src/androidTest/java/com/example/evolve/ui/MealPhotoTest.java",
     "scripts/verify_instrumentation.py",
     "scripts/tests/test_verify_instrumentation.py",
-    "docs/verification/system-test-ci.md"
+    "docs/verification/system-test-ci.md",
+    "app/src/androidTest/java/com/example/evolve/ui/UiTestDiagnostics.java"
   ],
   "worker_context": [],
   "review_mode": "full",
@@ -66,7 +68,8 @@
   "risks": [
     "Fresh cloud emulator loading differs from local and pre-merge cloud runs; focused-window and new-instance waits must use observable state, not arbitrary sleeps.",
     "K70 physical acceptance and primary checkout unstaged comparison remain pending; no real user data may be read.",
-    "First main run is a real failure even if a later run succeeds."
+    "First main run is a real failure even if a later run succeeds.",
+    "Focused-window synchronization exposed cloud windows that never become focused; capture focus ownership at the failing instant instead of inferring the cause from final screenshots."
   ],
   "rollback": "Revert the follow-up test/verifier commit; preserve first failure artifacts and do not disable the required check.",
   "review_budget": {

@@ -328,7 +328,7 @@ public class MealPhotoTest {
     private static void main(Runnable action) { if (Looper.myLooper() == Looper.getMainLooper()) action.run(); else InstrumentationRegistry.getInstrumentation().runOnMainSync(action); }
     private static void await(BooleanSupplier condition) throws Exception {
         long deadline = SystemClock.elapsedRealtime() + 12000;
-        while (!condition.getAsBoolean()) { if (SystemClock.elapsedRealtime() > deadline) fail("Timed out waiting for synthetic photo-meal UI"); SystemClock.sleep(40); }
+        while (!condition.getAsBoolean()) { if (SystemClock.elapsedRealtime() > deadline) { UiTestDiagnostics.capture("meal"); fail("Timed out waiting for synthetic photo-meal UI"); } SystemClock.sleep(40); }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
     }
     private static void finishActivities() {
