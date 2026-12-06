@@ -1,21 +1,20 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0014",
-  "spec_version": 4,
+  "spec_version": 5,
   "status": "READY",
   "title": "Prepare healthy emulator UI and synchronize core UI tests",
   "objective": "Diagnose and repair FR-1803 UI-test synchronization exposed by post-merge main CI 47607841695. Preserve the approved PR #3 merge, all first-run failure evidence and every business assertion; isolate test-only changes in a reviewable follow-up branch.",
   "architecture": [
-    "Codex directly implements while Claude dispatch is paused, from verified main d9264bb6dca6143c7f87f8529a5dde4055ff821b in codex/stability-ui-focus; preserve all existing worktrees.",
-    "Account and meal UI test helpers must distinguish a newly launched Activity from the prior resumed Activity and wait for a foreground focused non-finishing window before interactions requiring focus. Restored modal dialogs retain their dedicated Espresso dialog-root checks. Do not change business assertions, suite membership, expected counts or add retries that hide failures.",
-    "Set and restore a bounded synthetic-emulator screen-off timeout in the host verifier so cold-run background load cannot turn off the UI mid-suite. Explicit screen-off and forced-Doze rest cases must continue to execute unchanged.",
-    "Record first main attempt honestly: 24 passing cases, six failures (four unfocused roots, clipboard access, account-switch launch race), no app crashes and seven rest-alarm passes. A passing rerun does not erase this history.",
-    "Publish a draft follow-up PR bound to this task. The user approved PR #3 only; any further main merge still requires actual authorization. This batch changes no runtime code, API, database, signing material, APK version, server, paid model or cloud resources.",
-    "Capture the first UI wait failure before teardown into the existing synthetic evidence folder: screenshot, window/activity/power state. First follow-up run 47609625401 exposed persistent missing focus; diagnostics must not waive focus requirements or turn any failed suite into a pass.",
-    "The core-suite registry must identify Java test classes by JUnit test/runner annotations, including non-Test filenames and inherited runner classes, while excluding plain diagnostic fixtures. Add a focused fixture regression; retain exact registration of the three real business suites.",
-    "Capture one focused-ready baseline per UI suite as well as first failures, so the diagnostics path is exercised and future cold-start focus failures can be compared to known focused windows. All snapshots use the synthetic disposable device only.",
-    "Run 47612229430 captured the actual blocker: the focused window is Application Not Responding: com.android.systemui, while Evolve is the focused app and the device is Awake. Before the single instrumentation execution, require a stable focused launcher. On an already guarded disposable emulator only, acknowledge at most one exact SystemUI startup ANR via the android:id/aerr_wait node from a UIAutomator XML dump, after saving its screenshot/window state and rechecking focus. Never acknowledge another process ANR, never close an app, and never recover during or retry a failed business suite. Ambiguous controls, changed focus to another ANR, persistent ANR or missing launcher remain BLOCKED. Record any recovery explicitly.",
-    "Collect final window state and fail if an ANR window is present after the suite, even when JUnit reports OK. No SystemUI or app dialog is acknowledged after instrumentation starts."
+    "Codex directly implements while Claude dispatch is paused, from approved main d9264bb6dca6143c7f87f8529a5dde4055ff821b in codex/stability-ui-focus. Preserve all existing worktrees, primary source and user data.",
+    "Preserve all 30 business test method bodies and seven explicit screen-off/Doze cases. Test helpers wait for a non-finishing focused window and a newly launched same-class Activity. Capture focused-ready and first custom wait failure states before teardown.",
+    "The host verifies explicit emulator/qemu/API/APKs before app mutations, snapshots/restores its bounded automatic screen timeout, and parses only the current display focus instead of stale LAST ANR history. Existing strict named/inventory/crash/result gates remain unchanged.",
+    "Actual run 47612229430 captured an Awake device with the focused SystemUI ANR dialog above Evolve, not an Evolve crash. Run 47615185140 correctly blocked before business execution when the legacy shell UI hierarchy export produced no file; preserve both results and artifacts.",
+    "Before the single business instrumentation, resolve the launcher and require five stable focused samples, bounded by 15 polls and a 90-second preparation deadline. Only an exact SystemUI startup ANR can trigger one separate preparation fixture; another app/process ANR or unknown/persistent environment is BLOCKED.",
+    "The preparation fixture uses public platform UiAutomation with view IDs and interactive windows, polls for the unique visible/enabled/clickable android:id/aerr_wait node owned by android, rechecks the same exact current SystemUI window, then performs ACTION_CLICK at most once. It requires a host nonce and emits a nonce-bound receipt. It never acknowledges an Evolve/other process ANR or guesses coordinates.",
+    "The preparation fixture has one separately parsed case and receipt; neither contributes to the 30 business outcomes. The registry covers the three core suites plus the explicitly separate preparation fixture and excludes plain utilities. Failed/missing/mismatched fixture results block the core suite. No failed business suite is retried, and no dialog is acknowledged after core execution begins.",
+    "Collect final window state and reject an ANR remaining after the suite even if JUnit reports OK. Save raw diagnostics and any startup handling explicitly. Tests use synthetic accounts/photos/HTTP only; no paid models, runtime code, API/database/release version, workflow events, cloud resources or signing material change.",
+    "Publish a draft follow-up PR bound to this task and exact verified head. The user approved PR #3 only; a further main merge requires actual authorization and standing merge policy remains false."
   ],
   "non_goals": [
     "Product/runtime changes, suppression/skipping of tests, automatic retry masking, wider API matrix, device acceptance, another main merge, production deployment or new APK release."
@@ -27,7 +26,8 @@
     "scripts/tests/test_verify_instrumentation.py",
     "docs/verification/system-test-ci.md",
     "app/src/androidTest/java/com/example/evolve/ui/UiTestDiagnostics.java",
-    "scripts/tests/test_system_test_workflow.py"
+    "scripts/tests/test_system_test_workflow.py",
+    "app/src/androidTest/java/com/example/evolve/ui/EmulatorUiPreparationTest.java"
   ],
   "worker_context": [],
   "review_mode": "full",
@@ -39,13 +39,13 @@
     },
     {
       "id": "AC-2",
-      "requirement": "Verifier snapshots/restores screen timeout on success and failure, preserves explicit sleep/Doze tests, and retains refusal of physical devices before mutations. Startup UI recovery is limited to the exact SystemUI Wait control before tests and refuses Evolve/other-process ANRs, ambiguous/missing controls, focus races or persistently unhealthy UI; a business suite still runs at most once.",
-      "verification": "Failure-injection host tests for existing and absent timeout values and restoration on instrumentation timeout; unchanged device guards and seven alarm cases. Fake ADB cases for healthy UI, one safe SystemUI acknowledgment, app/foreign ANR refusal, XML/control errors, focus races and persistent startup failure."
+      "requirement": "Verifier restores emulator settings on success/failure, preserves explicit sleep/Doze tests, refuses physical devices before mutations, and limits startup handling to one exact SystemUI Wait action before business execution. App/foreign ANRs, wrong or missing nonce receipts, failed fixture execution, focus races, deadlines and persistent unhealthy UI cannot start or retry the business suite.",
+      "verification": "Host failure-injection for device guards, settings restoration, nonce/receipt/result validation, app/foreign ANR refusal and post-suite ANR failure; inspect the separate real startup fixture result/receipt when triggered and all seven unchanged alarm cases."
     },
     {
       "id": "AC-3",
       "requirement": "No failed/skipped/empty/incomplete/crashed suite can pass and the follow-up has exact-head cloud evidence.",
-      "verification": "All host/workflow regressions, test APK build, exact-head core CI artifact identity/outcomes and required four-job CI."
+      "verification": "All host/workflow regressions, test APK build, exact-head core CI artifact identity/outcomes and required four-job CI. The independent startup fixture result and nonce-bound control action receipt must be inspected separately from the 30 business cases."
     },
     {
       "id": "AC-4",

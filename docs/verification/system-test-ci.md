@@ -68,8 +68,14 @@ TASK-0014 在独立分支修正测试同步：界面操作前等待未结束且�
 
 ### System UI 启动门禁
 
-最终诊断运行 [47612229430](https://github.com/lyclccylcq/Evolve/actions/runs/47612229430) 的工作流、后端和构建通过，设备有 9 项通过、21 项焦点等待失败；失败现场显示 `mCurrentFocus=Application Not Responding: com.android.systemui`，Evolve 仍是目标 Activity，电源为 `Awake`，应用 crash buffer 为空。截图实际显示系统的 “System UI isn't responding” 弹窗。这确认了本轮焦点阻挡来自模拟器的系统无响应弹窗，不能用一次未复现的通过掩盖它。
+诊断运行 [47612229430](https://github.com/lyclccylcq/Evolve/actions/runs/47612229430) 的工作流、后端和构建通过，设备有 9 项通过、21 项焦点等待失败。现场当前显示焦点属于 `Application Not Responding: com.android.systemui`，Evolve 是下层目标 Activity，电源为 `Awake`，应用 crash buffer 为空；截图实际显示系统无响应弹窗。后续 [47615185140](https://github.com/lyclccylcq/Evolve/actions/runs/47615185140) 在业务测试前正确识别了该状态，但旧 `uiautomator dump` 没有生成控件树文件，返回 `BLOCKED`、业务运行数为 0；这轮没有记作业务通过。
 
-Spec 4 在模拟器身份／API 检查后、单次业务套件执行前建立启动门禁：返回解析出的主屏，要求连续 5 次采样保持主屏焦点，最多 15 次采样、间隔 2 秒，并设 90 秒启动准备截止时间；每条 ADB 调用也有超时，执行控件操作前再次核对截止时间。只在焦点完全匹配 System UI 的 ANR 窗口时，先保存窗口／截图／UI XML，再选择包名 `android`、资源名 `android:id/aerr_wait`、启用且可点击的唯一控件，按 XML 的有效边界定位；操作前再确认是同一个系统弹窗，最多选择一次 Wait。控件标识与动作已核对 [Android 16 AOSP 实现](https://github.com/aosp-mirror/platform_frameworks_base/blob/android16-release/services/core/java/com/android/server/am/AppNotRespondingDialog.java)。
+Spec 5 在模拟器身份／API 检查后、业务套件执行前建立启动门禁：返回解析出的主屏，要求连续 5 次采样保持主屏焦点；最多 15 次采样，间隔 2 秒，启动准备截止时间为 90 秒，各 ADB 调用也有超时。只在当前焦点精确属于 System UI 的启动 ANR 时，启动测试 APK 中独立的准备检查。
 
-`startup-ui-preparation.json` 与结果 JSON 明确记录是否处理过系统启动弹窗。目标变成 Evolve／其他进程的 ANR、XML 或控件不明确、焦点不稳定、系统弹窗持续存在时返回 `BLOCKED`，不执行业务套件。业务测试开始后不再处理任何无响应弹窗，也不重试失败套件；结束时若仍有 ANR 窗口，即使 JUnit 输出 OK 也不能通过。30 项业务方法和 7 项闹钟用例保持不变。此流程不声称修复 Android 系统进程内部的无响应原因；它限定准备隔离测试环境，并保留无法恢复的真实失败。
+准备检查使用平台 `UiAutomation` 的视图标识和交互窗口查询，寻找包名 `android`、资源名 `android:id/aerr_wait`、唯一且可见／启用／可点击的控件。查询后再次核对是同一个当前系统弹窗，按控件的 `ACTION_CLICK` 操作一次，不猜测坐标；任何应用或其他进程的 ANR 都不能被处理。控件标识与动作已核对 [Android 16 AOSP 实现](https://github.com/aosp-mirror/platform_frameworks_base/blob/android16-release/services/core/java/com/android/server/am/AppNotRespondingDialog.java)。
+
+这项准备检查单独报告 1 项结果，并生成随机操作标识绑定的回执。它不计入 30 项业务用例。宿主验证准备结果、标识、目标进程、控件、动作次数及焦点一致性后，再确认主屏稳定；失败、缺少回执、身份不匹配、超时或持续异常都返回 `BLOCKED`。`startup-ui-preparation.json`、`startup-fixture-instrumentation.txt` 与 `startup-fixture-action.json` 分别保存环境、准备输出及动作回执。
+
+业务套件仍只执行一次；开始后不再处理无响应弹窗或重试失败套件。结束时仍有 ANR 窗口，即使 JUnit 输出 OK 也不能通过。30 项业务方法和 7 项闹钟用例保持不变。启动准备类需要宿主传入的随机标识，须使用上述 `verify_project.py android-instrumentation` 命令；不要用无参数运行全部测试来代替这条验证流程。
+
+此流程限定准备隔离模拟器，不声称修复 Android 系统进程内部的无响应原因。真实手机、更多 API 矩阵和真实模型效果仍独立验收；未执行或被环境阻断的业务用例不能记为通过。

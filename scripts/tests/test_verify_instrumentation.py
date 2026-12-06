@@ -80,7 +80,8 @@ class TranscriptTests(unittest.TestCase):
 class FakeAdb:
     def __init__(self, **options):
         self.options, self.calls, self.stopped = options, [], False
-        self.systemui_wait_tapped, self.startup_xml_read, self.instrumented = False, False, False
+        self.systemui_wait_tapped, self.instrumented = False, False
+        self.preparation_runs, self.preparation_receipt = 0, None
 
     def command(self, args, **kwargs):
         self.calls.append(args)
@@ -88,6 +89,20 @@ class FakeAdb:
             return SimpleNamespace(returncode=0, stdout=self.window_dump().encode(), stderr=b"")
         if args[:3] == ["shell", "input", "tap"]:
             self.systemui_wait_tapped = True
+        if args[:3] == ["shell", "am", "instrument"] and verify.PREPARATION_CLASS in args:
+            self.preparation_runs += 1
+            operation = args[args.index("evolve_ui_prepare_id") + 1]
+            if self.options.get("fixture_timeout"):
+                raise verify.CheckError("Startup fixture timed out", output=b"partial startup fixture")
+            self.preparation_receipt = {"operation_id": operation, "process": "com.android.systemui",
+                                        "resource_id": "android:id/aerr_wait", "action_count": 1, "completed": True,
+                                        "node_package": "android",
+                                        "focus_before": "Window{synthetic u0 Application Not Responding: com.android.systemui}",
+                                        "focus_checked": "Window{synthetic u0 Application Not Responding: com.android.systemui}"}
+            self.preparation_receipt.update(self.options.get("fixture_receipt_overrides", {}))
+            self.systemui_wait_tapped = self.preparation_receipt.get("action_count") == 1
+            return SimpleNamespace(returncode=self.options.get("fixture_exit", 0),
+                                   stdout=self.options.get("fixture_output", transcript((verify.PREPARATION_CLASS,))).encode(), stderr=b"")
         if args[:3] == ["shell", "am", "instrument"]:
             self.instrumented = True
             if self.options.get("timeout"):
@@ -111,8 +126,8 @@ class FakeAdb:
         if self.instrumented and self.options.get("late_anr"):
             return "mCurrentFocus=Window{synthetic u0 Application Not Responding: " + self.options["late_anr"] + "}"
         target = self.options.get("startup_anr")
-        if self.startup_xml_read and self.options.get("focus_after_xml"):
-            target = self.options["focus_after_xml"]
+        if self.preparation_runs and self.options.get("focus_after_fixture"):
+            return "mCurrentFocus=Window{synthetic u0 Application Not Responding: " + self.options["focus_after_fixture"] + "}"
         if target and (not self.systemui_wait_tapped or self.options.get("persistent_startup_anr")):
             process = "com.android.systemui" if target == "systemui" else target
             return "mCurrentFocus=Window{synthetic u0 Application Not Responding: " + process + "}"
@@ -126,9 +141,10 @@ class FakeAdb:
             return "com.synthetic.launcher/.Home"
         if args[:3] == ["shell", "dumpsys", "window"]:
             return self.window_dump()
-        if args[:2] == ["shell", "cat"] and "/evolve-startup-" in args[2]:
-            self.startup_xml_read = True
-            return self.options.get("startup_xml", '<hierarchy><node package="android" resource-id="android:id/aerr_wait" clickable="true" enabled="true" bounds="[10,20][110,60]" /></hierarchy>')
+        if args[:2] == ["shell", "cat"] and "/startup-ui-action-" in args[2]:
+            if self.options.get("fixture_receipt_missing"):
+                raise verify.CheckError("Startup fixture receipt missing")
+            return self.options.get("fixture_receipt_text", json.dumps(self.preparation_receipt))
         if args == ["get-state"]:
             if self.options.get("offline"):
                 raise verify.CheckError("selected emulator unavailable")
@@ -211,19 +227,22 @@ class DeviceRunnerTests(unittest.TestCase):
                 self.assertGreater(adb.calls.index(restore), instrument_index)
                 self.assertIn("com.example.evolve.timer.RestAlarmInstrumentedTest", adb.calls[instrument_index][-2])
 
-    def test_startup_systemui_wait_is_recorded_before_exactly_one_business_suite(self):
+    def test_startup_fixture_is_reported_separately_before_one_business_suite(self):
         adb = FakeAdb(startup_anr="systemui")
         code, result = self.run_check(adb)
         self.assertEqual(0, code)
-        self.assertEqual("READY", result["ui_preparation"]["status"])
-        self.assertEqual(1, result["ui_preparation"]["systemui_wait_actions"])
-        taps = [i for i, args in enumerate(adb.calls) if args[:3] == ["shell", "input", "tap"]]
-        runs = [i for i, args in enumerate(adb.calls) if args[:3] == ["shell", "am", "instrument"]]
-        self.assertEqual(1, len(taps)); self.assertEqual(1, len(runs))
-        self.assertLess(taps[0], runs[0])
-        self.assertEqual(["shell", "input", "tap", "60", "40"], adb.calls[taps[0]])
+        state = result["ui_preparation"]
+        self.assertEqual("READY", state["status"])
+        self.assertEqual(1, state["systemui_wait_actions"])
+        self.assertEqual(1, state["fixture_execution"]["tests_completed"])
+        self.assertEqual(3, result["execution"]["tests_completed"])
+        runs = [c for c in adb.calls if c[:3] == ["shell", "am", "instrument"]]
+        self.assertEqual(2, len(runs))
+        self.assertIn(verify.PREPARATION_CLASS, runs[0])
+        self.assertNotIn(verify.PREPARATION_CLASS, runs[1])
+        self.assertFalse(any(c[:3] == ["shell", "input", "tap"] for c in adb.calls))
         path = Path(result["artifacts"])
-        for name in ["startup-systemui-anr-window.txt", "startup-systemui-anr.png", "startup-systemui-anr.xml", "startup-ui-preparation.json"]:
+        for name in ["startup-systemui-anr-window.txt", "startup-systemui-anr.png", "startup-fixture-action.json", "startup-fixture-instrumentation.txt"]:
             self.assertTrue((path / name).is_file(), name)
 
     def test_app_or_other_process_anr_is_never_acknowledged_and_no_suite_starts(self):
@@ -233,30 +252,38 @@ class DeviceRunnerTests(unittest.TestCase):
                 with mock.patch.object(verify, "source_identity", return_value={}), contextlib.redirect_stdout(io.StringIO()):
                     code = verify.verify(artifacts=Path(out), root=self.root, adb=adb)
                 self.assertEqual(2, code)
+                self.assertEqual(0, adb.preparation_runs)
                 self.assertFalse(any(c[:3] in (["shell", "input", "tap"], ["shell", "am", "instrument"]) for c in adb.calls))
 
-    def test_startup_wait_requires_one_exact_enabled_system_control_and_valid_bounds(self):
-        fixtures = ['<hierarchy/>', '<hierarchy',
-                    '<hierarchy><node package="android" resource-id="android:id/aerr_close" clickable="true" enabled="true" bounds="[1,1][20,20]"/></hierarchy>',
-                    '<hierarchy><node package="com.example.evolve" resource-id="android:id/aerr_wait" clickable="true" enabled="true" bounds="[1,1][20,20]"/></hierarchy>',
-                    '<hierarchy><node package="android" resource-id="android:id/aerr_wait" clickable="true" enabled="false" bounds="[1,1][20,20]"/></hierarchy>',
-                    '<hierarchy><node package="android" resource-id="android:id/aerr_wait" clickable="true" enabled="true" bounds="[20,20][1,1]"/></hierarchy>']
-        exact = '<node package="android" resource-id="android:id/aerr_wait" clickable="true" enabled="true" bounds="[1,1][20,20]"/>'
-        fixtures.append('<hierarchy>' + exact + exact + '</hierarchy>')
-        for xml in fixtures:
-            with self.subTest(xml=xml), tempfile.TemporaryDirectory() as out:
-                adb = FakeAdb(startup_anr="systemui", startup_xml=xml)
+    def test_fixture_requires_its_nonce_receipt_and_actual_success(self):
+        fixtures = [{"fixture_receipt_missing": True}, {"fixture_receipt_text": "bad JSON"}, {"fixture_timeout": True},
+                    {"fixture_receipt_overrides": {"operation_id": "stale"}},
+                    {"fixture_receipt_overrides": {"process": verify.APP}},
+                    {"fixture_receipt_overrides": {"resource_id": "android:id/aerr_close"}},
+                    {"fixture_receipt_overrides": {"action_count": 2}},
+                    {"fixture_receipt_overrides": {"action_count": True}},
+                    {"fixture_receipt_overrides": {"node_package": verify.APP}},
+                    {"fixture_receipt_overrides": {"focus_before": "unknown"}},
+                    {"fixture_receipt_overrides": {"focus_checked": "Window{different}"}},
+                    {"fixture_output": transcript((verify.PREPARATION_CLASS, verify.PREPARATION_CLASS))},
+                    {"fixture_receipt_overrides": {"completed": False}},
+                    {"fixture_output": "FAILURES!!!\n"}, {"fixture_exit": 1}]
+        for options in fixtures:
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as out:
+                adb = FakeAdb(startup_anr="systemui", **options)
                 with mock.patch.object(verify, "source_identity", return_value={}), contextlib.redirect_stdout(io.StringIO()):
                     code = verify.verify(artifacts=Path(out), root=self.root, adb=adb)
                 self.assertEqual(2, code)
-                self.assertFalse(any(c[:3] in (["shell", "input", "tap"], ["shell", "am", "instrument"]) for c in adb.calls))
+                self.assertEqual(1, adb.preparation_runs)
+                self.assertFalse(adb.instrumented)
 
-    def test_focus_change_to_app_anr_prevents_a_stale_coordinate_action(self):
-        adb = FakeAdb(startup_anr="systemui", focus_after_xml=verify.APP)
+    def test_app_anr_after_startup_fixture_still_blocks_business_execution(self):
+        adb = FakeAdb(startup_anr="systemui", focus_after_fixture=verify.APP)
         code, result = self.run_check(adb)
         self.assertEqual(2, code)
         self.assertEqual("BLOCKED", result["ui_preparation"]["status"])
-        self.assertFalse(any(c[:3] in (["shell", "input", "tap"], ["shell", "am", "instrument"]) for c in adb.calls))
+        self.assertEqual(1, adb.preparation_runs)
+        self.assertFalse(adb.instrumented)
 
     def test_persistent_systemui_anr_and_unknown_focus_never_start_or_retry_a_suite(self):
         for options in [{"startup_anr": "systemui", "persistent_startup_anr": True}, {"unknown_startup_focus": True}]:
@@ -265,8 +292,8 @@ class DeviceRunnerTests(unittest.TestCase):
                 with mock.patch.object(verify, "source_identity", return_value={}), contextlib.redirect_stdout(io.StringIO()):
                     code = verify.verify(artifacts=Path(out), root=self.root, adb=adb)
                 self.assertEqual(2, code)
-                self.assertLessEqual(sum(c[:3] == ["shell", "input", "tap"] for c in adb.calls), 1)
-                self.assertFalse(any(c[:3] == ["shell", "am", "instrument"] for c in adb.calls))
+                self.assertLessEqual(adb.preparation_runs, 1)
+                self.assertFalse(adb.instrumented)
 
     def test_startup_deadline_blocks_without_any_dialog_action_or_suite(self):
         adb = FakeAdb(startup_anr="systemui")
@@ -289,9 +316,8 @@ class DeviceRunnerTests(unittest.TestCase):
                 self.assertEqual("PASS", result["execution"]["status"])
                 self.assertEqual("FAIL", result["status"])
                 self.assertIn("ANR window remains", " ".join(result["issues"]))
-                self.assertEqual(1 if options.get("startup_anr") else 0,
-                                 sum(c[:3] == ["shell", "input", "tap"] for c in adb.calls))
-                self.assertEqual(1, sum(c[:3] == ["shell", "am", "instrument"] for c in adb.calls))
+                self.assertEqual(1 if options.get("startup_anr") else 0, adb.preparation_runs)
+                self.assertEqual(1, sum(c[:3] == ["shell", "am", "instrument"] and verify.PREPARATION_CLASS not in c for c in adb.calls))
 
     def test_late_app_crash_fails_even_after_junit_ok(self):
         code, result = self.run_check(FakeAdb(late_crash=True))

@@ -41,7 +41,8 @@ class CoreGateTests(unittest.TestCase):
     def test_core_registry_covers_all_business_instrumented_classes(self):
         import verify_instrumentation
         actual = business_instrumented_classes(ROOT / 'app/src/androidTest/java/com/example/evolve')
-        self.assertEqual(actual, set(verify_instrumentation.CORE_CLASSES))
+        self.assertNotIn(verify_instrumentation.PREPARATION_CLASS, verify_instrumentation.CORE_CLASSES)
+        self.assertEqual(actual, set(verify_instrumentation.CORE_CLASSES) | {verify_instrumentation.PREPARATION_CLASS})
 
     def test_registry_separates_utilities_from_direct_and_inherited_test_suites(self):
         with tempfile.TemporaryDirectory(prefix='evolve-test-registry-') as directory:

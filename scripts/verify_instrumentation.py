@@ -16,7 +16,6 @@ import subprocess
 import sys
 import time
 import uuid
-import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "com.example.evolve"
@@ -31,6 +30,7 @@ APK_PATHS = (
     "app/build/outputs/apk/debug/app-debug.apk",
     "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
 )
+PREPARATION_CLASS = APP + ".ui.EmulatorUiPreparationTest"
 OUTPUT_LIMIT = 8 * 1024 * 1024
 UI_POLL_SECONDS = 2
 
@@ -176,7 +176,7 @@ def systemui_anr(focus):
 
 def prepare_emulator_ui(adb, directory, state):
     """Prepare only the guarded synthetic emulator, before any business test runs."""
-    state.update(status="PREPARING", systemui_wait_actions=0, samples=[], max_seconds=90)
+    state.update(status="PREPARING", systemui_wait_actions=0, preparation_fixture_attempted=False, samples=[], max_seconds=90)
     deadline = time.monotonic() + state["max_seconds"]
     try:
         resolved = adb.text(["shell", "cmd", "package", "resolve-activity", "--brief", "-a",
@@ -200,46 +200,55 @@ def prepare_emulator_ui(adb, directory, state):
                 if not systemui_anr(focus):
                     (directory / "startup-blocked-window.txt").write_text(windows)
                     raise CheckError("A non-SystemUI ANR blocks the emulator; no dialog acknowledged", blocked=True)
-                if state["systemui_wait_actions"] == 0:
+                if not state["preparation_fixture_attempted"]:
                     (directory / "startup-systemui-anr-window.txt").write_text(windows)
                     screenshot = adb.command(["exec-out", "screencap", "-p"], timeout=10).stdout
                     if not screenshot.startswith(b"\x89PNG\r\n\x1a\n"):
                         raise CheckError("Startup SystemUI evidence unavailable; refusing recovery", blocked=True)
                     (directory / "startup-systemui-anr.png").write_bytes(screenshot)
-                    device_file = "/data/local/tmp/evolve-startup-" + uuid.uuid4().hex + ".xml"
+                    state["preparation_fixture_attempted"] = True
+                    state["systemui_wait_actions"] = None
+                    operation = uuid.uuid4().hex
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise CheckError("Startup deadline exceeded before preparation fixture", blocked=True)
                     try:
-                        adb.command(["shell", "uiautomator", "dump", "--compressed", device_file], timeout=20)
-                        xml = adb.text(["shell", "cat", device_file], timeout=10)
-                    finally:
-                        adb.command(["shell", "rm", "-f", device_file], timeout=10)
-                    (directory / "startup-systemui-anr.xml").write_text(xml)
+                        probe = adb.command(["shell", "am", "instrument", "-w", "-r", "-e", "class",
+                                             PREPARATION_CLASS, "-e", "evolve_ui_prepare_id", operation, RUNNER],
+                                            timeout=min(45, remaining), check=False)
+                    except CheckError as error:
+                        if error.output:
+                            (directory / "startup-fixture-instrumentation.txt").write_bytes(error.output)
+                        raise
+                    raw = probe.stdout + probe.stderr
+                    (directory / "startup-fixture-instrumentation.txt").write_bytes(raw)
+                    execution = parse_instrumentation(raw.decode("utf-8", errors="replace"), classes=(PREPARATION_CLASS,))
+                    state["fixture_execution"] = execution
+                    receipt_path = ("/sdcard/Android/data/" + APP + "/files/photo-test-evidence/startup-ui-action-"
+                                    + operation + ".json")
+                    receipt_text = adb.text(["shell", "cat", receipt_path], timeout=10)
+                    (directory / "startup-fixture-action.json").write_text(receipt_text)
                     try:
-                        tree = ET.fromstring(xml)
-                    except ET.ParseError as error:
-                        raise CheckError("Invalid startup dialog XML; no control selected", blocked=True) from error
-                    controls = [node for node in tree.iter("node")
-                                if node.get("package") == "android"
-                                and node.get("resource-id") == "android:id/aerr_wait"
-                                and node.get("clickable") == "true" and node.get("enabled") == "true"]
-                    if len(controls) != 1:
-                        raise CheckError("SystemUI Wait control is missing or ambiguous", blocked=True)
-                    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", controls[0].get("bounds", ""))
-                    if not bounds:
-                        raise CheckError("SystemUI Wait control has invalid bounds", blocked=True)
-                    x1, y1, x2, y2 = map(int, bounds.groups())
-                    if not (0 <= x1 < x2 <= 32768 and 0 <= y1 < y2 <= 32768):
-                        raise CheckError("SystemUI Wait bounds are outside the supported display", blocked=True)
-                    checked = focused_window(adb.text(["shell", "dumpsys", "window"], timeout=10))
-                    if checked != focus:
-                        if "Application Not Responding:" in checked and not systemui_anr(checked):
-                            raise CheckError("ANR focus changed; refusing to acknowledge another process", blocked=True)
-                        state["focus_changed_before_action"] = True
-                        continue
+                        receipt = json.loads(receipt_text)
+                    except (ValueError, TypeError) as error:
+                        raise CheckError("Startup fixture action receipt is invalid", blocked=True) from error
+                    valid = (isinstance(receipt, dict) and receipt.get("operation_id") == operation
+                             and receipt.get("process") == "com.android.systemui"
+                             and receipt.get("resource_id") == "android:id/aerr_wait"
+                             and type(receipt.get("action_count")) is int and receipt["action_count"] in (0, 1)
+                             and (receipt["action_count"] == 0 or
+                                  (receipt.get("node_package") == "android"
+                                   and isinstance(receipt.get("focus_before"), str)
+                                   and systemui_anr(receipt["focus_before"])
+                                   and receipt.get("focus_checked") == receipt["focus_before"])))
+                    if not valid:
+                        raise CheckError("Startup fixture receipt identity or action count is invalid", blocked=True)
+                    state["systemui_wait_actions"] = receipt["action_count"]
+                    if (probe.returncode or execution["status"] != "PASS" or execution["tests_completed"] != 1
+                            or receipt.get("completed") is not True):
+                        raise CheckError("Startup fixture did not complete safely; business suite not started", blocked=True)
                     if time.monotonic() > deadline:
-                        raise CheckError("Startup UI deadline exceeded before any dialog action", blocked=True)
-                    state["systemui_wait_attempted"] = True
-                    adb.command(["shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)], timeout=10)
-                    state["systemui_wait_actions"] = 1
+                        raise CheckError("Startup UI preparation deadline exceeded", blocked=True)
                     adb.command(["shell", "input", "keyevent", "KEYCODE_HOME"], timeout=10)
             elif " " + home_package + "/" in focus:
                 stable += 1
