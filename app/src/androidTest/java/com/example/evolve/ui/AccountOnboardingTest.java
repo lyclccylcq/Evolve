@@ -5,6 +5,7 @@ import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.isEnabled;
 import static androidx.test.espresso.matcher.ViewMatchers.withId;
+import static androidx.test.espresso.matcher.RootMatchers.isDialog;
 import static org.hamcrest.CoreMatchers.not;
 import static org.junit.Assert.*;
 
@@ -128,9 +129,9 @@ public class AccountOnboardingTest {
             WorkoutTimer.get().startRest(context, 60, "synthetic rest");
             settings.findViewById(R.id.sign_out_button).performClick();
         });
-        onView(withId(android.R.id.button1)).check(matches(not(isEnabled())));
-        onView(withId(R.id.saved_token_check)).perform(click());
-        onView(withId(android.R.id.button1)).perform(click());
+        onView(withId(android.R.id.button1)).inRoot(isDialog()).check(matches(not(isEnabled())));
+        onView(withId(R.id.saved_token_check)).inRoot(isDialog()).perform(click());
+        onView(withId(android.R.id.button1)).inRoot(isDialog()).perform(click());
         WelcomeActivity welcome = activity(WelcomeActivity.class);
         assertTrue(model(welcome).login);
         assertTrue(Prefs.isSignedOut(context));
