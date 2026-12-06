@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +30,9 @@ APK_PATHS = (
     "app/build/outputs/apk/debug/app-debug.apk",
     "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
 )
+PREPARATION_CLASS = APP + ".ui.EmulatorUiPreparationTest"
 OUTPUT_LIMIT = 8 * 1024 * 1024
+UI_POLL_SECONDS = 2
 
 
 class CheckError(Exception):
@@ -159,6 +162,111 @@ def source_identity(root):
             "github_run_id": os.environ.get("GITHUB_RUN_ID", "")}
 
 
+def focused_window(window_dump):
+    # Full dumps start with LAST ANR, which can contain stale focus declarations.
+    display = re.search(r"(?ms)^WINDOW MANAGER DISPLAY CONTENTS[^\n]*\n(.*?)(?=^WINDOW MANAGER |\Z)", window_dump)
+    current = display[1] if display else window_dump
+    match = re.search(r"^\s*mCurrentFocus=(.+)$", current, re.MULTILINE)
+    return match[1].strip() if match else "unknown"
+
+
+def systemui_anr(focus):
+    return re.fullmatch(r"Window\{[^}\n]* Application Not Responding: com\.android\.systemui\}", focus) is not None
+
+
+def prepare_emulator_ui(adb, directory, state):
+    """Prepare only the guarded synthetic emulator, before any business test runs."""
+    state.update(status="PREPARING", systemui_wait_actions=0, preparation_fixture_attempted=False, samples=[], max_seconds=90)
+    deadline = time.monotonic() + state["max_seconds"]
+    try:
+        resolved = adb.text(["shell", "cmd", "package", "resolve-activity", "--brief", "-a",
+                             "android.intent.action.MAIN", "-c", "android.intent.category.HOME"], timeout=10)
+        homes = [line.strip() for line in resolved.splitlines()
+                 if re.fullmatch(r"[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+", line.strip())]
+        if len(homes) != 1:
+            raise CheckError("Cannot identify the isolated emulator launcher", blocked=True)
+        home_package = homes[0].split("/", 1)[0]
+        state["home_component"] = homes[0]
+        adb.command(["shell", "input", "keyevent", "KEYCODE_HOME"], timeout=10)
+        stable = 0
+        for attempt in range(15):
+            if time.monotonic() > deadline:
+                raise CheckError("Emulator UI preparation deadline exceeded", blocked=True)
+            windows = adb.text(["shell", "dumpsys", "window"], timeout=10)
+            focus = focused_window(windows)
+            state["samples"].append(focus)
+            if "Application Not Responding:" in focus:
+                stable = 0
+                if not systemui_anr(focus):
+                    (directory / "startup-blocked-window.txt").write_text(windows)
+                    raise CheckError("A non-SystemUI ANR blocks the emulator; no dialog acknowledged", blocked=True)
+                if not state["preparation_fixture_attempted"]:
+                    (directory / "startup-systemui-anr-window.txt").write_text(windows)
+                    screenshot = adb.command(["exec-out", "screencap", "-p"], timeout=10).stdout
+                    if not screenshot.startswith(b"\x89PNG\r\n\x1a\n"):
+                        raise CheckError("Startup SystemUI evidence unavailable; refusing recovery", blocked=True)
+                    (directory / "startup-systemui-anr.png").write_bytes(screenshot)
+                    state["preparation_fixture_attempted"] = True
+                    state["systemui_wait_actions"] = None
+                    operation = uuid.uuid4().hex
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise CheckError("Startup deadline exceeded before preparation fixture", blocked=True)
+                    try:
+                        probe = adb.command(["shell", "am", "instrument", "-w", "-r", "-e", "class",
+                                             PREPARATION_CLASS, "-e", "evolve_ui_prepare_id", operation, RUNNER],
+                                            timeout=min(45, remaining), check=False)
+                    except CheckError as error:
+                        if error.output:
+                            (directory / "startup-fixture-instrumentation.txt").write_bytes(error.output)
+                        raise
+                    raw = probe.stdout + probe.stderr
+                    (directory / "startup-fixture-instrumentation.txt").write_bytes(raw)
+                    execution = parse_instrumentation(raw.decode("utf-8", errors="replace"), classes=(PREPARATION_CLASS,))
+                    state["fixture_execution"] = execution
+                    receipt_path = ("/sdcard/Android/data/" + APP + "/files/photo-test-evidence/startup-ui-action-"
+                                    + operation + ".json")
+                    receipt_text = adb.text(["shell", "cat", receipt_path], timeout=10)
+                    (directory / "startup-fixture-action.json").write_text(receipt_text)
+                    try:
+                        receipt = json.loads(receipt_text)
+                    except (ValueError, TypeError) as error:
+                        raise CheckError("Startup fixture action receipt is invalid", blocked=True) from error
+                    valid = (isinstance(receipt, dict) and receipt.get("operation_id") == operation
+                             and receipt.get("process") == "com.android.systemui"
+                             and receipt.get("resource_id") == "android:id/aerr_wait"
+                             and type(receipt.get("action_count")) is int and receipt["action_count"] in (0, 1)
+                             and (receipt["action_count"] == 0 or
+                                  (receipt.get("node_package") == "android"
+                                   and isinstance(receipt.get("focus_before"), str)
+                                   and systemui_anr(receipt["focus_before"])
+                                   and receipt.get("focus_checked") == receipt["focus_before"])))
+                    if not valid:
+                        raise CheckError("Startup fixture receipt identity or action count is invalid", blocked=True)
+                    state["systemui_wait_actions"] = receipt["action_count"]
+                    if (probe.returncode or execution["status"] != "PASS" or execution["tests_completed"] != 1
+                            or receipt.get("completed") is not True):
+                        raise CheckError("Startup fixture did not complete safely; business suite not started", blocked=True)
+                    if time.monotonic() > deadline:
+                        raise CheckError("Startup UI preparation deadline exceeded", blocked=True)
+                    adb.command(["shell", "input", "keyevent", "KEYCODE_HOME"], timeout=10)
+            elif " " + home_package + "/" in focus:
+                stable += 1
+                if stable >= 5:
+                    state.update(status="READY", stable_samples=stable)
+                    return
+            else:
+                stable = 0
+            if attempt < 14:
+                time.sleep(UI_POLL_SECONDS)
+        raise CheckError("Emulator launcher did not become stably interactive before tests", blocked=True)
+    except CheckError as error:
+        state["status"] = "BLOCKED"
+        raise CheckError(str(error), blocked=True) from error
+    finally:
+        (directory / "startup-ui-preparation.json").write_text(json.dumps(state, indent=2) + "\n")
+
+
 def verify(serial="emulator-5554", artifacts=None, api_level=36, *, root=ROOT, adb=None):
     base = Path(artifacts or root / "AI_WORK/instrumentation").resolve()
     directory = base / ("run-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8])
@@ -192,12 +300,17 @@ def verify(serial="emulator-5554", artifacts=None, api_level=36, *, root=ROOT, a
             adb.command(["shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS"])
         for namespace, name, value in [("global", n, "0") for n in
                 ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")] + [
-                ("system", "accelerometer_rotation", "0"), ("system", "user_rotation", "0")]:
+                ("system", "accelerometer_rotation", "0"), ("system", "user_rotation", "0"),
+                # Keep UI fixtures awake during the bounded suite. Explicit sleep/Doze
+                # tests still control power state and are not replaced by this timeout.
+                ("system", "screen_off_timeout", "1800000")]:
             previous = adb.text(["shell", "settings", "get", namespace, name])
             restore.append((namespace, name, previous))
             adb.command(["shell", "settings", "put", namespace, name, value])
         adb.command(["shell", "input", "keyevent", "KEYCODE_WAKEUP"])
         adb.command(["shell", "wm", "dismiss-keyguard"])
+        result["ui_preparation"] = {}
+        prepare_emulator_ui(adb, directory, result["ui_preparation"])
         adb.command(["logcat", "-b", "crash", "-c"])
         instrument_started = True
         run = adb.command(["shell", "am", "instrument", "-w", "-r", "-e", "class",
@@ -230,6 +343,9 @@ def verify(serial="emulator-5554", artifacts=None, api_level=36, *, root=ROOT, a
                     result["diagnostic_warnings"].append(name + ": " + str(error))
                     return None
             evidence("logcat.txt", ["logcat", "-d", "-t", "4000", "-v", "threadtime"])
+            final_windows = evidence("window.txt", ["shell", "dumpsys", "window"])
+            if final_windows is not None and "Application Not Responding:" in focused_window(final_windows):
+                result["issues"].append("ANR window remains after the suite: " + focused_window(final_windows))
             screenshot = evidence("device.png", ["exec-out", "screencap", "-p"], binary=True)
             if not screenshot or not screenshot.startswith(b"\x89PNG\r\n\x1a\n"):
                 result["issues"].append("Diagnostic screenshot could not be collected")

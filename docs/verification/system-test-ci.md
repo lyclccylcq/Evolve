@@ -57,3 +57,25 @@ python3 scripts/verify_project.py android-instrumentation \
 未来经授权合并时，项目 required_checks 包含 `android-instrumentation`；这不等于已设置 GitHub 分支保护，也不授予自动合并权限。
 
 实现依据：[Android 命令行测试](https://developer.android.com/studio/test/command-line)、[android-emulator-runner](https://github.com/ReactiveCircus/android-emulator-runner)。第三方模拟器 action 固定到已核对的提交 a421e43855164a8197daf9d8d40fe71c6996bb0d。
+
+## 合并后时序回归（TASK-0014）
+
+2026-12-06，PR #3 已按用户明确授权合入 main（d9264bb）。首次 main 推送检查 [47607841695](https://github.com/lyclccylcq/Evolve/actions/runs/47607841695) 的构建、后端和工作流检查通过；设备套件有 24 项通过、6 项失败，无应用崩溃，7 项闹钟用例全部通过。失败包括 4 项无窗口焦点、剪贴板读取和账号切换后的 Activity 实例竞态；失败日志与产物保留，不以先前 PR 的通过结果覆盖。
+
+TASK-0014 在独立分支修正测试同步：界面操作前等待未结束且真正取得焦点的窗口；同类 Activity 启动须等待新实例，避免取回旧页面的模型。旋转后恢复模态编辑器仍使用 Espresso 的对话框根检查，业务断言、用例清单和失败门禁保持完整。隔离验证器另行保存并延长系统自动息屏超时，在成功、失败或超时时恢复；它不替代测试显式息屏和强制 Doze，也不代表已确认首次失败由自动息屏造成。后续 CI 及合并状态统一登记在[执行进度](https://github.com/lyclccylcq/Evolve-docs/blob/main/progress.md)。
+
+首次独立焦点等待提交的云端运行仍有 21 项等待超时，不能据此宣称所有冷启动焦点故障已定位。后续诊断提交 f0d7023 的 30 项设备用例全部通过，未重现该窗口故障；该轮工作流检查识别到了新诊断辅助类登记错误。后续清单检查按 JUnit 测试／runner 注解识别实际套件，包括非 Test 文件名和继承测试的 runner，普通辅助类不登记为套件。窗口已就绪和首次等待失败时各保留诊断快照，既验证采集路径，也保留再次发生时的对比现场。最终精确提交、四项检查和合并状态见执行进度；一次通过不抹去早前失败或等同于故障根因完全确认。
+
+### System UI 启动门禁
+
+诊断运行 [47612229430](https://github.com/lyclccylcq/Evolve/actions/runs/47612229430) 的工作流、后端和构建通过，设备有 9 项通过、21 项焦点等待失败。现场当前显示焦点属于 `Application Not Responding: com.android.systemui`，Evolve 是下层目标 Activity，电源为 `Awake`，应用 crash buffer 为空；截图实际显示系统无响应弹窗。后续 [47615185140](https://github.com/lyclccylcq/Evolve/actions/runs/47615185140) 在业务测试前正确识别了该状态，但旧 `uiautomator dump` 没有生成控件树文件，返回 `BLOCKED`、业务运行数为 0；这轮没有记作业务通过。
+
+Spec 5 在模拟器身份／API 检查后、业务套件执行前建立启动门禁：返回解析出的主屏，要求连续 5 次采样保持主屏焦点；最多 15 次采样，间隔 2 秒，启动准备截止时间为 90 秒，各 ADB 调用也有超时。只在当前焦点精确属于 System UI 的启动 ANR 时，启动测试 APK 中独立的准备检查。
+
+准备检查使用平台 `UiAutomation` 的视图标识和交互窗口查询，寻找包名 `android`、资源名 `android:id/aerr_wait`、唯一且可见／启用／可点击的控件。查询后再次核对是同一个当前系统弹窗，按控件的 `ACTION_CLICK` 操作一次，不猜测坐标；任何应用或其他进程的 ANR 都不能被处理。控件标识与动作已核对 [Android 16 AOSP 实现](https://github.com/aosp-mirror/platform_frameworks_base/blob/android16-release/services/core/java/com/android/server/am/AppNotRespondingDialog.java)。
+
+这项准备检查单独报告 1 项结果，并生成随机操作标识绑定的回执。它不计入 30 项业务用例。宿主验证准备结果、标识、目标进程、控件、动作次数及焦点一致性后，再确认主屏稳定；失败、缺少回执、身份不匹配、超时或持续异常都返回 `BLOCKED`。`startup-ui-preparation.json`、`startup-fixture-instrumentation.txt` 与 `startup-fixture-action.json` 分别保存环境、准备输出及动作回执。
+
+业务套件仍只执行一次；开始后不再处理无响应弹窗或重试失败套件。结束时仍有 ANR 窗口，即使 JUnit 输出 OK 也不能通过。30 项业务方法和 7 项闹钟用例保持不变。启动准备类需要宿主传入的随机标识，须使用上述 `verify_project.py android-instrumentation` 命令；不要用无参数运行全部测试来代替这条验证流程。
+
+此流程限定准备隔离模拟器，不声称修复 Android 系统进程内部的无响应原因。真实手机、更多 API 矩阵和真实模型效果仍独立验收；未执行或被环境阻断的业务用例不能记为通过。

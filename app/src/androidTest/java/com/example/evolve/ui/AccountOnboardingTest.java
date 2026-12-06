@@ -53,6 +53,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
@@ -331,14 +332,27 @@ public class AccountOnboardingTest {
         AtomicReference<T> found = new AtomicReference<>();
         main(() -> {
             for (Activity a : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) {
-                if (type.isInstance(a)) found.set(type.cast(a));
+                if (type.isInstance(a) && !a.isFinishing() && !a.isDestroyed()) found.set(type.cast(a));
             }
         });
         return found.get();
     }
     private static <T extends Activity> T activity(Class<T> type) throws Exception {
-        await(() -> current(type) != null);
-        return current(type);
+        AtomicReference<T> ready = new AtomicReference<>();
+        await(() -> {
+            T candidate = current(type);
+            if (!focused(candidate)) return false;
+            ready.set(candidate);
+            return true;
+        });
+        UiTestDiagnostics.captureReady("account");
+        return ready.get();
+    }
+    private static boolean focused(Activity activity) {
+        AtomicBoolean ready = new AtomicBoolean();
+        main(() -> ready.set(activity != null && !activity.isFinishing()
+                && !activity.isDestroyed() && activity.hasWindowFocus()));
+        return ready.get();
     }
     private static void main(Runnable work) {
         if (Looper.myLooper() == Looper.getMainLooper()) work.run();
@@ -347,7 +361,7 @@ public class AccountOnboardingTest {
     private static void await(BooleanSupplier condition) throws Exception {
         long deadline = SystemClock.elapsedRealtime() + 9000;
         while (!condition.getAsBoolean()) {
-            if (SystemClock.elapsedRealtime() > deadline) fail("Timed out waiting for synthetic account UI");
+            if (SystemClock.elapsedRealtime() > deadline) { UiTestDiagnostics.capture("account"); fail("Timed out waiting for synthetic account UI"); }
             SystemClock.sleep(40);
         }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();

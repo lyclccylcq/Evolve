@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0014",
+  "spec_version": 5,
+  "status": "READY",
+  "title": "Prepare healthy emulator UI and synchronize core UI tests",
+  "objective": "Diagnose and repair FR-1803 UI-test synchronization exposed by post-merge main CI 47607841695. Preserve the approved PR #3 merge, all first-run failure evidence and every business assertion; isolate test-only changes in a reviewable follow-up branch.",
+  "architecture": [
+    "Codex directly implements while Claude dispatch is paused, from approved main d9264bb6dca6143c7f87f8529a5dde4055ff821b in codex/stability-ui-focus. Preserve all existing worktrees, primary source and user data.",
+    "Preserve all 30 business test method bodies and seven explicit screen-off/Doze cases. Test helpers wait for a non-finishing focused window and a newly launched same-class Activity. Capture focused-ready and first custom wait failure states before teardown.",
+    "The host verifies explicit emulator/qemu/API/APKs before app mutations, snapshots/restores its bounded automatic screen timeout, and parses only the current display focus instead of stale LAST ANR history. Existing strict named/inventory/crash/result gates remain unchanged.",
+    "Actual run 47612229430 captured an Awake device with the focused SystemUI ANR dialog above Evolve, not an Evolve crash. Run 47615185140 correctly blocked before business execution when the legacy shell UI hierarchy export produced no file; preserve both results and artifacts.",
+    "Before the single business instrumentation, resolve the launcher and require five stable focused samples, bounded by 15 polls and a 90-second preparation deadline. Only an exact SystemUI startup ANR can trigger one separate preparation fixture; another app/process ANR or unknown/persistent environment is BLOCKED.",
+    "The preparation fixture uses public platform UiAutomation with view IDs and interactive windows, polls for the unique visible/enabled/clickable android:id/aerr_wait node owned by android, rechecks the same exact current SystemUI window, then performs ACTION_CLICK at most once. It requires a host nonce and emits a nonce-bound receipt. It never acknowledges an Evolve/other process ANR or guesses coordinates.",
+    "The preparation fixture has one separately parsed case and receipt; neither contributes to the 30 business outcomes. The registry covers the three core suites plus the explicitly separate preparation fixture and excludes plain utilities. Failed/missing/mismatched fixture results block the core suite. No failed business suite is retried, and no dialog is acknowledged after core execution begins.",
+    "Collect final window state and reject an ANR remaining after the suite even if JUnit reports OK. Save raw diagnostics and any startup handling explicitly. Tests use synthetic accounts/photos/HTTP only; no paid models, runtime code, API/database/release version, workflow events, cloud resources or signing material change.",
+    "Publish a draft follow-up PR bound to this task and exact verified head. The user approved PR #3 only; a further main merge requires actual authorization and standing merge policy remains false."
+  ],
+  "non_goals": [
+    "Product/runtime changes, suppression/skipping of tests, automatic retry masking, wider API matrix, device acceptance, another main merge, production deployment or new APK release."
+  ],
+  "allowed_paths": [
+    "app/src/androidTest/java/com/example/evolve/ui/AccountOnboardingTest.java",
+    "app/src/androidTest/java/com/example/evolve/ui/MealPhotoTest.java",
+    "scripts/verify_instrumentation.py",
+    "scripts/tests/test_verify_instrumentation.py",
+    "docs/verification/system-test-ci.md",
+    "app/src/androidTest/java/com/example/evolve/ui/UiTestDiagnostics.java",
+    "scripts/tests/test_system_test_workflow.py",
+    "app/src/androidTest/java/com/example/evolve/ui/EmulatorUiPreparationTest.java"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Focus-sensitive account and meal tests interact only with non-finishing foreground windows; same-class launches wait for a new Activity instance. Existing model, data isolation, rotation, clipboard and dialog assertions remain intact.",
+      "verification": "Review complete test diff and execute all 30 core instrumented cases, including account switch, clipboard and food dialogs."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Verifier restores emulator settings on success/failure, preserves explicit sleep/Doze tests, refuses physical devices before mutations, and limits startup handling to one exact SystemUI Wait action before business execution. App/foreign ANRs, wrong or missing nonce receipts, failed fixture execution, focus races, deadlines and persistent unhealthy UI cannot start or retry the business suite.",
+      "verification": "Host failure-injection for device guards, settings restoration, nonce/receipt/result validation, app/foreign ANR refusal and post-suite ANR failure; inspect the separate real startup fixture result/receipt when triggered and all seven unchanged alarm cases."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "No failed/skipped/empty/incomplete/crashed suite can pass and the follow-up has exact-head cloud evidence.",
+      "verification": "All host/workflow regressions, test APK build, exact-head core CI artifact identity/outcomes and required four-job CI. The independent startup fixture result and nonce-bound control action receipt must be inspected separately from the 30 business cases."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Main merge and first failed run remain traceable; follow-up source and merge authorization are distinct from PR #3.",
+      "verification": "Task record and independent documentation progress, draft PR and unchanged standing merge policy."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 -m unittest discover -s scripts/tests -v",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Fresh cloud emulator loading differs from local and pre-merge cloud runs; focused-window and new-instance waits must use observable state, not arbitrary sleeps.",
+    "K70 physical acceptance and primary checkout unstaged comparison remain pending; no real user data may be read.",
+    "First main run is a real failure even if a later run succeeds.",
+    "Focused-window synchronization exposed cloud windows that never become focused; capture focus ownership at the failing instant instead of inferring the cause from final screenshots.",
+    "Startup SystemUI ANR was confirmed by focus owner, Awake power state and screenshot. Recovery must be bounded, auditable, before tests only, and cannot hide any Evolve failure."
+  ],
+  "rollback": "Revert the follow-up test/verifier commit; preserve first failure artifacts and do not disable the required check.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
