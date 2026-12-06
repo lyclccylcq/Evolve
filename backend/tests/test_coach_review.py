@@ -358,6 +358,7 @@ class CombinedReviewTests(unittest.TestCase):
             plan['days'][0]['exercises'][0][field] = value
             with self.subTest(field=field), self.assertRaises(ValueError):
                 rules.validate(snapshot, rules.Plan.model_validate(plan))
+
         plan = candidate()
         without_gear = copy.deepcopy(snapshot)
         without_gear['equipment'] = []
@@ -373,6 +374,31 @@ class CombinedReviewTests(unittest.TestCase):
             snapshot['profile'] = person
             with self.subTest(profile=person), self.assertRaises(ValueError):
                 rules.validate(snapshot, rules.Plan.model_validate(plan))
+
+    def test_confirmation_diff_includes_rest_notes_focus_and_both_prescriptions(self):
+        _, job_id = self.train(rpe=9)
+        snapshot = json.loads(self.row(job_id)['snapshot'])
+        plan = candidate()
+        plan['days'][0]['exercises'][0].update(rest_sec=240, notes='合成动作说明')
+        plan['days'][0]['focus'] = '合成新重点'
+        checked, changes = rules.validate(snapshot, rules.Plan.model_validate(plan))
+        diff = '\n'.join(changes)
+        for expected in ('原安排：', '建议安排：', '240秒', '合成动作说明', '合成新重点', '90秒'):
+            self.assertIn(expected, diff)
+        self.assertFalse(rules.automatic(snapshot, checked))
+
+    def test_large_rest_extension_and_instruction_changes_require_confirmation(self):
+        _, job_id = self.train(rpe=9)
+        snapshot = json.loads(self.row(job_id)['snapshot'])
+        for extra, expected in ((30, True), (31, False)):
+            plan = candidate()
+            plan['days'][0]['exercises'][0]['rest_sec'] += extra
+            self.assertEqual(rules.automatic(snapshot, plan), expected)
+        plan = candidate()
+        plan['days'][0]['exercises'][0]['notes'] = '合成的新说明，须确认'
+        self.assertFalse(rules.automatic(snapshot, plan))
+        plan = candidate(); plan['days'][0]['focus'] = '合成新重点'
+        self.assertFalse(rules.automatic(snapshot, plan))
 
     def test_no_plan_and_insufficient_data_have_no_mutating_effect(self):
         session, job_id = self.train()

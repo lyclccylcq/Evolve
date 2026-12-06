@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0015",
-  "spec_version": 5,
+  "spec_version": 6,
   "status": "READY",
   "title": "Brief training reports with durable adaptive plan reviews",
   "objective": "Implement the user-approved combined short post-workout report and plan reassessment, including profile/equipment-change and weekly triggers, bounded authorized adoption, truthful receipts and preserved workout snapshots. Long-term coaching memory remains deferred.",
@@ -18,7 +18,8 @@
     "Deliver reviewed commits and a draft feature PR with exact-head CI evidence. This authorization covers implementation and ordinary reviewable publication, not another main merge, production deployment or signed APK release. Update independent documentation progress after evidence; changes to the formal requirement book require synchronized Word export and page inspection.",
     "Show known equipment conflicts on the Today screen with a review entry, so an unresolved unavailable movement is not silently recommended. Update old start-page copy to describe the stable template and actual post-workout reassessment.",
     "Register the six new PlanReviewTest cases as a fourth core suite; synthetic transcript regressions derive their fixture count from the explicit registry and still reject a missing review suite. Fixed light-session fallback also respects actual available equipment.",
-    "Include body-weight trends, actual session timing and recent factual revisions. Automatic numeric prescription changes consume a unique performance-evidence key so editing unrelated profile fields cannot compound the same fatigue evidence; automatic movement replacement repairs an actual equipment conflict. Explicit user confirmations remain independently version checked."
+    "Include body-weight trends, actual session timing and recent factual revisions. Automatic numeric prescription changes consume a unique performance-evidence key so editing unrelated profile fields cannot compound the same fatigue evidence; automatic movement replacement repairs an actual equipment conflict. Explicit user confirmations remain independently version checked.",
+    "Confirmation differences show both full prescriptions, including rest duration, movement instructions and day focus. Automatic rest extensions are at most 30 seconds with observed strain; changing existing instructions or day labels/focus requires confirmation. The polling boundary survives discovery failures without logging registry contents."
   ],
   "non_goals": [
     "Long-term AI memory, production deployment, signed release, merging PR #4 or the feature PR, complete offline sync or wholesale report-system replacement beyond the shared review pipeline."

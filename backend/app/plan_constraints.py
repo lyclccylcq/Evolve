@@ -137,6 +137,21 @@ def estimated_minutes(day: dict) -> float:
     return seconds / 60
 
 
+def describe(day: dict) -> str:
+    types = {'strength': '力量', 'cardio': '有氧', 'rest': '休息', 'warmup': '热身', 'core': '核心'}
+    parts = [f"{day['name']}（{types.get(day['type'], day['type'])}）"]
+    if day.get('focus'):
+        parts.append('重点：' + day['focus'])
+    for item in day['exercises']:
+        ex = normalized(item)
+        text = (f"{ex['name']}（{types.get(ex['kind'], ex['kind'])}） {ex['sets']}×{ex['reps']}"
+                f" @ {ex['weight']:g}kg，组间休息 {ex['rest_sec']}秒")
+        if ex['notes']:
+            text += '，说明：' + ex['notes']
+        parts.append(text)
+    return '；'.join(parts)
+
+
 def validate(snapshot: dict, proposed: Plan) -> tuple[dict, list[str]]:
     before = snapshot.get("program")
     if not before or len(before["days"]) != 7:
@@ -175,14 +190,14 @@ def validate(snapshot: dict, proposed: Plan) -> tuple[dict, list[str]]:
         old_ex = [normalized(x) for x in old_day["exercises"]]
         new_ex = [normalized(x) for x in day["exercises"]]
         if old_ex != new_ex or any(old_day.get(k, "") != day[k] for k in ("name", "type", "focus")):
-            changes.append(f"周{'一二三四五六日'[i]}：{old_day['name']} → {day['name']}；"
-                           + "、".join(f"{x['name']} {x['sets']}×{x['reps']} @ {x['weight']:g}kg" for x in day["exercises"]))
+            changes.append(f"周{'一二三四五六日'[i]}：\n原安排：{describe(old_day)}\n建议安排：{describe(day)}")
         if minutes is not None and day["type"] != "rest" and estimated_minutes(day) > minutes:
             raise ValueError("候选训练预计超过用户设置的单次时长")
     if days is not None and sum(d["type"] != "rest" for d in result["days"]) > days:
         raise ValueError("候选训练天数超过用户可用天数")
     if result["name"] != before["name"] or result["description"] != before.get("description", ""):
-        changes.append("更新了周计划名称或说明")
+        changes.append(f"周计划名称：{before['name']} → {result['name']}\n"
+                       f"说明：{before.get('description', '')} → {result['description']}")
     return result, changes
 
 
@@ -208,7 +223,8 @@ def automatic(snapshot: dict, proposed: dict) -> bool:
         return False
     changed = 0
     for old_day, new_day in zip(before["days"], proposed["days"]):
-        if old_day["type"] != new_day["type"] or len(old_day["exercises"]) != len(new_day["exercises"]):
+        if (any(old_day.get(k, '') != new_day[k] for k in ('name', 'type', 'focus'))
+                or len(old_day["exercises"]) != len(new_day["exercises"])):
             return False
         for old, new in zip(old_day["exercises"], new_day["exercises"]):
             a, b = normalized(old), normalized(new)
@@ -230,13 +246,15 @@ def automatic(snapshot: dict, proposed: dict) -> bool:
                 if a["sets"] != b["sets"] or a["reps"] != b["reps"]:
                     return False
             else:
+                if a['notes'] != b['notes']:
+                    return False
                 if b["reps"] != a["reps"] or not a["sets"] - 1 <= b["sets"] <= a["sets"]:
                     return False
                 if b["weight"] > a["weight"] or b["weight"] < a["weight"] * .9:
                     return False
                 if (a["sets"], a["weight"]) != (b["sets"], b["weight"]) and not _strain(snapshot, a["name"]):
                     return False
-            if b["rest_sec"] < a["rest_sec"]:
+            if not a["rest_sec"] <= b["rest_sec"] <= a["rest_sec"] + 30:
                 return False
             if b['rest_sec'] != a['rest_sec'] and not _strain(snapshot, a['name']):
                 return False
