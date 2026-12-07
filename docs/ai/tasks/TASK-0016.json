@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0016",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Release 1.19 with brief reports and adaptive plan reviews",
+  "objective": "Carry out the user-authorized PR #5 merge, deploy the reviewed backend to the existing evolve VM, and publish a signed 1.19 / versionCode 21 Android update with rollback artifacts and verified public downloads.",
+  "architecture": [
+    "Codex directly handles release while Claude is paused. User explicitly approved merge, deployment and release on 2026-12-07. PR #5 source 5b0b1e08ce4d916b0b87b5dc64adcd9076ff7d28 is merged as a2b51556406c5661880016464cafd5afa30063ad with identical tree. PR #4 remains separate; standing automatic merge policy remains false.",
+    "Use isolated codex/release-coach-1-19 worktree; limit the release commit to version metadata, README, changelog and this Spec. Independently review and fast-forward the exact authorized release commit onto current main, preserving all existing branches and primary uncommitted work.",
+    "Run required main CI against the release commit; rebuild signed APK with the existing signing identity consumed opaquely by Gradle. Compare certificate, package, version, size and SHA256 to existing public release. Do not print private configuration or signing material.",
+    "Deploy only reviewed backend/app source and unchanged dependency manifest to the existing evolve VM us-west1-b / public IP 35.252.204.250. Preserve existing service configuration, secrets and data; archive old code and old release metadata/APK before controlled replacement. Use narrow synthetic isolated DB migration checks and authenticated service checks only without exposing credentials or user records.",
+    "Publish the verified APK before atomically switching latest metadata; keep rollback copies. Verify public health, unauthenticated protected-route rejection, exact code-tree hashes, API route registration and background review worker presence, public latest metadata and complete APK download integrity. Do not invoke a real model or create/edit real user training data.",
+    "Update independent documentation progress and release 1.19 record after actual deployment verification. Distinguish core CI, signed build, online installation package integrity and pending real-phone/model quality."
+  ],
+  "non_goals": [
+    "Merging PR #4, new cloud resources, changing credentials, reading/exporting production records, restoring data, standing auto-merge authorization, or claiming physical phone/model quality acceptance."
+  ],
+  "allowed_paths": [
+    "app/build.gradle.kts",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Authorized feature merge and release source are exact, reviewed and committed; required main CI passes.",
+      "verification": "PR merge and tree audit, release scope review, exact-head four-job CI."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Existing backend instance serves the reviewed source with healthy service and enabled durable review worker, retaining data and rollback code.",
+      "verification": "Host-side code hashes, status/thread/route and isolated migration tests, public health/401 checks; no user data output."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Signed Android 1.19 / 21 is compatible with previous signing identity and public metadata/download integrity matches.",
+      "verification": "Offline trusted release build, apksigner/aapt checks, archived old APK and metadata, atomic new publication, full public size/SHA256 check."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Source, build, online publication and user acceptance boundaries are traceable in release documentation.",
+      "verification": "Independent docs release/progress commit and guarded remote push with exact SHAs."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/verify_project.py android",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Public HTTPS from this host initially returned TLS EOF; verify through existing SSH and an independent TLS client before declaring online reachability.",
+    "Legacy release.sh mutates version after building and deletes old APKs; use its established target and signing configuration with a narrow archived/atomic host procedure instead of deleting rollback artifacts.",
+    "Deployment imports migrate per-user SQLite and starts weekly reviews; no model quality calls or data reads for validation, and no user opt-in to automatic adoption is changed."
+  ],
+  "rollback": "Restore archived backend source/service state and previous 1.18 latest metadata/APK; retain additive review tables and user data. Do not downgrade/delete user records or reset credentials.",
+  "review_budget": {
+    "max_diff_bytes": 60000
+  }
+}
