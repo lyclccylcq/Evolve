@@ -169,6 +169,7 @@ def verify(serial="emulator-5554", artifacts=None, api_level=36, *, root=ROOT, a
               "issues": [], "diagnostic_warnings": []}
     restore, prepared, execution, crash_collected = [], False, None, False
     instrument_started = False
+    original_deep_idle = None
     try:
         executable = find_adb() if adb is None else None
         if adb is None:
@@ -191,6 +192,16 @@ def verify(serial="emulator-5554", artifacts=None, api_level=36, *, root=ROOT, a
         adb.command(["shell", "pm", "clear", APP])
         if api_level >= 33:
             adb.command(["shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS"])
+        original_deep_idle = adb.text(["shell", "dumpsys", "deviceidle", "enabled", "deep"])
+        if original_deep_idle not in ("0", "1"):
+            raise CheckError("Cannot determine deep-idle mode on the isolated emulator", blocked=True)
+        result["deep_idle_preparation"] = {"original_enabled": original_deep_idle == "1",
+                                           "enabled_for_suite": False, "restored": False}
+        if original_deep_idle == "0":
+            adb.command(["shell", "dumpsys", "deviceidle", "enable", "deep"])
+        if adb.text(["shell", "dumpsys", "deviceidle", "enabled", "deep"]) != "1":
+            raise CheckError("Deep-idle mode could not be enabled; business tests not started", blocked=True)
+        result["deep_idle_preparation"]["enabled_for_suite"] = True
         for namespace, name, value in [("global", n, "0") for n in
                 ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")] + [
                 ("system", "accelerometer_rotation", "0"), ("system", "user_rotation", "0")]:
@@ -243,6 +254,9 @@ def verify(serial="emulator-5554", artifacts=None, api_level=36, *, root=ROOT, a
             cleanup = [["shell", "am", "force-stop", TEST_APP], ["shell", "am", "force-stop", APP],
                        ["shell", "dumpsys", "deviceidle", "unforce"], ["shell", "dumpsys", "battery", "reset"],
                        ["shell", "input", "keyevent", "KEYCODE_WAKEUP"]]
+            if original_deep_idle in ("0", "1"):
+                cleanup.append(["shell", "dumpsys", "deviceidle",
+                                "enable" if original_deep_idle == "1" else "disable", "deep"])
             for namespace, name, previous in reversed(restore):
                 cleanup.append(["shell", "settings", "delete", namespace, name] if previous == "null"
                                else ["shell", "settings", "put", namespace, name, previous])
@@ -251,6 +265,14 @@ def verify(serial="emulator-5554", artifacts=None, api_level=36, *, root=ROOT, a
                     adb.command(command)
                 except CheckError:
                     result["issues"].append("Emulator state cleanup failed: " + " ".join(command[:4]))
+            if original_deep_idle in ("0", "1"):
+                try:
+                    restored = adb.text(["shell", "dumpsys", "deviceidle", "enabled", "deep"]) == original_deep_idle
+                    result["deep_idle_preparation"]["restored"] = restored
+                    if not restored:
+                        result["issues"].append("Original deep-idle mode was not restored")
+                except CheckError:
+                    result["issues"].append("Deep-idle mode restoration could not be verified")
             crash = evidence("crash.txt", ["logcat", "-b", "crash", "-d", "-v", "threadtime"])
             if crash is not None:
                 crash_collected = True

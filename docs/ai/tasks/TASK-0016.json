@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0016",
-  "spec_version": 2,
+  "spec_version": 3,
   "status": "READY",
   "title": "Release 1.19 with brief reports and adaptive plan reviews",
   "objective": "Carry out the user-authorized PR #5 merge, deploy the reviewed backend to the existing evolve VM, and publish a signed 1.19 / versionCode 21 Android update with rollback artifacts and verified public downloads.",
@@ -12,7 +12,8 @@
     "Deploy only reviewed backend/app source and unchanged dependency manifest to the existing evolve VM us-west1-b / public IP 35.252.204.250. Preserve existing service configuration, secrets and data; archive old code and old release metadata/APK before controlled replacement. Use narrow synthetic isolated DB migration checks and authenticated service checks only without exposing credentials or user records.",
     "Publish the verified APK before atomically switching latest metadata; keep rollback copies. Verify public health, unauthenticated protected-route rejection, exact code-tree hashes, API route registration and background review worker presence, public latest metadata and complete APK download integrity. Do not invoke a real model or create/edit real user training data.",
     "Update independent documentation progress and release 1.19 record after actual deployment verification. Distinguish core CI, signed build, online installation package integrity and pending real-phone/model quality.",
-    "Main CI 47741275597 completed 28 core cases and failed 8 focus cases. Final screenshot visibly contains a Google Messages ANR; there are no Evolve app crashes. Switch only the core emulator target from google_apis to the official API 36 default/AOSP x86_64 image, whose availability was verified against the Google SDK repository index. The application has no Play services dependency. Preserve all 36 cases and all assertions, keep the failed artifact, and rerun the exact main head. No PR #4 merge or dialog acknowledgement is authorized by this environment change. Production Android/backend sources remain unchanged; signed APK and deployed source equivalence must be verified again against the final commit."
+    "Main CI 47741275597 completed 28 core cases and failed 8 focus cases. Final screenshot visibly contains a Google Messages ANR; there are no Evolve app crashes. Switch only the core emulator target from google_apis to the official API 36 default/AOSP x86_64 image, whose availability was verified against the Google SDK repository index. The application has no Play services dependency. Preserve all 36 cases and all assertions, keep the failed artifact, and rerun the exact main head. No PR #4 merge or dialog acknowledgement is authorized by this environment change. Production Android/backend sources remain unchanged; signed APK and deployed source equivalence must be verified again against the final commit.",
+    "AOSP run 47743410168 passed 35 cases and failed only consecutiveRestsDeliverAcrossForcedDoze because mForceIdle was false; no Evolve crash. Add explicit deep-idle preparation to the emulator-only host verifier: read original 0/1 mode, enable and verify when necessary, refuse unsupported/unchanged preparation before starting business instrumentation, restore original mode and verify cleanup even after failure. Keep every Java business test and force-idle/deep-idle/delivery assertion unchanged. Add failure-injection checks for disabled mode, invalid/cannot-enable states, restore failure and timeout cleanup; preserve both earlier failed runs. This changes test environment and host regression code only, with production runtime bytes and APK unchanged."
   ],
   "non_goals": [
     "Merging PR #4, new cloud resources, changing credentials, reading/exporting production records, restoring data, standing auto-merge authorization, or claiming physical phone/model quality acceptance."
@@ -21,7 +22,9 @@
     "app/build.gradle.kts",
     "README.md",
     "CHANGELOG.md",
-    ".github/workflows/checks.yml"
+    ".github/workflows/checks.yml",
+    "scripts/verify_instrumentation.py",
+    "scripts/tests/test_verify_instrumentation.py"
   ],
   "worker_context": [],
   "review_mode": "full",

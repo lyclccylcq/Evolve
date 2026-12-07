@@ -75,9 +75,16 @@ class TranscriptTests(unittest.TestCase):
 class FakeAdb:
     def __init__(self, **options):
         self.options, self.calls, self.stopped = options, [], False
+        self.deep_enabled = options.get("deep_enabled", "1")
 
     def command(self, args, **kwargs):
         self.calls.append(args)
+        if args == ["shell", "dumpsys", "deviceidle", "enable", "deep"] and not self.options.get("ignore_deep_enable"):
+            self.deep_enabled = "1"
+        if args == ["shell", "dumpsys", "deviceidle", "disable", "deep"]:
+            if self.options.get("deep_restore_failure"):
+                raise verify.CheckError("synthetic deep-idle restoration failure")
+            self.deep_enabled = "0"
         if args[:3] == ["shell", "am", "instrument"]:
             if self.options.get("timeout"):
                 raise verify.CheckError("ADB command timed out: shell am instrument", output=b"partial synthetic result")
@@ -98,6 +105,8 @@ class FakeAdb:
 
     def text(self, args, **kwargs):
         self.calls.append(args)
+        if args == ["shell", "dumpsys", "deviceidle", "enabled", "deep"]:
+            return self.deep_enabled
         if args == ["get-state"]:
             if self.options.get("offline"):
                 raise verify.CheckError("selected emulator unavailable")
@@ -159,6 +168,39 @@ class DeviceRunnerTests(unittest.TestCase):
         self.assertIn(["shell", "settings", "put", "global", "window_animation_scale", "1.0"], adb.calls)
         self.assertIn(["shell", "settings", "delete", "system", "user_rotation"], adb.calls)
         self.assertIn(["shell", "dumpsys", "battery", "reset"], adb.calls)
+
+    def test_disabled_deep_idle_is_enabled_before_suite_and_restored(self):
+        adb = FakeAdb(deep_enabled="0");code, result = self.run_check(adb)
+        self.assertEqual(0, code)
+        self.assertEqual({"original_enabled": False, "enabled_for_suite": True, "restored": True}, result["deep_idle_preparation"])
+        enabled = adb.calls.index(["shell", "dumpsys", "deviceidle", "enable", "deep"])
+        instrument = next(i for i,c in enumerate(adb.calls) if c[:3] == ["shell", "am", "instrument"])
+        disabled = adb.calls.index(["shell", "dumpsys", "deviceidle", "disable", "deep"])
+        self.assertLess(enabled, instrument);self.assertLess(instrument, disabled)
+        self.assertEqual("0", adb.deep_enabled)
+
+    def test_invalid_or_cannot_enable_deep_idle_blocks_before_business_tests(self):
+        for options in [{"deep_enabled": "unknown"}, {"deep_enabled": "0", "ignore_deep_enable": True}]:
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as out:
+                adb = FakeAdb(**options)
+                with mock.patch.object(verify, "source_identity", return_value={}), contextlib.redirect_stdout(io.StringIO()):
+                    code = verify.verify(artifacts=Path(out), root=self.root, adb=adb)
+                self.assertEqual(2, code)
+                self.assertFalse(any(c[:3] == ["shell", "am", "instrument"] for c in adb.calls))
+
+    def test_deep_idle_restore_failure_cannot_turn_success_green(self):
+        code, result = self.run_check(FakeAdb(deep_enabled="0", deep_restore_failure=True))
+        self.assertEqual(1, code)
+        self.assertEqual("PASS", result["execution"]["status"])
+        self.assertFalse(result["deep_idle_preparation"]["restored"])
+        self.assertIn("Original deep-idle mode was not restored", result["issues"])
+
+    def test_original_enabled_deep_idle_is_restored_after_timeout(self):
+        adb = FakeAdb(timeout=True);code, result = self.run_check(adb)
+        self.assertEqual(1, code)
+        self.assertTrue(result["deep_idle_preparation"]["original_enabled"])
+        self.assertTrue(result["deep_idle_preparation"]["restored"])
+        self.assertEqual("1", adb.deep_enabled)
 
     def test_late_app_crash_fails_even_after_junit_ok(self):
         code, result = self.run_check(FakeAdb(late_crash=True))
