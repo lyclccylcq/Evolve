@@ -281,12 +281,14 @@ public class PlanReviewTest {
     }
 
     private ReportActivity startReport() throws Exception {
+        ReportActivity previous = current(ReportActivity.class);
         main(() -> context.startActivity(ReportActivity.intent(context, 1).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)));
-        return focused(ReportActivity.class);
+        return focused(ReportActivity.class, previous);
     }
     private PlanReviewActivity startReview() throws Exception {
+        PlanReviewActivity previous = current(PlanReviewActivity.class);
         main(() -> context.startActivity(PlanReviewActivity.intent(context, 7).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)));
-        return focused(PlanReviewActivity.class);
+        return focused(PlanReviewActivity.class, previous);
     }
     private static <T extends Activity> T current(Class<T> type) {
         AtomicReference<T> found = new AtomicReference<>();
@@ -295,10 +297,13 @@ public class PlanReviewTest {
         return found.get();
     }
     private static <T extends Activity> T focused(Class<T> type) throws Exception {
+        return focused(type, null);
+    }
+    private static <T extends Activity> T focused(Class<T> type, Activity previous) throws Exception {
         AtomicReference<T> ready = new AtomicReference<>();
         await(() -> {
             T a = current(type);
-            if (a == null) return false;
+            if (a == null || a == previous) return false;
             AtomicReference<Boolean> focus = new AtomicReference<>(false);
             main(() -> focus.set(a.hasWindowFocus()));
             if (focus.get()) ready.set(a);
@@ -322,7 +327,10 @@ public class PlanReviewTest {
     private static void await(BooleanSupplier condition) throws Exception {
         long deadline = SystemClock.elapsedRealtime() + 12000;
         while (!condition.getAsBoolean()) {
-            if (SystemClock.elapsedRealtime() > deadline) fail("Timed out waiting for synthetic report/review UI");
+            if (SystemClock.elapsedRealtime() > deadline) {
+                UiTestDiagnostics.capture("plan-review");
+                fail("Timed out waiting for synthetic report/review UI");
+            }
             SystemClock.sleep(40);
         }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();

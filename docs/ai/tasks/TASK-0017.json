@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0017",
-  "spec_version": 4,
+  "spec_version": 5,
   "status": "READY",
   "title": "训练报告给出简短判断与直接确认",
   "objective": "报告只保留有价值的表现判断、简短具体问题与是否修改计划的结论，建议修改时在报告页提供确认；不呈现冗长复核过程或截断省略号。",
@@ -12,7 +12,8 @@
     "Keep dedicated settings screen and legacy reports compatible. Hide process reasoning and fold actual change details; retain opt-in, undo, account/lifecycle guards.",
     "Read-only report API projection also compacts cached linked reports using the current host receipt without database migration or additional model calls.",
     "Host stamps brief_version=2 on newly generated conclusions; legacy cached summaries cannot be mistaken for useful evaluation and are omitted without reanalysis. Existing model-free reminders and actual receipt still display.",
-    "Update the earlier stable-training report assertion for the explicitly changed wording and move process-evidence assertions into stored details, preserving all state/receipt and unadopted-weight checks."
+    "Update the earlier stable-training report assertion for the explicitly changed wording and move process-evidence assertions into stored details, preserving all state/receipt and unadopted-weight checks.",
+    "CI 47812030436 passed 40 of 41 cases; the repeated-report test timed out at its stale-page read. TestRunner lifecycle logs show the old ReportActivity stopped/destroyed and a different instance resumed. Fix start helpers to exclude the previous instance and require actual focus, preserving every business assertion; capture failure diagnostics for future failures. Production sources stay unchanged from 46516f5."
   ],
   "non_goals": [
     "Long-term AI memory, plan adaptation rule changes, real model calls or production data access, Android version bump, merge or production deployment without current task authorization."
