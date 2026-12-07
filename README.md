@@ -120,14 +120,12 @@ cp .env.example .env
 **项目检查**（在仓库根目录执行）
 
 ```bash
-python3 scripts/verify_project.py backend --python backend/.venv/bin/python
-python3 scripts/verify_project.py backend-tests --python backend/.venv/bin/python
-python3 scripts/verify_project.py android
-python3 scripts/ai_workflow.py validate
-git diff --check
+python3 scripts/verification_plan.py --base origin/main
+python3 scripts/verify_project.py minimal --base origin/main
+# 仅明确的大版本上线前：python3 scripts/verify_project.py major
 ```
 
-后端验证使用临时数据库和模型替身；Android 检查包含构建、JVM 测试与 lint。CI 另以独立 API 36 模拟器任务执行账号、拍照饮食与提醒的[核心系统回归](docs/verification/system-test-ci.md)；真实模型效果和真机体验单独验收。当前协作按 [AGENTS.md](AGENTS.md) 的临时约定由 Codex 直接处理，Claude 派工暂停。
+按[测试标准](docs/verification/testing-policy.md)，小版本只执行相关代码检查，大版本上线前显式运行一次全量代码回归。默认流程与 CI 不跑模拟器，功能效果交用户实机验收；后端继续隔离临时数据并使用模型替身。当前协作按 [AGENTS.md](AGENTS.md) 的临时约定由 Codex 直接处理，Claude 派工暂停。
 
 ## 仓库导航
 

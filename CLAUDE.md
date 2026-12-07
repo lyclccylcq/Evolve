@@ -2,6 +2,16 @@
 
 > 2026-12-04 用户已临时切换为 Codex 直接实现和验证，Claude 派工暂停，直至用户明确恢复。当前执行方式以 AGENTS.md 顶部的临时约定为准。
 
+
+## 当前测试标准（2026-12-07，用户明确指定）
+
+以[测试与实机验收标准](docs/verification/testing-policy.md)为准，优先于下文旧清单和历史工单：
+- 小版本只做改动相关的最小代码检查，默认 python3 scripts/verify_project.py minimal，不自动全量。
+- 仅明确的大版本在最终上线前运行 major 全量代码检查。
+- 功能效果由用户实机测试。默认开发、CI、合并与大版本门禁不跑模拟器，不要求截图补证；旧设备工具仅供用户明确要求的手动诊断。
+- 实现、代码检查与实机验收分别记录。交付相关 3–5 个实机验收点；未反馈保持待验收。
+- 失败只补相关检查，不为每次修订重跑未改模块，不因旧任务曾要求而恢复全量／模拟器。
+
 ## 角色与入口
 
 默认由当前 Codex/GPT 会话按 [工作流](docs/ai/automation.md) 规划、调度、审查和独立验证。Claude 在个人订阅 CLI 的持久命名会话及独立工作树中实现 READY Spec 与集中反馈，不填写自己的 GPT PASS，不改变验收标准。只使用文件工具实现，宿主负责执行测试、Git 和证据生成。复用同一 session UUID；不另开会话、子代理或工作流。
@@ -15,6 +25,8 @@
 返回 JSON 的首项为 `status: COMPLETED|BLOCKED`，随后短摘要、每个 AC 一条证据及剩余风险；不复述完整过程。新工单新建会话，同工单修订复用。宿主把 Claude 返回存为状态在首行的 `WORKER_RESULT.md`，把检查及负责人下一步另存为 `RESULT.md`。正常交接后等待负责人，不自行管 Git、CLI、其他工作树或项目进度。
 
 ## 项目与检查
+
+以下是可用底层命令，范围由新标准选择，不是日常必跑清单。
 
 - Android：Java/XML，`app/src/main/java/com/example/evolve/`、`app/src/main/res/`；Gradle Wrapper 8.13，AGP 8.11.2，SDK 36。使用 JDK 17/21 运行 Gradle，源兼容 Java 11；不要沿用本机默认 JDK 25。
 - 后端：`backend/app/`，FastAPI、SQLite、OpenAI Responses；`main.py` 为 HTTP 入口，`services.py` 为业务，`db.py` 为存储，`users.py` 为用户隔离，`ai.py` 为模型编排。

@@ -445,6 +445,8 @@ def verification_env(state):
     preferred = state.get("verify_python", sys.executable)
     need(Path(preferred).is_file() and os.access(preferred, os.X_OK), "recorded verification Python is no longer available")
     env["EVOLVE_VERIFY_PYTHON"] = preferred
+    if state.get("base_sha"):
+        env["EVOLVE_VERIFY_BASE"] = state["base_sha"]
     return env
 
 

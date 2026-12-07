@@ -5,12 +5,57 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "minimal: 相关代码检查；major: 大版本上线前全量代码检查。均不运行模拟器。"
+        type: choice
+        options: [minimal, major]
+        default: minimal
+      base_sha:
+        description: "可选的最小检查比较基线；留空使用分支与 main 的共同基线"
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
+env:
+  VERIFY_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'minimal' }}
+  VERIFY_BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.base_sha || '' }}
+
 jobs:
-  workflow-contract:
+  verification-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.scope.outputs.backend }}
+      backend_runtime: ${{ steps.scope.outputs.backend_runtime }}
+      android: ${{ steps.scope.outputs.android }}
+      host: ${{ steps.scope.outputs.host }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check metadata and task scope
+        run: |
+          python3 scripts/ai_workflow.py validate
+          python3 - <<'PYCODE'
+          import json, os, subprocess
+          if os.environ['GITHUB_EVENT_NAME'] == 'pull_request':
+              event = json.load(open(os.environ['GITHUB_EVENT_PATH']))
+              if any(line.startswith('AI-Task:') for line in (event['pull_request'].get('body') or '').splitlines()):
+                  subprocess.run(['python3','scripts/ai_workflow.py','ci','--event',os.environ['GITHUB_EVENT_PATH']],check=True)
+          PYCODE
+      - name: Select related checks
+        id: scope
+        run: |
+          python3 scripts/verification_plan.py --mode "$VERIFY_MODE" --base "$VERIFY_BASE" --ci --output AI_WORK/verification-plan.json --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
+
+  workflow-tools:
+    needs: verification-plan
+    if: needs['verification-plan'].outputs.host == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,120 +64,59 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: python3 scripts/ai_workflow.py validate
-      - run: python3 -m unittest discover -s scripts/tests -v
-      - name: Check AI task scope when the PR declares a task
-        if: github.event_name == 'pull_request'
-        env:
-          EVENT_PATH: ${{ github.event_path }}
-        run: |
-          python3 - <<'PY'
-          import json, os, subprocess
-          path = os.environ['EVENT_PATH']
-          event = json.load(open(path))
-          if any(line.startswith('AI-Task:') for line in (event['pull_request'].get('body') or '').splitlines()):
-              subprocess.run(['python3', 'scripts/ai_workflow.py', 'ci', '--event', path], check=True)
-          else:
-              print('No AI-Task declaration; standard checks still run.')
-          PY
+      - name: Run selected workflow checks
+        run: python3 scripts/verify_project.py "$VERIFY_MODE" --base "$VERIFY_BASE" --part host --ci
 
-  backend-smoke:
+  backend:
+    needs: verification-plan
+    if: needs['verification-plan'].outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: backend/requirements.txt
-      - run: python3 -m pip install -r backend/requirements.txt httpx
-      - run: python3 scripts/verify_project.py backend --python "$(command -v python3)"
-      - run: python3 scripts/verify_project.py backend-tests --python "$(command -v python3)"
+      - name: Install test dependencies only when a runtime check is selected
+        if: needs['verification-plan'].outputs.backend_runtime == 'true'
+        run: python3 -m pip install -r backend/requirements.txt httpx
+      - name: Run selected isolated backend checks
+        run: python3 scripts/verify_project.py "$VERIFY_MODE" --base "$VERIFY_BASE" --part backend --ci --python "$(command -v python3)"
 
-  android-debug:
+  android:
+    needs: verification-plan
+    if: needs['verification-plan'].outputs.android == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
-      - name: Install Android build dependencies
+      - name: Install compile dependencies
         run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
-      - name: Build, unit tests and lint
-        run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Run selected Android code checks
+        run: python3 scripts/verify_project.py "$VERIFY_MODE" --base "$VERIFY_BASE" --part android --ci
 
-  android-instrumentation:
+  verification:
+    needs: [verification-plan, workflow-tools, backend, android]
+    if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    concurrency:
-      group: emulator-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Enable KVM for the isolated runner
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Build debug application and test APKs
-        run: |
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
-          bash ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Run synthetic core device tests on API 36
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        with:
-          api-level: 36
-          # This app has no Play services dependency; use AOSP without unrelated Google app ANRs.
-          target: default
-          arch: x86_64
-          profile: pixel_7
-          emulator-port: 5554
-          emulator-boot-timeout: 300
-          disable-animations: true
-          disable-spellchecker: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: python3 scripts/verify_project.py android-instrumentation --serial emulator-5554 --api-level 36 --artifacts AI_WORK/ci-instrumentation
-      - name: Upload device evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: core-api36-${{ github.run_id }}-${{ github.run_attempt }}
-          path: AI_WORK/ci-instrumentation/
-          retention-days: 7
-          if-no-files-found: warn
-      - name: Report device check separately
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-          success = False
-          results = sorted(Path('AI_WORK/ci-instrumentation').glob('run-*/result.json'))
-          if results:
-              result = json.loads(results[-1].read_text())
-              count = result.get('execution', {}).get('tests_completed', 0)
-              report = f"### Android core system tests · API 36\n\nStatus: **{result['status']}** · Completed: {count}\n\n"
-              report += f"Checkout: `{result['source']['checkout_commit']}`\n\n"
-              report += '\n'.join('- ' + issue for issue in result['issues']) + '\n'
-              success = (result['status'] == 'PASS' and count > 0
-                         and result['source']['checkout_commit'] == os.environ.get('GITHUB_SHA')
-                         and not result['source'].get('tracked_dirty', True))
-          else:
-              report = '### Android core system tests · API 36\n\n**NOT RUN / INCOMPLETE** — inspect build or emulator startup logs.\n'
-          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as stream:
-              stream.write(report)
-          raise SystemExit(0 if success else 1)
-          PY
+      - name: Require every selected check to pass
+        env:
+          CHECK_RESULTS: ${{ toJSON(needs) }}
+        run: python3 scripts/verification_plan.py --check-results "$CHECK_RESULTS"
