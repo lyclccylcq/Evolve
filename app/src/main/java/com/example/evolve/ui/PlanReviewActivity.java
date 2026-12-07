@@ -36,6 +36,7 @@ public class PlanReviewActivity extends AppCompatActivity {
     private boolean loaded;
     private boolean busy;
     private boolean resumed;
+    private boolean changesExpanded;
     private Call<Models.CoachReviewState> pending;
 
     public static Intent intent(Context context, long jobId) {
@@ -60,11 +61,16 @@ public class PlanReviewActivity extends AppCompatActivity {
         String expected = state == null ? getIntent().getStringExtra("account_scope") : state.getString("account_scope");
         if (expected != null && !expected.equals(accountScope)) { finish(); return; }
         requestedJob = state == null ? getIntent().getLongExtra("job_id", 0) : state.getLong("requested_job");
+        changesExpanded = state != null && state.getBoolean("changes_expanded");
         b = ActivityPlanReviewBinding.inflate(getLayoutInflater());
         setContentView(b.getRoot());
         InsetsUtil.apply(b.root, null);
         b.backButton.setOnClickListener(v -> finish());
         b.refreshButton.setOnClickListener(v -> load());
+        b.changesButton.setOnClickListener(v -> {
+            changesExpanded = !changesExpanded;
+            showChanges();
+        });
         b.manualButton.setOnClickListener(v -> {
             if (!valid() || busy) return;
             requestedJob = 0;
@@ -108,6 +114,7 @@ public class PlanReviewActivity extends AppCompatActivity {
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putString("account_scope", accountScope);
         state.putLong("requested_job", requestedJob);
+        state.putBoolean("changes_expanded", changesExpanded);
         super.onSaveInstanceState(state);
     }
 
@@ -197,39 +204,37 @@ public class PlanReviewActivity extends AppCompatActivity {
         b.conflictsText.setText(state.conflicts == null ? "" : TextUtils.join("\n", state.conflicts));
         b.conflictsText.setVisibility(state.conflicts == null || state.conflicts.isEmpty() ? View.GONE : View.VISIBLE);
         Models.CoachReview job = state.latest;
+        if (shownJob != 0 && job != null && shownJob != job.id) changesExpanded = false;
         shownJob = job == null ? 0 : job.id;
         b.applyButton.setVisibility(View.GONE);
         b.discardButton.setVisibility(View.GONE);
         b.undoButton.setVisibility(View.GONE);
         b.changesText.setText("");
+        b.changesText.setVisibility(View.GONE);
+        b.changesButton.setVisibility(View.GONE);
         if (job != null && "superseded".equals(job.status) && requestedJob > 0) {
             requestedJob = 0;
             handler.post(poll);
             return;
         }
         if (job == null) {
-            b.statusText.setText("还没有复评结果。完成训练后会生成简报并复核计划，也可以主动重新评估。 ");
+            b.statusText.setText("暂无计划评估结果。");
             return;
         }
-        String heading;
-        if ("queued".equals(job.status)) heading = "等待复评";
-        else if ("running".equals(job.status)) heading = "教练正在复核计划";
-        else if ("failed".equals(job.status)) heading = "复评未完成，可以重新评估";
-        else if ("superseded".equals(job.status)) heading = "数据已经变化，请查看最新复评";
-        else if ("adjusted".equals(job.decision)) heading = "已调整下次安排";
-        else if ("confirmation_required".equals(job.decision)) heading = job.isCurrent ? "有调整建议，待你确认" : "建议已过期，请重新评估";
-        else if ("insufficient".equals(job.decision)) heading = "信息不足，暂时保持";
-        else if ("undone".equals(job.decision)) heading = "已撤销本次调整";
-        else if ("discarded".equals(job.decision)) heading = "已忽略本次建议";
-        else heading = "保持当前计划";
-        String reason = "ready".equals(job.status) ? job.reason : job.error;
-        b.statusText.setText(heading + (reason == null || reason.isEmpty() ? "" : "\n\n" + reason));
+        b.statusText.setText(TrainingReportText.planStatus(job));
         if ("ready".equals(job.status)) {
             b.changesText.setText(job.changes == null ? "" : TextUtils.join("\n\n", job.changes));
-            b.applyButton.setVisibility(job.canApply ? View.VISIBLE : View.GONE);
-            b.discardButton.setVisibility(job.canApply ? View.VISIBLE : View.GONE);
+            b.changesButton.setVisibility(job.changes == null || job.changes.isEmpty() ? View.GONE : View.VISIBLE);
+            showChanges();
+            b.applyButton.setVisibility(TrainingReportText.canConfirm(job) ? View.VISIBLE : View.GONE);
+            b.discardButton.setVisibility(TrainingReportText.canConfirm(job) ? View.VISIBLE : View.GONE);
             b.undoButton.setVisibility(job.canUndo ? View.VISIBLE : View.GONE);
         }
         if (resumed && ("queued".equals(job.status) || "running".equals(job.status))) handler.postDelayed(poll, 3000);
+    }
+
+    private void showChanges() {
+        b.changesText.setVisibility(changesExpanded && b.changesButton.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE);
+        b.changesButton.setText(changesExpanded ? "收起修改内容" : "查看修改内容");
     }
 }

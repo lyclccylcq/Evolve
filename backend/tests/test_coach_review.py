@@ -13,7 +13,7 @@ from app import coach_review as cr, equipment, plan_constraints as rules, traini
 from test_stable_training import on, template_hash  # noqa: E402
 
 
-def reply(decision='keep', plan=None, summary='这次训练的记录已核对。', attention='注意最后几组的完成情况。', reason='根据当前记录保持安排。'):
+def reply(decision='keep', plan=None, summary='本次负荷适中，表现稳定。', attention='末组吃力时先不加重。', reason='根据当前记录保持安排。'):
     return resp(fc('review_training', dict(summary=summary, attention=attention,
                                          decision=decision, reason=reason, plan=plan), 'review-1'))
 
@@ -72,6 +72,29 @@ class CombinedReviewTests(unittest.TestCase):
         self.assertIn('60kg×8', report['details'])
         self.assertEqual(template_hash(), before)
 
+    def test_report_uses_judgment_and_short_reminders_without_review_process(self):
+        session, job_id = self.train()
+        reason = '这是内部复核过程，不应出现在默认简报。'
+        self.run_job(job_id, reply(summary='本次负荷偏高，先维持重量。',
+                                  attention='末组吃力，先不加重。\n注意记录余力。', reason=reason))
+        report = svc.get_report(session['id'])
+        self.assertIn('训练评价', report['content'])
+        self.assertIn('本次负荷偏高', report['content'])
+        self.assertIn('末组吃力，先不加重。', report['content'])
+        self.assertIn('无需修改计划', report['content'])
+        self.assertNotIn(reason, report['content'])
+        self.assertNotIn('60kg', report['content'])
+        self.assertNotIn('…', report['content'])
+        self.assertIn(reason, report['details'])
+
+    def test_no_extra_assessment_omits_the_section_without_inventing_a_problem(self):
+        session, job_id = self.train()
+        self.run_job(job_id, reply(summary='', attention='暂无需要特别注意的问题。'))
+        report = svc.get_report(session['id'])
+        self.assertNotIn('训练评价', report['content'])
+        self.assertIn('暂无需要特别注意的问题。', report['content'])
+        self.assertIn('无需修改计划', report['content'])
+
     def test_feedback_is_snapshotted_before_chat_cleanup(self):
         with on('2026-10-26'):
             svc.add_chat_message('coach', 'user', '今天只有半小时，这段是合成反馈')
@@ -94,7 +117,8 @@ class CombinedReviewTests(unittest.TestCase):
         self.train('2026-10-26')
         session, job_id = self.train('2026-10-30')
         self.run_job(job_id)
-        self.assertIn('61.5kg', svc.get_report(session['id'])['content'])
+        self.assertIn('61.5kg', svc.get_report(session['id'])['details'])
+        self.assertNotIn('按既有规则采用', svc.get_report(session['id'])['content'])
         for _ in range(2):
             with mock.patch.object(ai, '_complete', Script(reply())):
                 cr.generate_report(session['id'], force=True)
@@ -111,7 +135,7 @@ class CombinedReviewTests(unittest.TestCase):
         result, _ = self.run_job(job_id, reply('adjust', plan))
         self.assertEqual(result['decision'], 'confirmation_required')
         self.assertEqual(svc.get_active_program(), before)
-        self.assertNotIn('已调整下次安排', svc.get_report(session['id'])['content'])
+        self.assertNotIn('计划已修改', svc.get_report(session['id'])['content'])
         out = cr.act(job_id, 'apply')['latest']
         self.assertEqual(out['decision'], 'adjusted')
         self.assertTrue(out['can_undo'])
@@ -292,7 +316,7 @@ class CombinedReviewTests(unittest.TestCase):
         report = svc.get_report(session['id'])
         self.assertEqual((report['status'], report['coach_job_id']), ('ready', job_id))
         self.assertEqual(cr.view()['latest']['id'], job_id)
-        self.assertIn('保持当前计划', report['content'])
+        self.assertIn('无需修改计划', report['content'])
 
     def test_reverting_to_inflight_report_restores_its_pointer_before_result_arrives(self):
         session, job_id = self.train()
@@ -406,7 +430,7 @@ class CombinedReviewTests(unittest.TestCase):
         result, _ = self.run_job(job_id, reply('insufficient', reason='缺少本次疲劳原因，先保持。'))
         self.assertEqual(result['decision'], 'insufficient')
         self.assertEqual(template_hash(), before)
-        self.assertNotIn('已调整', svc.get_report(session['id'])['content'])
+        self.assertNotIn('计划已修改', svc.get_report(session['id'])['content'])
 
     def test_weekly_tick_is_once_per_business_week_without_any_app_request(self):
         with on('2026-10-26'):
@@ -475,7 +499,7 @@ class CombinedReviewTests(unittest.TestCase):
         content = svc.get_report(session['id'])['content']
         self.assertNotIn('已修改周计划', content)
         self.assertNotIn('已更新目标重量', content)
-        self.assertIn('保持当前计划', content)
+        self.assertIn('无需修改计划', content)
 
     def test_worker_runs_registered_scopes_with_timezone_and_restores_context(self):
         original = db._current.get()
@@ -623,6 +647,55 @@ class ReviewApiTests(unittest.TestCase):
         undone = self.call('POST', f'/coach/review/{job_id}/undo')
         self.assertEqual(undone.status_code, 200)
         self.assertEqual(undone.json()['latest']['decision'], 'undone')
+
+    def test_cached_long_report_is_compacted_on_read_without_model_call_or_data_rewrite(self):
+        session = self.call('POST', '/today/start').json()
+        scripted = Script(reply())
+        with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(ai, '_complete', scripted):
+            self.call('POST', f"/sessions/{session['id']}/finish", json={})
+        report = svc.get_report(session['id'])
+        with db.connect() as conn:
+            row = conn.execute('SELECT result FROM coach_job WHERE id=?', (report['coach_job_id'],)).fetchone()
+            saved = json.loads(row['result'])
+            saved.update(summary='很长的旧版训练总结' * 12 + '。本次负荷偏高。',
+                         attention='旧版解释' * 20 + '。末组吃力，先不加重。注意补记余力。还有第三项。',
+                         reason='旧版完整复核逻辑不应出现在默认报告。')
+            stored = cr.dumps(saved)
+            conn.execute('UPDATE coach_job SET result=? WHERE id=?', (stored, report['coach_job_id']))
+            conn.execute("UPDATE session_report SET content='旧版很长报告…' WHERE session_id=?", (session['id'],))
+        with mock.patch.object(ai, '_complete', side_effect=AssertionError('Reading must not analyze')):
+            response = self.call('GET', f"/sessions/{session['id']}/report")
+        self.assertEqual(response.status_code, 200)
+        brief = response.json()
+        self.assertIn('本次负荷偏高。', brief['content'])
+        self.assertIn('末组吃力，先不加重。', brief['content'])
+        self.assertNotIn('还有第三项', brief['content'])
+        self.assertNotIn('…', brief['content'])
+        self.assertNotIn('复核逻辑', brief['content'])
+        self.assertNotIn('旧版', brief['content'])
+        with db.connect() as conn:
+            self.assertEqual(conn.execute('SELECT result FROM coach_job WHERE id=?', (report['coach_job_id'],)).fetchone()['result'], stored)
+        self.assertEqual(svc.get_report(session['id'])['content'], '旧版很长报告…')
+        self.assertEqual(len(scripted.calls), 1)
+
+    def test_legacy_inventory_summary_is_omitted_without_requesting_new_analysis(self):
+        session = self.call('POST', '/today/start').json()
+        scripted = Script(reply())
+        with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(ai, '_complete', scripted):
+            self.call('POST', f"/sessions/{session['id']}/finish", json={})
+        report = svc.get_report(session['id'])
+        with db.connect() as conn:
+            saved = json.loads(conn.execute('SELECT result FROM coach_job WHERE id=?', (report['coach_job_id'],)).fetchone()['result'])
+            saved.pop('brief_version')
+            saved['summary'] = '完成了卧推三组和跑步。'
+            conn.execute('UPDATE coach_job SET result=? WHERE id=?', (cr.dumps(saved), report['coach_job_id']))
+        with mock.patch.object(ai, '_complete', side_effect=AssertionError('No reanalysis for legacy display')):
+            response = self.call('GET', f"/sessions/{session['id']}/report").json()
+        self.assertNotIn('卧推三组', response['content'])
+        self.assertNotIn('训练评价', response['content'])
+        self.assertEqual(response['review']['summary'], '')
+        self.assertEqual(response['review']['brief_version'], 0)
+        self.assertEqual(len(scripted.calls), 1)
 
     def test_today_shows_equipment_conflicts_before_any_training_start(self):
         self.call('PUT', '/equipment', json={'ids': []})
