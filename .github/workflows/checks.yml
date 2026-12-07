@@ -95,7 +95,8 @@ jobs:
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 36
-          target: google_apis
+          # This app has no Play services dependency; use AOSP without unrelated Google app ANRs.
+          target: default
           arch: x86_64
           profile: pixel_7
           emulator-port: 5554
