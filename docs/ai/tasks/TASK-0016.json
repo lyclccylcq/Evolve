@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0016",
-  "spec_version": 3,
+  "spec_version": 4,
   "status": "READY",
   "title": "Release 1.19 with brief reports and adaptive plan reviews",
   "objective": "Carry out the user-authorized PR #5 merge, deploy the reviewed backend to the existing evolve VM, and publish a signed 1.19 / versionCode 21 Android update with rollback artifacts and verified public downloads.",
@@ -13,7 +13,8 @@
     "Publish the verified APK before atomically switching latest metadata; keep rollback copies. Verify public health, unauthenticated protected-route rejection, exact code-tree hashes, API route registration and background review worker presence, public latest metadata and complete APK download integrity. Do not invoke a real model or create/edit real user training data.",
     "Update independent documentation progress and release 1.19 record after actual deployment verification. Distinguish core CI, signed build, online installation package integrity and pending real-phone/model quality.",
     "Main CI 47741275597 completed 28 core cases and failed 8 focus cases. Final screenshot visibly contains a Google Messages ANR; there are no Evolve app crashes. Switch only the core emulator target from google_apis to the official API 36 default/AOSP x86_64 image, whose availability was verified against the Google SDK repository index. The application has no Play services dependency. Preserve all 36 cases and all assertions, keep the failed artifact, and rerun the exact main head. No PR #4 merge or dialog acknowledgement is authorized by this environment change. Production Android/backend sources remain unchanged; signed APK and deployed source equivalence must be verified again against the final commit.",
-    "AOSP run 47743410168 passed 35 cases and failed only consecutiveRestsDeliverAcrossForcedDoze because mForceIdle was false; no Evolve crash. Add explicit deep-idle preparation to the emulator-only host verifier: read original 0/1 mode, enable and verify when necessary, refuse unsupported/unchanged preparation before starting business instrumentation, restore original mode and verify cleanup even after failure. Keep every Java business test and force-idle/deep-idle/delivery assertion unchanged. Add failure-injection checks for disabled mode, invalid/cannot-enable states, restore failure and timeout cleanup; preserve both earlier failed runs. This changes test environment and host regression code only, with production runtime bytes and APK unchanged."
+    "AOSP run 47743410168 passed 35 cases and failed only consecutiveRestsDeliverAcrossForcedDoze because mForceIdle was false; no Evolve crash. Add explicit deep-idle preparation to the emulator-only host verifier: read original 0/1 mode, enable and verify when necessary, refuse unsupported/unchanged preparation before starting business instrumentation, restore original mode and verify cleanup even after failure. Keep every Java business test and force-idle/deep-idle/delivery assertion unchanged. Add failure-injection checks for disabled mode, invalid/cannot-enable states, restore failure and timeout cleanup; preserve both earlier failed runs. This changes test environment and host regression code only, with production runtime bytes and APK unchanged.",
+    "Run 47745032296 proved deep-idle was originally disabled, explicitly enabled for the suite and restored; all seven alarm cases passed, but 11 UI focus/clipboard cases failed and final screenshot visibly shows a System UI ANR. Reuse reviewed, narrowly scoped startup readiness components from unmerged PR #4 commit 06e3289 without merging that PR: require five stable launcher samples, and allow one separately recorded pre-business UiAutomation Wait action only for the exact com.android.systemui ANR window and android:id/aerr_wait. Any other ANR, mismatch, deadline, incomplete receipt or post-suite ANR blocks/fails the gate; no recovery during business tests. Add failure-time diagnostics and wait for live focused Activity instances in existing account/photo helpers, with every @Test business body unchanged. Keep PlanReviewTest and all 36 core case identities/requirements intact. Integrate host failure-injection coverage while retaining the new deep-idle setup/restoration checks. The startup fixture is separate from the mandatory business count. Preserve all failed artifacts and rerun the exact main commit."
   ],
   "non_goals": [
     "Merging PR #4, new cloud resources, changing credentials, reading/exporting production records, restoring data, standing auto-merge authorization, or claiming physical phone/model quality acceptance."
@@ -24,7 +25,12 @@
     "CHANGELOG.md",
     ".github/workflows/checks.yml",
     "scripts/verify_instrumentation.py",
-    "scripts/tests/test_verify_instrumentation.py"
+    "scripts/tests/test_verify_instrumentation.py",
+    "app/src/androidTest/java/com/example/evolve/ui/AccountOnboardingTest.java",
+    "app/src/androidTest/java/com/example/evolve/ui/MealPhotoTest.java",
+    "app/src/androidTest/java/com/example/evolve/ui/UiTestDiagnostics.java",
+    "app/src/androidTest/java/com/example/evolve/ui/EmulatorUiPreparationTest.java",
+    "scripts/tests/test_system_test_workflow.py"
   ],
   "worker_context": [],
   "review_mode": "full",
@@ -79,6 +85,6 @@
   ],
   "rollback": "Restore archived backend source/service state and previous 1.18 latest metadata/APK; retain additive review tables and user data. Do not downgrade/delete user records or reset credentials.",
   "review_budget": {
-    "max_diff_bytes": 60000
+    "max_diff_bytes": 100000
   }
 }
