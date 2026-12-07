@@ -29,7 +29,7 @@ class TranscriptTests(unittest.TestCase):
     def test_complete_named_core_inventory_passes_without_a_fixed_count(self):
         result = verify.parse_instrumentation(transcript())
         self.assertEqual("PASS", result["status"])
-        self.assertEqual(3, result["tests_completed"])
+        self.assertEqual(len(verify.CORE_CLASSES), result["tests_completed"])
         self.assertEqual(set(verify.CORE_CLASSES), set(result["classes"]))
 
     def test_ok_alone_empty_suite_and_partial_stream_cannot_pass(self):
@@ -46,9 +46,11 @@ class TranscriptTests(unittest.TestCase):
                 self.assertEqual("FAIL", verify.parse_instrumentation(text)["status"])
 
     def test_missing_required_class_wrong_count_duplicate_or_unpaired_result_fails(self):
+        count = len(verify.CORE_CLASSES)
         fixtures = [transcript(verify.CORE_CLASSES[:-1]),
-                    transcript().replace("numtests=3", "numtests=30"),
-                    transcript().replace("OK (3 tests)", "OK (30 tests)"),
+                    transcript(tuple(c for c in verify.CORE_CLASSES if not c.endswith('PlanReviewTest'))),
+                    transcript().replace(f"numtests={count}", f"numtests={count + 1}"),
+                    transcript().replace(f"OK ({count} tests)", f"OK ({count + 1} tests)"),
                     transcript().replace("INSTRUMENTATION_STATUS_CODE: 1", "INSTRUMENTATION_STATUS_CODE: 0", 1),
                     transcript() + transcript(),
                     transcript().replace(verify.CORE_CLASSES[0], "com.example.evolve.ExampleInstrumentedTest")]
@@ -150,7 +152,7 @@ class DeviceRunnerTests(unittest.TestCase):
         adb = FakeAdb();code, result = self.run_check(adb)
         self.assertEqual(0, code)
         self.assertTrue(result["crash_evidence_collected"])
-        self.assertEqual(3, result["execution"]["tests_completed"])
+        self.assertEqual(len(verify.CORE_CLASSES), result["execution"]["tests_completed"])
         path = Path(result["artifacts"])
         self.assertTrue((path / "instrumentation.txt").is_file())
         self.assertTrue((path / "device.png").is_file())

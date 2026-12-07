@@ -230,6 +230,9 @@ CREATE TABLE IF NOT EXISTS app_setting (
 
 # 旧数据库升级：给已有表补列
 MIGRATIONS = {
+    "coach_job": {
+        "updated_at": "REAL NOT NULL DEFAULT 0",
+    },
     "session": {
         "calories": "REAL",       # AI 估算的消耗热量
         "finished_at": "TEXT",
@@ -247,6 +250,8 @@ MIGRATIONS = {
         # 生成报告时这次训练的数据版本；生成期间记录又变了，报告标记为过期
         "revision": "TEXT",
         "generated_date": "TEXT",
+        "details": "TEXT NOT NULL DEFAULT ''",
+        "coach_job_id": "INTEGER",
     },
     "chat_message": {
         # 日常对话属于哪一天（用户时区的业务日期）；旧记录为空，保留但不出现在「今天」的对话里
@@ -258,8 +263,9 @@ MIGRATIONS = {
 def init_db() -> set[str]:
     """建表并补列，返回这次新加的列（"表.列"），用于只执行一次的数据回填"""
     added: set[str] = set()
+    from .coach_review import SCHEMA as review_schema
     with connect() as conn:
-        conn.executescript(SCHEMA)
+        conn.executescript(SCHEMA + review_schema)
         for table, columns in MIGRATIONS.items():
             existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
             for name, decl in columns.items():

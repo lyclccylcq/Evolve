@@ -54,6 +54,16 @@
                     android:lineSpacingExtra="4dp"
                     android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/plan_conflict_button"
+                    style="@style/Widget.Evolve.Button.Soft"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="20dp"
+                    android:layout_marginTop="12dp"
+                    android:text="器材变化影响了计划，查看并处理"
+                    android:visibility="gone" />
+
                 <!-- 本周计划：周一到周日，今天高亮，练过的打勾 -->
                 <LinearLayout
                     android:id="@+id/week_strip"

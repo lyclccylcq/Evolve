@@ -746,10 +746,10 @@ def plan_today() -> dict:
     day = program["days"][idx]
     done_today = [s["title"] for s in svc.week_overview(program)[idx]["sessions"] if s["status"] == "done"]
     if done_today:
-        title, exercises = "加练：有氧（中低强度）", review.LIGHT_SESSION
+        title, exercises = "加练：有氧（中低强度）", _light_session()
         notes = f"今天已经练过「{'、'.join(done_today)}」，加练按固定安排：热身 + 中低强度有氧 + 核心，不重复今天练过的肌群。"
     elif day["type"] == "rest" or not day["exercises"]:
-        title, exercises = "休息日加练：有氧（中低强度）", review.LIGHT_SESSION
+        title, exercises = "休息日加练：有氧（中低强度）", _light_session()
         notes = "今天在周计划里是休息日，按固定安排做一次轻松的有氧和核心。想练别的就和教练说。"
     else:
         title, exercises = day["name"], review.prescribe(program, day)
@@ -760,72 +760,21 @@ def plan_today() -> dict:
     return svc.create_session(svc.clean_day_name(title), exercises, program["id"], idx, notes, restore=True)
 
 
+def _light_session() -> list[dict]:
+    """Keep the fixed extra-session structure while respecting available gear."""
+    result = [dict(ex) for ex in review.LIGHT_SESSION]
+    if "elliptical" not in svc.get_equipment_ids():
+        result[0]["name"] = "动态热身"
+        result[1]["name"] = "快走"
+    return result
+
+
 # ---------- 训练报告 ----------
 
-REPORT_PROMPT = """你是用户的私人健身教练，刚看完用户今天的训练记录，写一份训练分析报告。用户会在拉伸时阅读。
-
-要求：
-- 用中文，像教练当面复盘，具体、有数据，不说空话
-- 按这几部分写，每部分用 **加粗小标题** 开头，内容用简短的「- 」列表：
-  **一句话总结**、**完成情况**（完成率、总容量、时长、消耗，和上次比）、**亮点**、**需要注意**（没完成的组、RPE 偏高、训练中的不适反馈、动作问题）、**下次怎么练**（具体到动作和重量，重量可以精确到 0.25kg）、**恢复建议**（拉伸重点、蛋白质和睡眠）
-- 不要用 # 标题、表格和分隔线
-- 不要编造记录里没有的数据
-- 「服务端核对的数据」是按实际记录算出来的：下次目标是否调整以它为准，不要说你调整了计划或重量；
-  「下次怎么练」写成建议，报告最后服务端会附上实际更新了什么"""
-
-
 def generate_report(session_id: int) -> str:
-    """生成并保存训练报告；失败时状态记为 failed。
-    开始时记下这次训练的数据版本：生成期间记录又变了，报告标记为过期（App 会重新生成），不当作最新的结论"""
-    session = svc.get_session(session_id)
-    revision = review.data_revision(session_id)
-    svc.set_report(session_id, "pending", revision=revision)
-    week = muscles.sets_by_muscle(stats.sessions_in("week", 0))
-    previous = {
-        ex["name"]: svc.exercise_history(ex["name"], 2)
-        for ex in session["exercises"] if ex.get("kind") not in svc.TIMED_KINDS
-    }
-    strength = {s["exercise"]: s for s in svc.list_strength()}
-    chat = svc.chat_history(f"session-{session_id}", limit=40)
-    payload = {
-        "训练": {
-            "日期": session["date"], "名称": session["title"], "状态": session["status"],
-            "时长分钟": session["minutes"], "消耗kcal": session.get("calories"),
-            "教练安排的说明": session["notes"],
-        },
-        "动作": [
-            {
-                "名称": ex["name"], "类型": ex.get("kind"),
-                "目标": f"{ex['target_sets']}组 × {ex['target_reps']} @ {ex['target_weight']:g}kg",
-                "实际": [f"{st['weight']:g}kg×{st['reps']}" + (f" RPE{st['rpe']:g}" if st.get("rpe") else "")
-                         for st in ex["sets"]] or "未做",
-                "力量数据": ({k: strength[ex["name"]][k] for k in ("weight", "reps", "prev_weight", "prev_reps")}
-                             if ex["name"] in strength else None),
-            }
-            for ex in session["exercises"]
-        ],
-        "这些动作之前的记录": previous,
-        "本周各肌群组数": {m: v["sets"] for m, v in week.items() if v["sets"]},
-        "训练中和教练的对话": [f"{m['role']}: {m['content']}" for m in chat],
-        "用户资料": svc.get_profile(),
-        "服务端核对的数据": {k: v for k, v in review.session_review(session_id).items()
-                         if k in ("evaluations", "targets", "rule")},
-    }
-    try:
-        resp = _complete([
-            {"role": "system", "content": REPORT_PROMPT},
-            {"role": "user", "content": json.dumps(payload, ensure_ascii=False, default=svc.json_default)},
-        ])
-        content = resp.output_text.strip()
-        if not content:
-            raise ValueError("AI 没有返回内容")
-        content += "\n\n" + review.report_footer(session_id)
-        svc.save_report(session_id, revision, content, review.data_revision(session_id))
-        return content
-    except Exception as e:
-        log.warning("report generation failed: %s", e)
-        svc.set_report(session_id, "failed")
-        raise
+    """One structured analysis produces the short report and a verified plan review."""
+    from . import coach_review
+    return coach_review.generate_report(session_id)
 
 
 # ---------- 训练消耗估算 ----------

@@ -94,6 +94,7 @@ public final class Models {
         public boolean hasProgram;
         public PlanDay planDay;
         public List<PlanDay> week = new ArrayList<>();
+        public List<String> planConflicts = new ArrayList<>();
         /** 服务器按设备时区算的今天 */
         public String date;
         public boolean cancelled;
@@ -217,6 +218,41 @@ public final class Models {
         public String createdAt;
         public String date;
         public String title;
+        public String details;
+        public Long coachJobId;
+        public CoachReview review;
+    }
+
+    public static class CoachReviewState {
+        public boolean enabled;
+        public boolean autoApply;
+        public CoachReview latest;
+        public List<String> conflicts = new ArrayList<>();
+        public String nextReviewDate;
+    }
+
+    public static class CoachReview {
+        public long id;
+        public String status;
+        public String trigger;
+        public String decision;
+        public String reason;
+        public String summary;
+        public String attention;
+        public String error;
+        public List<String> changes = new ArrayList<>();
+        public boolean isCurrent;
+        public boolean canApply;
+        public boolean canUndo;
+    }
+
+    public static class CoachReviewSettingsRequest {
+        public final boolean enabled;
+        public final boolean autoApply;
+        public CoachReviewSettingsRequest(boolean enabled, boolean autoApply) {
+            this.enabled = enabled;
+            this.autoApply = autoApply;
+        }
     }
 
     /** 某个动作 / 器械的当前工作重量 */

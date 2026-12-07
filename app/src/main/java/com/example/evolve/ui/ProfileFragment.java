@@ -69,6 +69,7 @@ public class ProfileFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         account = ApiClient.accountKey(requireContext());
         b.settingsButton.setOnClickListener(v -> startActivity(new Intent(requireContext(), SettingsActivity.class)));
+        b.planReviewButton.setOnClickListener(v -> startActivity(PlanReviewActivity.intent(requireContext(), 0)));
         b.swipe.setOnRefreshListener(this::refresh);
 
         // 三个分类切换
