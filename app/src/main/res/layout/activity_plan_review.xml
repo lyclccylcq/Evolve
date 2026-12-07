@@ -35,7 +35,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="训练结束后，教练会结合实际记录生成简报并复核计划。调整用于之后开始的训练。"
+                android:text="计划调整仅用于之后开始的训练。"
                 android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/review_enabled"
@@ -75,6 +75,13 @@
                 android:layout_marginTop="16dp"
                 android:text="正在读取复评状态…"
                 android:textAppearance="@style/TextAppearance.Evolve.Title" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/changes_button"
+                style="@style/Widget.Evolve.Button.Text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="查看修改内容"
+                android:visibility="gone" />
             <TextView
                 android:id="@+id/changes_text"
                 android:layout_width="match_parent"

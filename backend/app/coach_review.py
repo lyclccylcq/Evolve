@@ -244,7 +244,9 @@ def job_view(conn, row):
             'session_id': row['source_id'] or None, 'attempts': row['attempts'],
             'created_at': row['created_at'], 'error': row['error'],
             'decision': result.get('decision', ''), 'reason': result.get('reason', ''),
-            'summary': result.get('summary', ''), 'attention': result.get('attention', ''),
+            'brief_version': result.get('brief_version', 0),
+            'summary': concise(result.get('summary'), 45) if result.get('brief_version') == 2 else '',
+            'attention': concise(result.get('attention'), 24, 2) or '暂未形成明确提醒。',
             'changes': result.get('changes', []), 'is_current': is_current,
             'can_apply': is_current and row['status'] == 'ready' and result.get('decision') == 'confirmation_required',
             'can_undo': bool(row['status'] == 'ready' and receipt and receipt['status'] == 'applied' and _same_plan(current['program'], json.loads(receipt['after_plan'])))}
@@ -286,7 +288,11 @@ def weekly_tick():
 
 
 PROMPT = """你是 Evolve 的训练后复评教练。只调用 review_training 返回结构化分析，不能直接修改数据。
-summary 与 attention 各用一两句中文，默认简报总长约 150 字，只讲最重要的事实与注意事项。
+summary 只写一句有依据的表现判断，不超过45字，例如负荷是否合适、表现是否进步或恢复是否不足。
+不要复述做了哪些动作、多少组、练了多久，不写“完成了训练”“已核对记录”等空话；没有额外判断价值就返回空字符串。
+attention 最多两条具体问题或下一次该注意的动作，每条不超过24字，总长不超过50字。
+例如“末组明显吃力，下次先不加重。”；无明确问题写“暂无需要特别注意的问题。”；资料不足须直接点出缺项，不能当成没有问题。
+不要输出标题、长段解释、分析步骤、复核过程或省略号。所有提醒必须是完整短句，不编造动作质量、疼痛或身体感受。
 依据本次目标/实际、RPE、用户当日反馈、近期记录、资料、当前器材和周计划判断是否需要调整。
 保持就 decision=keep；资料不足就 insufficient，并说明缺什么；每次复评不必改变计划。
 需要调整时返回完整 7 天 plan（周一到周日），在现有目标/可用天数/单次时长内修改，保留不受影响的安排。
@@ -316,7 +322,7 @@ def analyze(snapshot):
         raise ValueError('复评决定与候选计划不一致')
     for field in ('summary', 'attention', 'reason'):
         clean, _ = ai.read_only_reply(getattr(parsed, field))
-        setattr(parsed, field, clean or '请查看实际记录及计划复核结果。')
+        setattr(parsed, field, clean if field == 'summary' else clean or '暂未形成明确结论。')
     return parsed
 
 
@@ -358,8 +364,38 @@ def _apply(conn, job, snapshot, candidate, automatic=False):
     return True
 
 
-LABELS = {'kept': '保持当前计划', 'adjusted': '已调整下次安排', 'confirmation_required': '有调整建议，待你确认',
-          'insufficient': '信息不足，暂时保持', 'discarded': '已忽略本次建议', 'undone': '已撤销本次调整'}
+LABELS = {'kept': '无需修改计划', 'adjusted': '计划已修改', 'confirmation_required': '建议修改计划',
+          'insufficient': '暂无法确认是否需要修改', 'discarded': '保持原计划', 'undone': '已撤销计划修改'}
+
+
+def concise(text, limit, count=1):
+    """Select complete short statements; never slice a sentence or invent certainty."""
+    text = re.sub(r'(?m)^\s*(?:[-*•]|\d+[.)、])\s*', '', (text or '').replace('**', ''))
+    parts = re.split(r'(?<=[。！？])|[\r\n]+', text)
+    kept = []
+    for part in parts:
+        part = part.strip()
+        if part and len(part) <= limit and '…' not in part and '...' not in part:
+            kept.append(part)
+            if len(kept) == count:
+                break
+    return '\n'.join(kept)
+
+
+def brief_text(result):
+    summary = concise(result.get('summary'), 45) if result.get('brief_version') == 2 else ''
+    attention = concise(result.get('attention'), 24, 2) or '暂未形成明确提醒。'
+    status = result.get('status', 'ready')
+    if status in ('queued', 'running'):
+        outcome = '正在评估是否需要修改'
+    elif status != 'ready':
+        outcome = '暂未完成评估'
+    elif result.get('decision') == 'confirmation_required' and result.get('is_current') is False:
+        outcome = '建议已过期，需重新评估'
+    else:
+        outcome = LABELS.get(result.get('decision'), '暂无法确认是否需要修改')
+    parts = ([f'**训练评价**\n{summary}'] if summary else [])
+    return '\n\n'.join(parts + [f'**需要注意**\n{attention}', f'**计划建议**\n{outcome}。'])
 
 
 def _write_report(conn, job, result):
@@ -374,12 +410,7 @@ def _write_report(conn, job, result):
     for target in conn.execute("SELECT exercise,weight,sources FROM next_target WHERE status='active'"):
         if any(s['session_id'] == job['source_id'] for s in json.loads(target['sources'])):
             adopted.append(f"{target['exercise']}下次 {target['weight']:g}kg")
-    def brief(text, limit):
-        return text[:limit] + ('…' if len(text) > limit else '')
-    outcome = LABELS[result['decision']] + '。' + brief(result['reason'], 80)
-    if adopted:
-        outcome += '\n按既有规则采用：' + '；'.join(adopted[:2]) + (f'等 {len(adopted)} 项' if len(adopted) > 2 else '') + '。'
-    text = f"**本次情况**\n{brief(result['summary'], 80)}\n\n**需要注意**\n{brief(result['attention'], 60)}\n\n**计划复核**\n{outcome}"
+    text = brief_text(result)
     session = snapshot['session']
     details = []
     for ex in session['exercises']:
@@ -437,7 +468,7 @@ def _complete(job, token, analysis):
             if rules.conflicts(snapshot['program'], snapshot['equipment']) and decision in ('kept', 'insufficient'):
                 decision = 'insufficient'
                 reason = '发现器材冲突，请先查看并处理：' + '；'.join(rules.conflicts(snapshot['program'], snapshot['equipment']))
-            result = {'summary': analysis.summary, 'attention': analysis.attention, 'decision': decision,
+            result = {'brief_version': 2, 'summary': analysis.summary, 'attention': analysis.attention, 'decision': decision,
                       'reason': reason, 'candidate': candidate, 'changes': changes}
             conn.execute("UPDATE coach_job SET status='ready',result=?,claim_token='',lease_until=0,error='' WHERE id=?", (dumps(result), job['id']))
             _write_report(conn, job, result)

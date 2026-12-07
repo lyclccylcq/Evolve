@@ -2,6 +2,8 @@ package com.example.evolve.ui;
 
 import static org.junit.Assert.*;
 import static androidx.test.espresso.Espresso.onView;
+import static androidx.test.espresso.assertion.ViewAssertions.matches;
+import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
 import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.action.ViewActions.scrollTo;
 import static androidx.test.espresso.matcher.RootMatchers.isDialog;
@@ -94,20 +96,107 @@ public class PlanReviewTest {
         assertNull("Synthetic fixture failed", server.failure.get());
     }
 
-    @Test public void briefDefaultsToThreeSectionsAndDetailsExpandWithoutAnotherAnalysis() throws Exception {
+    @Test public void reportShowsConclusionsAndConfirmationWithoutProcessOrAnotherAnalysis() throws Exception {
         ReportActivity activity = startReport();
-        await(() -> text(activity, R.id.content_text).contains("本次情况"));
+        await(() -> text(activity, R.id.content_text).contains("训练评价"));
         assertEquals(View.GONE, visibility(activity, R.id.details_text));
-        assertTrue(text(activity, R.id.content_text).length() < 180);
+        assertEquals(View.GONE, visibility(activity, R.id.details_button));
+        assertTrue(text(activity, R.id.content_text).length() < 150);
+        assertTrue(text(activity, R.id.content_text).contains("本次负荷偏高"));
+        assertTrue(text(activity, R.id.content_text).contains("建议修改计划"));
+        assertFalse(text(activity, R.id.content_text).contains("合成训练已完成"));
+        assertFalse(text(activity, R.id.content_text).contains("合成数据支持"));
+        assertFalse(text(activity, R.id.content_text).contains("…"));
         screenshot("report-brief");
-        onView(withId(R.id.details_button)).perform(scrollTo(), click());
-        assertEquals(View.VISIBLE, visibility(activity, R.id.details_text));
-        assertTrue(text(activity, R.id.details_text).contains("合成详细事实"));
         onView(withId(R.id.review_button)).perform(scrollTo(), click());
-        PlanReviewActivity review = focused(PlanReviewActivity.class);
-        await(() -> text(review, R.id.status_text).contains("待你确认"));
+        onView(withText("周一：合成下次安排的变更\n\n仅用于之后开始的训练。")).inRoot(isDialog()).check(matches(isDisplayed()));
+        onView(withText("取消")).inRoot(isDialog()).perform(click());
+        assertNotNull(current(ReportActivity.class));
+        assertNull(current(PlanReviewActivity.class));
         assertEquals(0, server.analyses.get());
         assertEquals(0, server.applies.get());
+    }
+
+    @Test public void reportOnlyShowsAppliedAfterExplicitConfirmationAndServerReceipt() throws Exception {
+        server.applyGate = new CountDownLatch(1);
+        ReportActivity activity = startReport();
+        await(() -> visibility(activity, R.id.review_button) == View.VISIBLE);
+        onView(withId(R.id.review_button)).perform(scrollTo(), click());
+        onView(withText("确认修改")).inRoot(isDialog()).perform(click());
+        await(() -> server.applies.get() == 1);
+        assertFalse(text(activity, R.id.content_text).contains("计划已修改"));
+        assertFalse(enabled(activity, R.id.review_button));
+        server.applyGate.countDown();
+        await(() -> text(activity, R.id.content_text).contains("计划已修改"));
+        assertEquals(View.GONE, visibility(activity, R.id.review_button));
+        assertEquals(0, server.analyses.get());
+        assertNotNull(current(ReportActivity.class));
+        screenshot("report-plan-confirmed");
+    }
+
+    @Test public void reportWithoutCurrentProposalHasNoConfirmationOrProcessDetails() throws Exception {
+        server.phase = "kept";
+        ReportActivity first = startReport();
+        await(() -> text(first, R.id.content_text).contains("无需修改计划"));
+        assertEquals(View.GONE, visibility(first, R.id.review_button));
+        server.phase = "confirmation_required"; server.stale = true;
+        ReportActivity stale = startReport();
+        await(() -> text(stale, R.id.content_text).contains("建议已过期"));
+        assertEquals(View.GONE, visibility(stale, R.id.review_button));
+        server.phase = "queued";
+        ReportActivity queued = startReport();
+        await(() -> text(queued, R.id.content_text).contains("正在评估是否需要修改"));
+        assertEquals(View.GONE, visibility(queued, R.id.review_button));
+        assertFalse(text(queued, R.id.content_text).contains("计划已修改"));
+        assertEquals(0, server.applies.get());
+        assertEquals(0, server.analyses.get());
+    }
+
+    @Test public void lostApplyReplyRefreshesReceiptWithoutSubmittingTheChangeAgain() throws Exception {
+        server.loseApplyReply = true;
+        ReportActivity activity = startReport();
+        await(() -> visibility(activity, R.id.review_button) == View.VISIBLE);
+        onView(withId(R.id.review_button)).perform(scrollTo(), click());
+        onView(withText("确认修改")).inRoot(isDialog()).perform(click());
+        await(() -> text(activity, R.id.review_button).equals("刷新调整状态"));
+        assertFalse(text(activity, R.id.content_text).contains("计划已修改"));
+        onView(withId(R.id.review_button)).perform(scrollTo(), click());
+        await(() -> text(activity, R.id.content_text).contains("计划已修改"));
+        assertEquals(1, server.applies.get());
+        assertEquals(0, server.analyses.get());
+    }
+
+    @Test public void rotationDuringReportConfirmationNeverReplaysMutation() throws Exception {
+        server.applyGate = new CountDownLatch(1);
+        ReportActivity first = startReport();
+        await(() -> visibility(first, R.id.review_button) == View.VISIBLE);
+        onView(withId(R.id.review_button)).perform(scrollTo(), click());
+        onView(withText("确认修改")).inRoot(isDialog()).perform(click());
+        await(() -> server.applies.get() == 1);
+        main(first::recreate);
+        await(() -> current(ReportActivity.class) != null && current(ReportActivity.class) != first);
+        ReportActivity rotated = focused(ReportActivity.class);
+        assertFalse(text(rotated, R.id.content_text).contains("计划已修改"));
+        server.applyGate.countDown();
+        await(() -> "adjusted".equals(server.phase));
+        main(rotated::recreate);
+        await(() -> current(ReportActivity.class) != null && current(ReportActivity.class) != rotated);
+        ReportActivity refreshed = focused(ReportActivity.class);
+        await(() -> text(refreshed, R.id.content_text).contains("计划已修改"));
+        assertEquals(1, server.applies.get());
+        assertEquals(0, server.analyses.get());
+    }
+
+    @Test public void switchingAccountWhileReportConfirmationIsOpenCannotSubmitToAnotherAccount() throws Exception {
+        ReportActivity activity = startReport();
+        await(() -> visibility(activity, R.id.review_button) == View.VISIBLE);
+        onView(withId(R.id.review_button)).perform(scrollTo(), click());
+        main(() -> assertTrue(AccountSession.accept(context, server.url(), BETA, false)));
+        onView(withText("确认修改")).inRoot(isDialog()).perform(click());
+        await(() -> current(ReportActivity.class) == null);
+        assertEquals(0, server.applies.get());
+        assertEquals(0, server.betaReviewReads.get());
+        assertEquals(0, server.analyses.get());
     }
 
     @Test public void proposalOnlyShowsAppliedAfterTheServerReceiptAndSupportsUndo() throws Exception {
@@ -117,9 +206,9 @@ public class PlanReviewTest {
         onView(withId(R.id.apply_button)).perform(scrollTo(), click());
         onView(withText("应用调整")).inRoot(isDialog()).perform(click());
         await(() -> server.applies.get() == 1);
-        assertFalse(text(activity, R.id.status_text).contains("已调整下次安排"));
+        assertFalse(text(activity, R.id.status_text).contains("计划已修改"));
         server.applyGate.countDown();
-        await(() -> text(activity, R.id.status_text).contains("已调整下次安排"));
+        await(() -> text(activity, R.id.status_text).contains("计划已修改"));
         assertEquals(View.GONE, visibility(activity, R.id.apply_button));
         screenshot("plan-review-confirmed");
         onView(withId(R.id.undo_button)).perform(scrollTo(), click());
@@ -166,10 +255,10 @@ public class PlanReviewTest {
         await(() -> text(activity, R.id.status_text).contains("建议已过期"));
         assertEquals(View.GONE, visibility(activity, R.id.apply_button));
         onView(withId(R.id.manual_button)).perform(scrollTo(), click());
-        await(() -> server.analyses.get() == 1 && text(activity, R.id.status_text).contains("等待复评"));
-        assertFalse(text(activity, R.id.status_text).contains("已调整"));
+        await(() -> server.analyses.get() == 1 && text(activity, R.id.status_text).contains("正在评估是否需要修改"));
+        assertFalse(text(activity, R.id.status_text).contains("计划已修改"));
         server.stale = false; server.phase = "kept";
-        await(() -> text(activity, R.id.status_text).contains("保持当前计划"));
+        await(() -> text(activity, R.id.status_text).contains("无需修改计划"));
         assertEquals(0, server.applies.get());
     }
 
@@ -192,12 +281,14 @@ public class PlanReviewTest {
     }
 
     private ReportActivity startReport() throws Exception {
+        ReportActivity previous = current(ReportActivity.class);
         main(() -> context.startActivity(ReportActivity.intent(context, 1).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)));
-        return focused(ReportActivity.class);
+        return focused(ReportActivity.class, previous);
     }
     private PlanReviewActivity startReview() throws Exception {
+        PlanReviewActivity previous = current(PlanReviewActivity.class);
         main(() -> context.startActivity(PlanReviewActivity.intent(context, 7).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)));
-        return focused(PlanReviewActivity.class);
+        return focused(PlanReviewActivity.class, previous);
     }
     private static <T extends Activity> T current(Class<T> type) {
         AtomicReference<T> found = new AtomicReference<>();
@@ -206,10 +297,13 @@ public class PlanReviewTest {
         return found.get();
     }
     private static <T extends Activity> T focused(Class<T> type) throws Exception {
+        return focused(type, null);
+    }
+    private static <T extends Activity> T focused(Class<T> type, Activity previous) throws Exception {
         AtomicReference<T> ready = new AtomicReference<>();
         await(() -> {
             T a = current(type);
-            if (a == null) return false;
+            if (a == null || a == previous) return false;
             AtomicReference<Boolean> focus = new AtomicReference<>(false);
             main(() -> focus.set(a.hasWindowFocus()));
             if (focus.get()) ready.set(a);
@@ -233,7 +327,10 @@ public class PlanReviewTest {
     private static void await(BooleanSupplier condition) throws Exception {
         long deadline = SystemClock.elapsedRealtime() + 12000;
         while (!condition.getAsBoolean()) {
-            if (SystemClock.elapsedRealtime() > deadline) fail("Timed out waiting for synthetic report/review UI");
+            if (SystemClock.elapsedRealtime() > deadline) {
+                UiTestDiagnostics.capture("plan-review");
+                fail("Timed out waiting for synthetic report/review UI");
+            }
             SystemClock.sleep(40);
         }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
@@ -261,7 +358,7 @@ public class PlanReviewTest {
         final AtomicReference<Throwable> failure = new AtomicReference<>();
         final AtomicInteger settings = new AtomicInteger(), applies = new AtomicInteger(), undos = new AtomicInteger(), analyses = new AtomicInteger();
         final AtomicInteger reviewReads = new AtomicInteger(), betaReviewReads = new AtomicInteger(), betaSessionReads = new AtomicInteger();
-        volatile boolean closed, legacy, stale, autoApply;
+        volatile boolean closed, legacy, stale, autoApply, loseApplyReply;
         volatile boolean reviewSupported = true;
         volatile boolean enabled = true;
         volatile String phase = "confirmation_required";
@@ -274,8 +371,10 @@ public class PlanReviewTest {
         String url() { return "http://127.0.0.1:" + listener.getLocalPort(); }
         String state() {
             Map<String, Object> job = new HashMap<>();
-            job.put("id", 7); job.put("status", "queued".equals(phase) ? "queued" : "ready");
-            job.put("decision", phase); job.put("reason", "合成数据支持本次复核。");
+            job.put("id", 7); job.put("brief_version", 2); job.put("status", "queued".equals(phase) ? "queued" : "ready");
+            job.put("decision", phase); job.put("reason", "合成数据支持本次复核，后面还有很长的分析过程，不应该出现在报告中。");
+            job.put("summary", "本次负荷偏高，先维持重量。");
+            job.put("attention", "末组吃力，先不加重。");
             job.put("is_current", !stale); job.put("can_apply", !stale && "confirmation_required".equals(phase));
             job.put("can_undo", "adjusted".equals(phase));
             job.put("changes", new String[] {"周一：合成下次安排的变更"});
@@ -310,6 +409,7 @@ public class PlanReviewTest {
                         enabled = settingsBody.get("enabled").getAsBoolean(); autoApply = settingsBody.get("auto_apply").getAsBoolean();
                     } else if (path.endsWith("/apply")) {
                         applies.incrementAndGet(); applyGate.await(15, TimeUnit.SECONDS); phase = "adjusted";
+                        if (loseApplyReply) { loseApplyReply = false; code = 503; }
                     } else if (path.endsWith("/undo")) { undos.incrementAndGet(); phase = "undone"; }
                     else if (path.endsWith("/discard")) phase = "discarded";
                     else if (method.equals("POST")) { analyses.incrementAndGet(); phase = "queued"; }

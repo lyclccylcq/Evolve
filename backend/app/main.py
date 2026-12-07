@@ -306,6 +306,8 @@ def _report_view(session_id: int) -> dict:
     if report.get("coach_job_id"):
         try:
             report["review"] = coach_review.view(report["coach_job_id"])["latest"]
+            if report["status"] == "ready":
+                report["content"] = coach_review.brief_text(report["review"])
         except svc.NotFound:
             report["status"] = "outdated"
     elif report["status"] == "pending" and report["created_at"] < _minutes_ago(5):

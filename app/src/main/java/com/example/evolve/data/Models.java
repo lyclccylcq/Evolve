@@ -233,6 +233,7 @@ public final class Models {
 
     public static class CoachReview {
         public long id;
+        public int briefVersion;
         public String status;
         public String trigger;
         public String decision;

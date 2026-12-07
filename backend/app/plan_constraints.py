@@ -74,8 +74,8 @@ class Plan(StrictModel):
 
 
 class Analysis(StrictModel):
-    summary: str = Field(min_length=1, max_length=180)
-    attention: str = Field(min_length=1, max_length=180)
+    summary: str = Field(max_length=45, description="一句有依据的训练评价，不复述动作清单；没有额外判断价值时留空")
+    attention: str = Field(min_length=1, max_length=50, description="最多两条具体提醒，每条不超过24字；无明确问题或资料不足时如实说明")
     decision: Literal["keep", "adjust", "confirm", "insufficient"]
     reason: str = Field(min_length=1, max_length=500)
     plan: Plan | None

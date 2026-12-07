@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0017",
+  "spec_version": 5,
+  "status": "READY",
+  "title": "训练报告给出简短判断与直接确认",
+  "objective": "报告只保留有价值的表现判断、简短具体问题与是否修改计划的结论，建议修改时在报告页提供确认；不呈现冗长复核过程或截断省略号。",
+  "architecture": [
+    "Based on published main cdfc034f84ce03134261f27116251c0fbe6f07ba in an independent Codex worktree; Claude dispatch remains paused.",
+    "Revise structured analysis instructions and bounded presentation, preserving one analysis call, durable jobs, host plan validation and receipts. Optional assessment may be empty when there is no useful judgment. Cached summaries are presented without regenerating analysis.",
+    "Report UI renders concise review fields, omits fact/logic expansion in modern reports and confirms actual changes in place. Server can_apply/is_current and successful action receipt remain authoritative.",
+    "Keep dedicated settings screen and legacy reports compatible. Hide process reasoning and fold actual change details; retain opt-in, undo, account/lifecycle guards.",
+    "Read-only report API projection also compacts cached linked reports using the current host receipt without database migration or additional model calls.",
+    "Host stamps brief_version=2 on newly generated conclusions; legacy cached summaries cannot be mistaken for useful evaluation and are omitted without reanalysis. Existing model-free reminders and actual receipt still display.",
+    "Update the earlier stable-training report assertion for the explicitly changed wording and move process-evidence assertions into stored details, preserving all state/receipt and unadopted-weight checks.",
+    "CI 47812030436 passed 40 of 41 cases; the repeated-report test timed out at its stale-page read. TestRunner lifecycle logs show the old ReportActivity stopped/destroyed and a different instance resumed. Fix start helpers to exclude the previous instance and require actual focus, preserving every business assertion; capture failure diagnostics for future failures. Production sources stay unchanged from 46516f5."
+  ],
+  "non_goals": [
+    "Long-term AI memory, plan adaptation rule changes, real model calls or production data access, Android version bump, merge or production deployment without current task authorization."
+  ],
+  "allowed_paths": [
+    "backend/app/coach_review.py",
+    "backend/app/plan_constraints.py",
+    "backend/app/main.py",
+    "backend/tests/test_coach_review.py",
+    "app/src/main/java/com/example/evolve/ui/ReportActivity.java",
+    "app/src/main/java/com/example/evolve/ui/PlanReviewActivity.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingReportText.java",
+    "app/src/main/res/layout/activity_report.xml",
+    "app/src/main/res/layout/activity_plan_review.xml",
+    "app/src/test/java/com/example/evolve/ui/TrainingReportTextTest.java",
+    "app/src/androidTest/java/com/example/evolve/ui/PlanReviewTest.java",
+    "docs/verification/coach-plan-review.md",
+    "README.md",
+    "CHANGELOG.md",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "backend/tests/test_stable_training.py"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Useful one-sentence assessment or no assessment; at most two concise complete reminders, no arbitrary truncation/ellipsis or training inventory in the default report.",
+      "verification": "Structured generation schema/prompt review; long/empty/cached output regression and modern UI presentation tests."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Report states whether a plan needs changing, with a confirmation entry only for a current applicable proposal. No reasoning/process paragraphs; actual change details are available at confirmation.",
+      "verification": "Device UI tests of current/kept/stale/pending reports, no analysis on read, dialog cancel and no apply before explicit confirmation."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Only successful server receipt shows applied; failures, rotations and account switches never auto-submit/replay or show false success. Existing policy and undo remain supported.",
+      "verification": "Delayed/error/rotation/account device cases; backend apply/version/isolation regressions and existing undo tests."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Build, relevant behavior regressions and review evidence are exact and separate from unperformed real-model/phone acceptance.",
+      "verification": "Trusted backend tests, Android JVM/lint/test APK build, host checks, exact-head cloud device artifacts when branch published."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/verify_project.py backend",
+      "required": true
+    },
+    {
+      "id": "CHECK-4",
+      "command": "python3 scripts/verify_project.py backend-tests",
+      "required": true
+    },
+    {
+      "id": "CHECK-5",
+      "command": "python3 scripts/verify_project.py android",
+      "required": true
+    },
+    {
+      "id": "CHECK-6",
+      "command": "python3 -m unittest discover -s scripts/tests -v",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Model output quality needs actual provider acceptance; strict lengths and safe complete-sentence fallbacks must not claim no problem when content is unusable.",
+    "Applying from report introduces lifecycle races; explicit version-bound confirmation and receipts are mandatory.",
+    "Old server and cached result compatibility must not trigger automatic reanalysis or display fabricated apply controls."
+  ],
+  "rollback": "Revert this task code; no schema migration or stored training/plan data change is required.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}

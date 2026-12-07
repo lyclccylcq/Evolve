@@ -212,7 +212,7 @@ class FactsTest(Base):
         self.assertEqual(len(self.performance(s["id"])), 3)
         self.assertEqual(svc.get_strength(BENCH)["weight"], 60)
 
-    def test_report_states_facts_and_unadopted_suggestions(self):
+    def test_report_keeps_facts_and_process_in_details_without_adopting_suggestions(self):
         from app import equipment
         svc.set_equipment(list(equipment.BY_ID))
         s = self.train("2026-10-26")
@@ -222,9 +222,10 @@ class FactsTest(Base):
         self.assertEqual((report["status"], report["revision"]), ("ready", review.data_revision(s["id"])))
         self.assertIn("杠铃卧推：记录了 3 组", report["details"])
         self.assertIn("60kg×8", report["details"])
-        self.assertIn("保持当前计划", content)
-        self.assertIn("需要两次按同样安排完成的训练", content)
-        self.assertNotIn("已调整下次安排", content)
+        self.assertIn("无需修改计划", content)
+        self.assertIn("需要两次按同样安排完成的训练", report["details"])
+        self.assertNotIn("需要两次按同样安排完成的训练", content)
+        self.assertNotIn("计划已修改", content)
         self.assertEqual(targets(), [])  # 报告里的 65kg 不会变成目标
 
     def test_sets_changed_while_report_generates_mark_it_outdated(self):
