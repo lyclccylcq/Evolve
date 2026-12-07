@@ -3,7 +3,7 @@
 
 Exit codes: 0 passed, 1 check failed, 2 blocked by the environment.
 The backend smoke uses a temporary database and disables dotenv and network access.
-Android checks require an already cached Gradle distribution and dependencies.
+Local Android checks use cached Gradle and dependencies; CI provisions only selected build dependencies.
 """
 
 import argparse
@@ -51,7 +51,27 @@ def backend_syntax():
     return 0
 
 
-def backend_smoke(python=None, *, tests=False):
+def valid_backend_modules(modules):
+    return isinstance(modules, list) and bool(modules) and all(
+        isinstance(item, str) and re.fullmatch(r"test_[A-Za-z0-9_]+(?:\.[A-Za-z_]\w*){0,2}", item)
+        and (ROOT / "backend/tests" / (item.split(".")[0] + ".py")).is_file()
+        for item in modules)
+
+
+def load_backend_suite(modules=None):
+    import unittest
+    if modules is not None:
+        if not valid_backend_modules(modules):
+            raise ValueError("Invalid or empty selected backend suites; full discovery refused.")
+        return unittest.defaultTestLoader.loadTestsFromNames(["tests." + item for item in modules])
+    return unittest.defaultTestLoader.discover(
+        str(ROOT / "backend/tests"), pattern="test_*.py", top_level_dir=str(ROOT / "backend"))
+
+
+def backend_smoke(python=None, *, tests=False, modules=None):
+    if modules is not None and (not tests or not valid_backend_modules(modules)):
+        report("BLOCKED", "Selected backend suites must be explicit, nonempty existing test selectors.")
+        return 2
     configured = python or os.environ.get("EVOLVE_VERIFY_PYTHON")
     local_python = ROOT / "backend" / ".venv" / "bin" / "python"
     interpreter = (Path(configured).expanduser().absolute() if configured
@@ -72,6 +92,8 @@ def backend_smoke(python=None, *, tests=False):
         # Tests exercise recovery/ticks explicitly; do not launch a real daemon.
         "EVOLVE_COACH_WORKER_ENABLED": "0",
     })
+    if modules is not None:
+        env["EVOLVE_VERIFY_MODULES"] = json.dumps(modules)
     report("INFO", "Backend smoke: temporary data, dotenv disabled, outbound network blocked, Pydantic plugins disabled.")
     try:
         with tempfile.TemporaryDirectory(prefix="evolve-verify-") as tmp:
@@ -145,9 +167,12 @@ def _backend_smoke_child(*, tests=False):
     ai.client = forbidden_model
     if tests:
         import unittest
-        suite = unittest.defaultTestLoader.discover(
-            str(ROOT / "backend" / "tests"), pattern="test_*.py", top_level_dir=str(ROOT / "backend")
-        )
+        selected = os.environ.get("EVOLVE_VERIFY_MODULES")
+        try:
+            suite = load_backend_suite(json.loads(selected) if selected is not None else None)
+        except ValueError as error:
+            report("BLOCKED", str(error))
+            return 2
         if suite.countTestCases() == 0:
             report("BLOCKED", "No backend regression tests found; an empty suite is not a pass.")
             return 2
@@ -223,7 +248,10 @@ def select_java():
     return None
 
 
-def android(gradle_user_home=None, tasks=None):
+def android(gradle_user_home=None, tasks=None, *, ci=False):
+    if ci and os.environ.get("GITHUB_ACTIONS") != "true":
+        report("BLOCKED", "Online wrapper provisioning is restricted to GitHub Actions.")
+        return 2
     home = select_java()
     if home is None:
         report("BLOCKED", "JDK 17 or 21 required. Set JAVA_HOME to an installed supported JDK.")
@@ -236,23 +264,29 @@ def android(gradle_user_home=None, tasks=None):
         report("BLOCKED", "An existing Android SDK with platform android-36 is required; nothing downloaded.")
         return 2
     cache = Path(gradle_user_home or os.environ.get("GRADLE_USER_HOME", str(Path.home() / ".gradle"))).expanduser().resolve()
-    properties = (ROOT / "gradle" / "wrapper" / "gradle-wrapper.properties").read_text(encoding="utf-8")
-    match = re.search(r"gradle-([0-9.]+)-(bin|all)\.zip", properties)
-    if not match:
-        report("BLOCKED", "Cannot identify the repository's Gradle distribution.")
-        return 2
-    version, kind = match.groups()
-    cached = sorted((cache / "wrapper" / "dists" / ("gradle-" + version + "-" + kind)).glob("*/gradle-" + version + "/bin/gradle"))
-    if not cached:
-        report("BLOCKED", "Gradle {} is not cached under {}; offline check cannot start.".format(version, cache))
-        return 2
     env = os.environ.copy()
     env.update({"JAVA_HOME": str(home), "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk), "GRADLE_USER_HOME": str(cache)})
-    command = [str(cached[0]), "--offline", "--no-daemon", "--console=plain",
-               "-Dorg.gradle.java.installations.auto-download=false", "-Pandroid.builder.sdkDownload=false"]
+    if ci:
+        # One selected build, using the repository wrapper. No full build to warm caches first.
+        command = ["bash", str(ROOT / "gradlew"), "--no-daemon", "--console=plain"]
+        label = "CI wrapper; downloads limited to selected build dependencies"
+    else:
+        properties = (ROOT / "gradle/wrapper/gradle-wrapper.properties").read_text(encoding="utf-8")
+        match = re.search(r"gradle-([0-9.]+)-(bin|all)\.zip", properties)
+        if not match:
+            report("BLOCKED", "Cannot identify the repository's Gradle distribution.")
+            return 2
+        version, kind = match.groups()
+        cached = sorted((cache / "wrapper/dists" / ("gradle-" + version + "-" + kind)).glob("*/gradle-" + version + "/bin/gradle"))
+        if not cached:
+            report("BLOCKED", "Gradle {} is not cached under {}; offline check cannot start.".format(version, cache))
+            return 2
+        command = [str(cached[0]), "--offline", "--no-daemon", "--console=plain"]
+        label = "offline cached Gradle " + version
+    command.extend(["-Dorg.gradle.java.installations.auto-download=false", "-Pandroid.builder.sdkDownload=false"])
     command.extend(tasks or ANDROID_TASKS)
-    report("INFO", "Android JDK {}, offline Gradle {}; using existing cache {}.".format(java_major(home), version, cache))
-    report("LIMIT", "Build/JVM/lint do not run device tests; use android-instrumentation on an isolated emulator. Device and real-model acceptance remain separate.")
+    report("INFO", "Android JDK {}; {}; cache {}.".format(java_major(home), label, cache))
+    report("LIMIT", "Build/JVM/lint are code checks only. Functional and real-model acceptance belongs to the user on a physical device; no emulator is required.")
     try:
         result = subprocess.run(command, cwd=str(ROOT), env=env)
     except OSError as exc:
@@ -265,9 +299,74 @@ def android(gradle_user_home=None, tasks=None):
     return 0
 
 
+def run_profile(mode, base=None, head="HEAD", part=None, ci=False, python=None, gradle_user_home=None):
+    import verification_plan as selection
+    base_sha, head_sha, paths = selection.changed_paths(ROOT, base, head, working=not ci)
+    if ci and (selection.git(ROOT, "status", "--porcelain", "--untracked-files=no")
+               or head_sha != os.environ.get("GITHUB_SHA")):
+        report("BLOCKED", "CI source is dirty or does not match GITHUB_SHA.")
+        return 2
+    plan = selection.plan_for(paths, mode, ROOT)
+    report("INFO", json.dumps(plan, ensure_ascii=False))
+    if plan["errors"]:
+        report("BLOCKED", "; ".join(plan["errors"]))
+        return 2
+    result = subprocess.run(["git", "diff", "--check", base_sha, head_sha, "--"], cwd=ROOT)
+    if result.returncode:
+        return 1
+    if not ci:
+        result = subprocess.run(["git", "diff", "--check", "HEAD", "--"], cwd=ROOT)
+        if result.returncode:
+            return 1
+    for name in plan["syntax_files"]:
+        if part == "android" or (part is not None and (part == "backend") != name.startswith("backend/")):
+            continue
+        path = ROOT / name
+        if path.is_file():
+            ast.parse(path.read_text(encoding="utf-8"), filename=name)
+    if part in (None, "host") and plan["host"]:
+        if plan["host_all"]:
+            command = [sys.executable, "-m", "unittest", "discover", "-s", "scripts/tests", "-v"]
+            cwd = ROOT
+        elif plan["host_tests"]:
+            command = [sys.executable, "-m", "unittest", "-v", *plan["host_tests"]]
+            cwd = ROOT / "scripts/tests"
+        else:
+            command = None
+        if command:
+            result = subprocess.run(command, cwd=cwd)
+            if result.returncode: return 1
+    if part in (None, "backend") and plan["backend"]:
+        if plan["backend_all"]:
+            code = backend_syntax()
+            if code: return code
+        if plan["backend_smoke"]:
+            code = backend_smoke(python)
+            if code: return code
+        if plan["backend_all"] or plan["backend_tests"]:
+            code = backend_smoke(python, tests=True, modules=None if plan["backend_all"] else plan["backend_tests"])
+            if code: return code
+    if part in (None, "android") and plan["android"]:
+        tasks = list(ANDROID_TASKS) if plan["android_all"] else [":app:assembleDebug"]
+        if not plan["android_all"] and plan["jvm_tests"]:
+            tasks.append(":app:testDebugUnitTest")
+            for test in plan["jvm_tests"]:
+                tasks.extend(("--tests", test))
+        code = android(gradle_user_home, tasks, ci=True) if ci else android(gradle_user_home, tasks)
+        if code: return code
+    report("PASS", mode + " selected code checks completed. Unselected suites NOT RUN; emulator NOT RUN; functional acceptance " + plan["user_acceptance"] + ".")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=("backend", "backend-syntax", "backend-smoke", "backend-tests", "android", "android-test-apks", "android-instrumentation", "_backend-smoke", "_backend-tests"))
+    parser.add_argument("check", choices=("minimal", "major", "backend", "backend-syntax", "backend-smoke", "backend-tests", "android", "android-test-apks", "android-instrumentation", "_backend-smoke", "_backend-tests"))
+    parser.add_argument("--base", help="Task diff base; otherwise EVOLVE_VERIFY_BASE or merge-base with origin/main")
+    parser.add_argument("--head", default="HEAD")
+    parser.add_argument("--part", choices=("host", "backend", "android"))
+    parser.add_argument("--ci", action="store_true")
+    parser.add_argument("--backend-test", action="append", help="Explicit backend module/class/method selector")
+    parser.add_argument("--allow-emulator", action="store_true", help="Explicit optional diagnostic only, never required for delivery")
     parser.add_argument("--python", help="Existing backend Python; otherwise EVOLVE_VERIFY_PYTHON, local .venv, then current Python")
     parser.add_argument("--gradle-user-home", help="Existing Gradle cache; no distribution or dependency downloads")
     parser.add_argument("--tasks", nargs="+", choices=ANDROID_TASKS, help="Subset of the three permitted Android checks")
@@ -275,12 +374,21 @@ def main():
     parser.add_argument("--artifacts", type=Path, help="Device evidence parent directory")
     parser.add_argument("--api-level", type=int, default=36, help="Required emulator API")
     args = parser.parse_args()
+    if args.check in ("minimal", "major"):
+        try:
+            return run_profile(args.check, args.base, args.head, args.part, args.ci, args.python, args.gradle_user_home)
+        except SyntaxError as error:
+            report("FAIL", str(error))
+            return 1
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            report("BLOCKED", str(error))
+            return 2
     if args.check == "backend-syntax":
         return backend_syntax()
     if args.check == "backend-smoke":
         return backend_smoke(args.python)
     if args.check == "backend-tests":
-        return backend_smoke(args.python, tests=True)
+        return backend_smoke(args.python, tests=True, modules=args.backend_test)
     if args.check == "backend":
         result = backend_syntax()
         return result if result else backend_smoke(args.python)
@@ -289,6 +397,9 @@ def main():
     if args.check == "android-test-apks":
         return android(args.gradle_user_home, ANDROID_TEST_TASKS)
     if args.check == "android-instrumentation":
+        if not args.allow_emulator:
+            report("BLOCKED", "Emulator diagnostics are disabled by default; require explicit user request and --allow-emulator.")
+            return 2
         from verify_instrumentation import verify
         return verify(args.serial, args.artifacts, args.api_level)
     try:
