@@ -18,6 +18,23 @@ public class ModelsJsonTest {
             .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .create();
 
+    @Test
+    public void leaderboardParsesOwnRankAndFractionalVolume() {
+        Models.Leaderboard board = GSON.fromJson(
+                "{\"period\":\"week\",\"offset\":0,\"start\":\"2026-12-07\",\"end\":\"2026-12-13\","
+                        + "\"participants\":2,\"my_rank\":1,\"entries\":[{\"rank\":1,\"name\":\"测试\","
+                        + "\"volume\":30.75,\"sets\":1,\"sessions\":1,\"is_me\":true}]}",
+                Models.Leaderboard.class);
+        assertEquals(Integer.valueOf(1), board.myRank);
+        assertEquals(30.75, board.entries.get(0).volume, 0);
+        assertTrue(board.entries.get(0).isMe);
+        assertEquals("2026-12-07", board.start);
+        Models.Leaderboard empty = GSON.fromJson("{\"period\":\"day\",\"my_rank\":null,\"entries\":[]}",
+                Models.Leaderboard.class);
+        assertNull(empty.myRank);
+        assertTrue(empty.entries.isEmpty());
+    }
+
     @Test public void shortReportAndHostReviewFieldsParse() {
         Models.Report report = GSON.fromJson("{\"status\":\"ready\",\"content\":\"简报\",\"details\":\"事实明细\","
                 + "\"coach_job_id\":7,\"review\":{\"id\":7,\"status\":\"ready\","

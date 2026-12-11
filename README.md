@@ -10,7 +10,7 @@
 
 [下载安装](#安装与首次使用) · [功能预览](#界面预览) · [拍照记餐](#拍照估算饮食) · [本地开发](#本地开发) · [部署文档](docs/development.md#部署到-google-cloud) · [更新计划](https://github.com/lyclccylcq/Evolve-docs)
 
-> **1.19 / versionCode 21**：训练后生成三项简报，同时根据实际表现、资料和器材复核后续计划。查看[版本记录](CHANGELOG.md)；线上分发状态与校验在[发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)维护。
+> **1.20 / versionCode 22**：新增日／周／月训练容量榜单，仅显示本期实际记过组的用户；同容量并列并标出自己的排名。查看[版本记录](CHANGELOG.md)；线上分发状态与校验在[发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)维护。
 
 ## 核心功能
 
@@ -34,6 +34,10 @@
 - **采用下次目标**：根据已记录的组、RPE 和一致的训练处方按规则判断；报告文字本身不会直接成为新目标。
 
 具体规则与验收见[稳定训练说明](docs/verification/stable-training.md)与[训练简报及计划复核](docs/verification/coach-plan-review.md)。长期 AI 记忆仍在后续计划中。
+
+## 训练榜单
+
+从「统计」右上角打开榜单，按日／周／月查看训练总容量（已记录各组重量 × 次数，单位 kg）。仅显示所选周期内记过组的用户，同容量并列并标出自己的排名；周从周一开始，支持往期查看和下拉刷新。自重与计时项目不折算重量。
 
 ## 界面预览
 

@@ -17,7 +17,7 @@ from fastapi.concurrency import run_in_threadpool  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
 
-from . import ai, chat_photo, clock, coach_review, db, equipment, guides, meal_photo, services as svc, stats, training_review as review, users  # noqa: E402
+from . import ai, chat_photo, clock, coach_review, db, equipment, guides, leaderboard, meal_photo, services as svc, stats, training_review as review, users  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 
@@ -465,6 +465,15 @@ def get_stats(period: str = "week", offset: int = 0) -> dict:
     sessions = stats.sessions_in(period, offset)
     ai.ensure_calories(sessions)
     return stats.summarize(period, offset, sessions) | {"body": stats.body_type(svc.get_profile())}
+
+
+@api.get("/leaderboard")
+def get_leaderboard(period: str = "week", offset: int = 0) -> dict:
+    """只返回有实际训练记录的用户昵称和汇总；沿用已认证请求的时区。"""
+    try:
+        return leaderboard.summarize(period, offset)
+    except leaderboard.Unavailable as e:
+        raise HTTPException(503, str(e)) from None
 
 
 @api.get("/stats/activity")

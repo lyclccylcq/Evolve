@@ -35,6 +35,17 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:text="饮食"
                     android:textAppearance="@style/TextAppearance.Evolve.Display" />
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/leaderboard_button"
+                    style="@style/Widget.Evolve.Button.Text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/leaderboard_entry" />
             </LinearLayout>
 
             <com.google.android.material.chip.ChipGroup

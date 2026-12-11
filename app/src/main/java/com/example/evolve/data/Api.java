@@ -94,6 +94,10 @@ public interface Api {
     @GET("stats")
     Call<Models.Stats> stats(@Query("period") String period, @Query("offset") int offset);
 
+    /** 有实际训练记录的用户，按容量排名；period: day / week / month */
+    @GET("leaderboard")
+    Call<Models.Leaderboard> leaderboard(@Query("period") String period, @Query("offset") int offset);
+
     /** 训练打卡图：近一年每天的训练情况 */
     @GET("stats/activity")
     Call<Models.Activity> activity();

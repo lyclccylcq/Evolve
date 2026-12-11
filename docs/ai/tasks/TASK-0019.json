@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0019",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "Release 1.20: training volume leaderboard",
+  "objective": "Port the reviewed training-volume leaderboard onto the live 1.19 baseline, commit and push it, deploy the additive backend and publish the signed 1.20 / code 22 APK under the user instruction 提交部署吧.",
+  "architecture": [
+    "Codex directly implements while Claude is suspended. Use clean codex/training-leaderboard-1-20 at cdfc034f84ce03134261f27116251c0fbe6f07ba (live 1.19), migrate only the task feature diff and preserve primary checkout changes. The original task number in the stale 1.17 checkout collides with an existing photo-meal task, so the release uses TASK-0019.",
+    "GET /api/leaderboard reuses stats.period_range and the requesting device timezone. Week starts Monday; month is calendar month. Session.date assigns all recorded sets, including late additions, to the training date just like existing stats.",
+    "Read-only aggregate registered accounts and the configured owner without changing any other user DB context, initializing peers or scanning orphan databases. Empty/unlogged/cancelled sessions do not qualify; zero-weight recorded sets qualify with zero volume.",
+    "Return only nickname, volume, set/session counts, competition rank and is_me. Never return account IDs, DB paths, credentials, profiles or individual records. Equal volumes share rank with stable ordering.",
+    "Add a Stats entry to a dedicated Android leaderboard with day/week/month chips, previous/current period navigation, own rank, refresh, explicit loading/empty/error states and stale-request/lifecycle protection.",
+    "User explicitly authorized commit and deployment on 2026-12-11. Publish the additive backend and signed 1.20/code 22 APK, retain prior code/package for rollback and verify public health, missing-token rejection and complete APK hashes without reading real records. No standing merge authorization is added."
+  ],
+  "non_goals": [
+    "Automatic main merge, frozen membership snapshots, all-time/year rankings, AI calls, schema migrations, personal training/diet data access or resuming Claude dispatch."
+  ],
+  "allowed_paths": [
+    "backend/app/db.py",
+    "backend/app/leaderboard.py",
+    "backend/app/main.py",
+    "backend/tests/test_leaderboard.py",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/ui/StatsFragment.java",
+    "app/src/main/java/com/example/evolve/ui/LeaderboardActivity.java",
+    "app/src/main/res/layout/fragment_stats.xml",
+    "app/src/main/res/layout/activity_leaderboard.xml",
+    "app/src/main/res/layout/item_leaderboard.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "app/src/androidTest/java/com/example/evolve/ui/LeaderboardTest.java",
+    "README.md",
+    "docs/verification/training-leaderboard.md",
+    "app/build.gradle.kts",
+    "CHANGELOG.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Actual set volume is summed across sessions/exercises by calendar day/week/month; empty, cancelled, out-of-period and unregistered accounts are excluded, with no fabricated entries.",
+      "verification": "Isolated multi-user backend regressions including active/completed sessions, zero weight, deleted records and date boundaries."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Ranks descend by exact displayed volume; ties share rank; owner and current user are handled; private fields/individual data never leave the authenticated aggregate route.",
+      "verification": "API auth, response allowlist, tie/precision and current-account regressions."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Cross-user reads are read-only, do not initialize missing databases, do not migrate peers or change the active request database, and reject unavailable data instead of silently publishing partial rankings.",
+      "verification": "File hashes, missing/legacy DB fixtures, corrupt DB failure and post-request profile isolation tests."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Stats opens a leaderboard with day/week/month, selected dates, own rank, refresh, empty/error/retry, and no stale data during fast changes or lifecycle recreation.",
+      "verification": "Android build/JVM/lint and synthetic emulator instrumentation/visual checks when environment supports them; physical-device validation separately reported."
+    },
+    {
+      "id": "AC-5",
+      "requirement": "Committed/pushed source preserves 1.19 features, production backend matches source, and signed 1.20/code22 APK matches prior signer and public metadata/hash; current real user data/configuration is not exported or modified by management tools.",
+      "verification": "Fresh-baseline checks, exact-head CI, source/APK manifests and authenticated-free public release checks with retained rollback."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py backend",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/verify_project.py backend-tests",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/verify_project.py android",
+      "required": true
+    },
+    {
+      "id": "CHECK-4",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-5",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Peers are aggregated synchronously for the current small invited group; larger-scale deployments would need an aggregate store.",
+    "Zero-weight/time-based exercises add zero kg; the UI explicitly explains the weight × reps metric.",
+    "Real device and production deployment require their own evidence; no real user data is used."
+  ],
+  "rollback": "Remove the new endpoint/activity and Stats entry. No database migration or persistent aggregate data to roll back.",
+  "review_budget": {
+    "max_diff_bytes": 120000
+  }
+}

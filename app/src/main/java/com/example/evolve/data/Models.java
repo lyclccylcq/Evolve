@@ -333,6 +333,28 @@ public final class Models {
         public double volume;
     }
 
+    public static class Leaderboard {
+        public String period;
+        public int offset;
+        public String title;
+        public String subtitle;
+        public String start;
+        public String end;
+        public String timezone;
+        public int participants;
+        public Integer myRank;
+        public List<LeaderboardEntry> entries = new ArrayList<>();
+    }
+
+    public static class LeaderboardEntry {
+        public int rank;
+        public String name;
+        public double volume;
+        public int sets;
+        public int sessions;
+        public boolean isMe;
+    }
+
     public static class Stats {
         public String period;
         public int offset;

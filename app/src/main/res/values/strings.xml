@@ -8,4 +8,27 @@
     <string name="chat_photo_retake">重拍</string>
     <string name="chat_photo_remove">移除</string>
     <string name="chat_photo_processing">正在准备照片…</string>
+    <string name="leaderboard_entry">榜单</string>
+    <string name="leaderboard_title">训练榜单</string>
+    <string name="leaderboard_day">日榜</string>
+    <string name="leaderboard_week">周榜</string>
+    <string name="leaderboard_month">月榜</string>
+    <string name="leaderboard_back">返回</string>
+    <string name="leaderboard_previous">上一期</string>
+    <string name="leaderboard_next">下一期</string>
+    <string name="leaderboard_loading">正在加载榜单…</string>
+    <string name="leaderboard_retry">重试</string>
+    <string name="leaderboard_mine">我的排名</string>
+    <string name="leaderboard_unranked">暂未上榜</string>
+    <string name="leaderboard_unranked_hint">本期记录训练组后即可上榜</string>
+    <string name="leaderboard_rank_number">第 %1$d 名</string>
+    <string name="leaderboard_people">%1$s · %2$d 人上榜</string>
+    <string name="leaderboard_records">%1$d 次训练 · %2$d 组</string>
+    <string name="leaderboard_my_records">%1$s kg · %2$d 组</string>
+    <string name="leaderboard_me">我</string>
+    <string name="leaderboard_unit">kg</string>
+    <string name="leaderboard_empty">本期还没有训练记录</string>
+    <string name="leaderboard_rules">按已记录各组的重量 × 次数累计（kg），同容量并列。仅显示本期记过组的用户；自重与计时项目不折算重量。</string>
+    <string name="leaderboard_timezone">%1$s · 按训练日期统计</string>
+    <string name="leaderboard_incomplete">榜单数据不完整，请重试</string>
 </resources>

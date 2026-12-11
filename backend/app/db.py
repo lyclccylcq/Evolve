@@ -19,6 +19,12 @@ def use(path: str) -> None:
     """之后这个请求（包括它的后台任务）里的 connect() 都连到 path"""
     _current.set(path)
 
+
+def current_path() -> str:
+    """当前请求绑定的数据库路径；跨用户只读统计用它识别自己，不切换请求上下文。"""
+    return _current.get()
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profile (
     id   INTEGER PRIMARY KEY CHECK (id = 1),
