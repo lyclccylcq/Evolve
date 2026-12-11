@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0019",
-  "spec_version": 2,
+  "spec_version": 3,
   "status": "READY",
   "title": "Release 1.20: training volume leaderboard",
   "objective": "Port the reviewed training-volume leaderboard onto the live 1.19 baseline, commit and push it, deploy the additive backend and publish the signed 1.20 / code 22 APK under the user instruction 提交部署吧.",
@@ -11,7 +11,8 @@
     "Read-only aggregate registered accounts and the configured owner without changing any other user DB context, initializing peers or scanning orphan databases. Empty/unlogged/cancelled sessions do not qualify; zero-weight recorded sets qualify with zero volume.",
     "Return only nickname, volume, set/session counts, competition rank and is_me. Never return account IDs, DB paths, credentials, profiles or individual records. Equal volumes share rank with stable ordering.",
     "Add a Stats entry to a dedicated Android leaderboard with day/week/month chips, previous/current period navigation, own rank, refresh, explicit loading/empty/error states and stale-request/lifecycle protection.",
-    "User explicitly authorized commit and deployment on 2026-12-11. Publish the additive backend and signed 1.20/code 22 APK, retain prior code/package for rollback and verify public health, missing-token rejection and complete APK hashes without reading real records. No standing merge authorization is added."
+    "User explicitly authorized commit and deployment on 2026-12-11. Publish the additive backend and signed 1.20/code 22 APK, retain prior code/package for rollback and verify public health, missing-token rejection and complete APK hashes without reading real records. No standing merge authorization is added.",
+    "Register LeaderboardTest in the existing core device suite; the inventory contract continues to require every instrumented business class, including the six new leaderboard cases."
   ],
   "non_goals": [
     "Automatic main merge, frozen membership snapshots, all-time/year rankings, AI calls, schema migrations, personal training/diet data access or resuming Claude dispatch."
@@ -35,7 +36,8 @@
     "README.md",
     "docs/verification/training-leaderboard.md",
     "app/build.gradle.kts",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "scripts/verify_instrumentation.py"
   ],
   "worker_context": [],
   "review_mode": "full",
@@ -90,6 +92,11 @@
     {
       "id": "CHECK-5",
       "command": "git diff --check",
+      "required": true
+    },
+    {
+      "id": "CHECK-6",
+      "command": "python3 -m unittest discover -s scripts/tests -v",
       "required": true
     }
   ],
