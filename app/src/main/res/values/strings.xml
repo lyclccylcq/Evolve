@@ -28,7 +28,7 @@
     <string name="leaderboard_me">我</string>
     <string name="leaderboard_unit">kg</string>
     <string name="leaderboard_empty">本期还没有训练记录</string>
-    <string name="leaderboard_rules">按已记录各组的重量 × 次数累计（kg），同容量并列。仅显示本期记过组的用户；自重与计时项目不折算重量。</string>
+    <string name="leaderboard_rules">按已记录各组的重量 × 次数累计（kg），同容量并列。周／月榜包含未训练用户（0 kg），日榜仅显示所选日期记过组的用户；自重与计时项目不折算重量。</string>
     <string name="leaderboard_timezone">%1$s · 按训练日期统计</string>
     <string name="leaderboard_incomplete">榜单数据不完整，请重试</string>
 </resources>

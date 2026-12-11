@@ -78,19 +78,100 @@ class LeaderboardTest(unittest.TestCase):
         self.assertEqual(leaderboard.summarize("week")["entries"][0]["volume"], 2460)
         self.assertEqual(leaderboard.summarize("month")["entries"][0]["volume"], 2460)
 
-    def test_excludes_unlogged_cancelled_historical_only_and_removed_accounts(self):
+    def test_daily_excludes_unlogged_cancelled_historical_only_and_removed_accounts(self):
         for name in ("empty", "cancelled", "old", "missing"):
             self.account(name)
         self.session(Path(users.db_path("empty")), "2026-12-11")
         self.session(Path(users.db_path("cancelled")), "2026-12-11", [(100, 10)], status="cancelled")
         self.session(Path(users.db_path("old")), "2026-11-30", [(100, 10)])
         self.session(Path(users.db_path("removed")), "2026-12-11", [(999, 99)])
-        self.assertEqual(leaderboard.summarize("month")["entries"], [])
+        self.assertEqual(leaderboard.summarize("day")["entries"], [])
         self.assertFalse(Path(users.db_path("missing")).exists())
         zero = self.account("zero", "徒手训练者")
         self.session(zero, "2026-12-11", [(0, 30)])
         row = leaderboard.summarize("day")["entries"][0]
         self.assertEqual((row["volume"], row["sets"]), (0, 1))
+
+    def test_week_month_include_current_untrained_accounts_and_zero_ties(self):
+        active = self.account("active", "活跃")
+        self.session(active, "2026-12-11", [(60, 8)])
+        old = self.account("old", "历史训练者")
+        self.session(old, "2026-11-30", [(100, 10)])
+        empty = self.account("empty", "只开训未记组")
+        self.session(empty, "2026-12-11")
+        cancelled = self.account("cancelled", "只取消过训练")
+        self.session(cancelled, "2026-12-11", [(99, 99)], status="cancelled")
+        future = self.account("future", "未来日期")
+        self.session(future, "2026-12-12", [(99, 99)])
+        bodyweight = self.account("bodyweight", "徒手训练者")
+        self.session(bodyweight, "2026-12-11", [(0, 30)])
+        missing = self.account("missing", "还未训练")
+        self.session(Path(users.db_path("removed")), "2026-12-11", [(999, 99)])
+        before = {path: hashlib.sha256(path.read_bytes()).digest()
+                  for path in (active, old, empty, cancelled, future, bodyweight, self.owner)}
+        db.use(str(missing))
+        for period in ("week", "month"):
+            with self.subTest(period=period):
+                board = leaderboard.summarize(period)
+                rows = {row["name"]: row for row in board["entries"]}
+                self.assertEqual(board["participants"], 8)
+                self.assertEqual(set(rows), {"活跃", "历史训练者", "只开训未记组", "只取消过训练",
+                                             "未来日期", "徒手训练者", "还未训练", "主用户"})
+                self.assertEqual((rows["活跃"]["rank"], rows["活跃"]["volume"]), (1, 480))
+                for name in set(rows) - {"活跃"}:
+                    self.assertEqual((rows[name]["rank"], rows[name]["volume"]), (2, 0))
+                    expected = (1, 1) if name == "徒手训练者" else (0, 0)
+                    self.assertEqual((rows[name]["sets"], rows[name]["sessions"]), expected)
+                self.assertEqual(board["my_rank"], 2)
+                self.assertEqual([row["name"] for row in board["entries"] if row["is_me"]], ["还未训练"])
+                self.assertEqual(db.current_path(), str(missing))
+                self.assertFalse(missing.exists())
+        for path, digest in before.items():
+            self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), digest)
+
+    def test_all_untrained_users_share_first_rank_in_current_and_previous_week_month(self):
+        missing = self.account("missing", "未初始化")
+        empty = self.account("empty", "空训练")
+        self.session(empty, "2026-12-11")
+        for period in ("week", "month"):
+            for offset in (0, -1):
+                with self.subTest(period=period, offset=offset):
+                    board = leaderboard.summarize(period, offset)
+                    self.assertEqual(board["participants"], 3)
+                    self.assertEqual(board["my_rank"], 1)
+                    self.assertEqual([row["rank"] for row in board["entries"]], [1, 1, 1])
+                    for row in board["entries"]:
+                        self.assertEqual((row["volume"], row["sets"], row["sessions"]), (0, 0, 0))
+        day = leaderboard.summarize("day")
+        self.assertEqual(day["participants"], 0)
+        self.assertIsNone(day["my_rank"])
+        self.assertFalse(missing.exists())
+
+    def test_api_current_user_without_training_gets_week_month_rank_only(self):
+        active = self.account("active", "活跃")
+        self.session(active, "2026-12-11", [(60, 8)])
+        self.account("bob", "小博")
+        unused = self.account("unused", "未使用")
+        real_bind = clock.bind
+        headers = {"Authorization": "Bearer token-bob", "X-Timezone": "Asia/Shanghai"}
+        with mock.patch.object(clock, "bind", side_effect=lambda zone: real_bind(zone, NOW)), TestClient(main.app) as client:
+            for period in ("week", "month"):
+                response = client.get("/api/leaderboard?period=" + period, headers=headers)
+                self.assertEqual(response.status_code, 200)
+                board = response.json()
+                self.assertEqual(board["participants"], 4)
+                self.assertEqual(board["my_rank"], 2)
+                mine = next(row for row in board["entries"] if row["is_me"])
+                self.assertEqual((mine["name"], mine["volume"], mine["sets"], mine["sessions"]), ("小博", 0, 0, 0))
+                self.assertEqual(set(mine), {"name", "volume", "sets", "sessions", "is_me", "rank"})
+            day = client.get("/api/leaderboard?period=day", headers=headers).json()
+            self.assertEqual(day["participants"], 1)
+            self.assertIsNone(day["my_rank"])
+            self.assertFalse(any(row["is_me"] for row in day["entries"]))
+            prior = client.get("/api/leaderboard?period=month&offset=-1", headers=headers).json()
+            self.assertEqual(prior["my_rank"], 1)
+            self.assertEqual(prior["participants"], 4)
+        self.assertFalse(unused.exists())
 
     def test_precision_ties_owner_and_current_user(self):
         alice, bob = self.account("alice", "A"), self.account("bob", "B")
@@ -139,6 +220,9 @@ class LeaderboardTest(unittest.TestCase):
         with db_context(alice):
             svc.delete_session(sid)
         self.assertEqual(leaderboard.summarize("day")["entries"], [])
+        week = leaderboard.summarize("week")
+        self.assertEqual(week["participants"], 2)
+        self.assertTrue(all(row["volume"] == row["sets"] == row["sessions"] == 0 for row in week["entries"]))
 
     def test_peer_reads_do_not_change_files_or_migrate_legacy_schema(self):
         alice, legacy = self.account("alice"), self.account("legacy")
@@ -152,7 +236,7 @@ class LeaderboardTest(unittest.TestCase):
                                "INSERT INTO session VALUES(1, '2026-12-11', 'done');"
                                "INSERT INTO session_exercise VALUES(1, 1); INSERT INTO set_log VALUES(1, 10, 10);")
         before = {p: hashlib.sha256(p.read_bytes()).digest() for p in (alice, legacy)}
-        self.assertEqual(leaderboard.summarize("week")["participants"], 2)
+        self.assertEqual(leaderboard.summarize("week")["participants"], 3)
         self.assertEqual(db.current_path(), str(self.owner))
         for path, digest in before.items():
             self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), digest)
@@ -164,8 +248,9 @@ class LeaderboardTest(unittest.TestCase):
         bad.parent.mkdir(exist_ok=True)
         bad.write_bytes(b"synthetic corrupt SQLite")
         self.session(self.owner, "2026-12-11", [(60, 8)])
-        with self.assertRaises(leaderboard.Unavailable):
-            leaderboard.summarize("day")
+        for period in ("day", "week", "month"):
+            with self.subTest(period=period), self.assertRaises(leaderboard.Unavailable):
+                leaderboard.summarize(period)
         with TestClient(main.app) as client:
             response = client.get("/api/leaderboard", headers={"Authorization": "Bearer synthetic-owner"})
         self.assertEqual(response.status_code, 503)

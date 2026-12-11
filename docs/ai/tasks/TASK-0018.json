@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0018",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "按用户标准限制测试范围与移除自动模拟器",
+  "objective": "日常小改仅执行相关代码检查，大版本上线前显式执行全量代码检查，功能效果由用户实机验收；不再默认运行模拟器或为流程改动启动全套业务测试。",
+  "architecture": [
+    "Independent branch based on main cdfc034; keep report PR #6 separate and preserve all existing user work. Codex implements directly; Claude dispatch remains paused.",
+    "Provide one shared minimal/major change planner and trusted verifier entry points. Minimal selects related backend/host/JVM suites and only the necessary Android compile, never unfiltered project suites. Major is explicit only and runs full code/build regressions without emulator/device tests.",
+    "Use the same planner locally and in CI; normal PR/main pushes use minimal, workflow_dispatch can explicitly select major. A single required verification job validates planned jobs and never treats a failed/required-but-skipped job as a pass.",
+    "Retain offline backend isolation, exact commit evidence, error propagation and protected plan/auth assertions. Existing emulator tooling remains optional diagnostic only and requires explicit opt-in, outside ordinary/release gates.",
+    "Update repository instructions, dispatcher defaults and task template so old blanket-check guidance cannot silently override this user policy. Keep formal historical task evidence.",
+    "User acceptance records separately track build/commit, 3–5 affected scenarios and pending/pass/fail. No real user data, real model QA or physical-phone control."
+  ],
+  "non_goals": [
+    "Changing product/business code, merging unrelated PRs, deploying, running full backend/JVM/device regressions for this workflow-only change, or enabling automatic merge."
+  ],
+  "allowed_paths": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "README.md",
+    ".github/workflows/checks.yml",
+    "scripts/verification_plan.py",
+    "scripts/verify_project.py",
+    "scripts/ai_dispatch.py",
+    "scripts/ai_dispatch_config.json",
+    "scripts/tests/test_verification_plan.py",
+    "scripts/tests/test_verify_project.py",
+    "scripts/tests/test_system_test_workflow.py",
+    "docs/ai/automation.md",
+    "docs/ai/templates/task.spec.json",
+    "docs/verification/testing-policy.md",
+    "docs/verification/user-acceptance-template.md",
+    "docs/verification/system-test-ci.md",
+    "docs/development.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Minimal scopes omit unrelated suites; docs-only runs no product tests; unknown scope never escalates to full automatically.",
+      "verification": "Focused planner behavior fixtures for docs, report, photo, timer, scripts, dependency/shared paths and missing coverage."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Only explicit major profile selects full code regressions; neither profile launches/emits an emulator command. Functional quality is pending user device acceptance.",
+      "verification": "Planner/runner routing checks, explicit emulator opt-in rejection, updated authoritative policy and acceptance template."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "CI, task defaults and dispatcher gates use the new policy; failure, missing expected jobs, empty selected suites or dirty/foreign source cannot be reported passed.",
+      "verification": "Targeted workflow and runner failure injection plus minimal CI on this workflow-only branch."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "This task itself uses only relevant host checks, preserves unrelated work and historical results, and documents actual performed/not-run checks.",
+      "verification": "Task scope, focused check logs, no emulator/business test execution, concise traceable delivery."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Path selection is a maintained coverage map, not a proof of behavior; unknown production paths must request explicit scope/map coverage rather than silently full-test or invent coverage.",
+    "Manual acceptance remains pending until the user reports results; compilation never substitutes for actual UI, AI output or physical vibration.",
+    "Historical completed task checklists remain evidence, not authorization to rerun retired full/emulator defaults."
+  ],
+  "rollback": "Revert this policy change only under later explicit instruction; preserve historical checks and user acceptance records. No application/database rollback required.",
+  "review_budget": {
+    "max_diff_bytes": 120000
+  }
+}

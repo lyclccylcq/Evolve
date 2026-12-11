@@ -10,7 +10,7 @@
 
 [下载安装](#安装与首次使用) · [功能预览](#界面预览) · [拍照记餐](#拍照估算饮食) · [本地开发](#本地开发) · [部署文档](docs/development.md#部署到-google-cloud) · [更新计划](https://github.com/lyclccylcq/Evolve-docs)
 
-> **1.20 / versionCode 22**：新增日／周／月训练容量榜单，仅显示本期实际记过组的用户；同容量并列并标出自己的排名。查看[版本记录](CHANGELOG.md)；线上分发状态与校验在[发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)维护。
+> **1.20.1 / versionCode 23**：周／月训练榜单纳入本期未训练的现有用户（0 kg）；日榜继续按实际记录上榜，同容量并列并标出自己的排名。查看[版本记录](CHANGELOG.md)；线上分发状态与校验在[发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)维护。
 
 ## 核心功能
 
@@ -37,7 +37,7 @@
 
 ## 训练榜单
 
-从「统计」右上角打开榜单，按日／周／月查看训练总容量（已记录各组重量 × 次数，单位 kg）。仅显示所选周期内记过组的用户，同容量并列并标出自己的排名；周从周一开始，支持往期查看和下拉刷新。自重与计时项目不折算重量。
+从「统计」右上角打开榜单，按日／周／月查看训练总容量（已记录各组重量 × 次数，单位 kg）。周／月榜包含全部现有账号，本期未训练的显示 0 kg、0 次、0 组；日榜仅显示所选日期内记过组的用户。同容量并列并标出自己的排名；周从周一开始，支持往期查看和下拉刷新。自重与计时项目不折算重量。
 
 ## 界面预览
 
@@ -124,14 +124,12 @@ cp .env.example .env
 **项目检查**（在仓库根目录执行）
 
 ```bash
-python3 scripts/verify_project.py backend --python backend/.venv/bin/python
-python3 scripts/verify_project.py backend-tests --python backend/.venv/bin/python
-python3 scripts/verify_project.py android
-python3 scripts/ai_workflow.py validate
-git diff --check
+python3 scripts/verification_plan.py --base origin/main
+python3 scripts/verify_project.py minimal --base origin/main
+# 仅明确的大版本上线前：python3 scripts/verify_project.py major
 ```
 
-后端验证使用临时数据库和模型替身；Android 检查包含构建、JVM 测试与 lint。CI 另以独立 API 36 模拟器任务执行账号、拍照饮食与提醒的[核心系统回归](docs/verification/system-test-ci.md)；真实模型效果和真机体验单独验收。当前协作按 [AGENTS.md](AGENTS.md) 的临时约定由 Codex 直接处理，Claude 派工暂停。
+按[测试标准](docs/verification/testing-policy.md)，小版本只执行相关代码检查，大版本上线前显式运行一次全量代码回归。默认流程与 CI 不跑模拟器，功能效果交用户实机验收；后端继续隔离临时数据并使用模型替身。当前协作按 [AGENTS.md](AGENTS.md) 的临时约定由 Codex 直接处理，Claude 派工暂停。
 
 ## 仓库导航
 

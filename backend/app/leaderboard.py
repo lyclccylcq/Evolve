@@ -1,4 +1,4 @@
-"""已记录训练的用户榜单。只读跨用户汇总，不加载个人训练详情，也不切换 db 上下文。"""
+"""训练容量榜单：周／月包含未训练账号，日榜按实际记录上榜。跨用户汇总只读。"""
 import hashlib
 import re
 import sqlite3
@@ -61,10 +61,14 @@ def summarize(period: str = "week", offset: int = 0) -> dict:
     rows = []
     for path, name in _accounts():
         totals = _totals(path, start, end)
-        if totals is not None:
-            rows.append({"name": name, "volume": round(totals["volume"], 2),
-                         "sets": totals["sets"], "sessions": totals["sessions"],
-                         "is_me": path == current, "_key": str(path)})
+        if totals is None:
+            if period == "day":
+                continue
+            # 小范围测试：周／月保留现有账号，没有本期记录时容量、组数和次数均为 0。
+            totals = {"volume": 0.0, "sets": 0, "sessions": 0}
+        rows.append({"name": name, "volume": round(totals["volume"], 2),
+                     "sets": totals["sets"], "sessions": totals["sessions"],
+                     "is_me": path == current, "_key": str(path)})
     rows.sort(key=lambda row: (-row["volume"], row["name"].casefold(), row["_key"]))
     previous = None
     rank = 0

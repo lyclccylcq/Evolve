@@ -5,7 +5,7 @@
   "status": "DRAFT",
   "title": "TODO: 可独立验证的 Evolve 任务",
   "objective": "TODO: 用户可观察的目标和成功标准",
-  "architecture": ["TODO: 相关 Android/后端入口、接口和数据约束"],
+  "architecture": ["TODO: 相关 Android/后端入口、接口和数据约束", "按 docs/verification/testing-policy.md 选择相关最小检查；仅用户明确指定大版本时执行 major。实机效果由用户验收，不默认模拟器。"],
   "non_goals": ["TODO: 本轮不处理的范围"],
   "allowed_paths": ["backend/app/TODO.py", "backend/tests/TODO.py"],
   "worker_context": [{"path": "backend/app/TODO.py", "start_line": 1, "end_line": 80}],
@@ -14,7 +14,7 @@
     {"id": "AC-1", "requirement": "TODO: 可判定的行为要求", "verification": "TODO: 行为测试或实际验收步骤"}
   ],
   "checks": [
-    {"id": "CHECK-1", "command": "python3 scripts/verify_project.py backend", "required": true},
+    {"id": "CHECK-1", "command": "python3 scripts/verify_project.py minimal", "required": true},
     {"id": "CHECK-2", "command": "git diff --check", "required": true}
   ],
   "risks": ["TODO: 数据兼容、运行环境与未验证集成"],

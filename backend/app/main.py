@@ -469,7 +469,7 @@ def get_stats(period: str = "week", offset: int = 0) -> dict:
 
 @api.get("/leaderboard")
 def get_leaderboard(period: str = "week", offset: int = 0) -> dict:
-    """只返回有实际训练记录的用户昵称和汇总；沿用已认证请求的时区。"""
+    """只返回昵称与训练汇总；周／月含零训练账号，日榜按记录上榜，沿用请求时区。"""
     try:
         return leaderboard.summarize(period, offset)
     except leaderboard.Unavailable as e:

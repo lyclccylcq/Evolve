@@ -161,9 +161,16 @@ class DeviceCommandDispatchTests(unittest.TestCase):
             self.assertEqual(0, verify.main())
         android.assert_called_once_with(None, (":app:assembleDebug", ":app:assembleDebugAndroidTest"))
 
+    def test_emulator_is_blocked_by_default_without_touching_device_tools(self):
+        import verify_instrumentation
+        with mock.patch.object(sys, "argv", ["verify_project.py", "android-instrumentation"]), \
+                mock.patch.object(verify_instrumentation, "verify") as device:
+            self.assertEqual(2, verify.main())
+        device.assert_not_called()
+
     def test_instrumentation_command_propagates_selected_emulator_and_failure(self):
         import verify_instrumentation
-        with (mock.patch.object(sys, "argv", ["verify_project.py", "android-instrumentation",
+        with (mock.patch.object(sys, "argv", ["verify_project.py", "android-instrumentation", "--allow-emulator",
                                              "--serial", "emulator-5556", "--api-level", "36",
                                              "--artifacts", "AI_WORK/test-evidence"]),
               mock.patch.object(verify_instrumentation, "verify", return_value=1) as device):
