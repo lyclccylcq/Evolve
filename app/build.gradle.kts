@@ -32,8 +32,8 @@ android {
         applicationId = "com.example.evolve"
         minSdk = 24
         targetSdk = 36
-        versionCode = 26
-        versionName = "1.23"
+        versionCode = 27
+        versionName = "1.24"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -94,6 +94,8 @@ dependencies {
     implementation(libs.recyclerview)
     implementation(libs.swiperefreshlayout)
     implementation(libs.retrofit)
+    implementation(libs.okhttp)
+    implementation(libs.okio)
     implementation(libs.retrofit.gson)
     testImplementation(libs.junit)
     androidTestImplementation(libs.ext.junit)

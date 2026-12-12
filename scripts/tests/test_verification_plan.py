@@ -73,6 +73,17 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(['test_ai_secrets_startup','test_apply_ai_env'],p['host_tests'])
         self.assertFalse(p['backend'] or p['android'] or p['emulator'])
 
+    def test_admission_and_auth_changes_select_isolation_body_and_image_regressions(self):
+        p=self.plan(['backend/app/admission.py','backend/app/security.py','backend/app/users.py'])
+        for suite in ['test_admission','test_security','test_day_lifecycle','test_chat_photo','test_meal_photo']:
+            self.assertIn(suite,p['backend_tests'])
+        self.assertFalse(p['backend_all'] or p['emulator'])
+
+    def test_security_workflow_and_tool_have_meaningful_host_contracts(self):
+        p=self.plan(['scripts/security_scan.py','.github/workflows/security.yml'])
+        self.assertIn('test_security_scan',p['host_tests'])
+        self.assertFalse(p['backend'] or p['android'])
+
     def test_unknown_backend_is_blocked_instead_of_expanding_to_full(self):
         p = self.plan(['backend/app/not_mapped.py'])
         self.assertTrue(p['errors'])

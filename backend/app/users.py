@@ -2,7 +2,7 @@
 
 - EVOLVE_TOKEN 对应主数据库 EVOLVE_DB（自己用的那份，也是升级前的全部数据）
 - 其他用户记在数据目录的 users.json 里，只存口令的 SHA-256；数据库是 users/<编号>.db
-- 两者都没配置时不校验口令，所有请求用主数据库（本地开发）
+- 默认需要账号认证；仅 EVOLVE_DEV_MODE=1 且未启用密钥托管时允许本地匿名开发
 - 邀请码记在 invites.json：一个码可以给几个人用，到期或人数满了就失效。
   朋友在 App 里填邀请码和名字，服务器建好用户、把口令直接发给 App
 
@@ -76,13 +76,33 @@ def db_path(name: str) -> str:
     return str(USERS_DIR / f"{name}.db")
 
 
+_UNSAFE_OWNER_TOKENS = frozenset({'change-me', 'changeme', 'password', '123456', 'admin',
+                                  'secret', 'token', 'your-token', 'your_token'})
+
+
+def unsafe_owner_token(value):
+    return value.strip().lower() in _UNSAFE_OWNER_TOKENS
+
+
+def development_mode():
+    return os.environ.get('EVOLVE_DEV_MODE', '') == '1'
+
+
+def validate_configuration():
+    if OWNER_TOKEN and unsafe_owner_token(OWNER_TOKEN):
+        raise RuntimeError('账号口令仍是公开示例值，请生成独立随机口令')
+    if not OWNER_TOKEN and not load():
+        if not development_mode() or os.environ.get('EVOLVE_AI_CONFIG_KEYS', '').strip():
+            raise RuntimeError('请配置账号口令；无密钥托管的本地开发可显式设置 EVOLVE_DEV_MODE=1')
+
+
 def resolve(token: str) -> str | None:
     """口令对应的数据库文件；口令不对返回 None"""
     users = load()
     if not OWNER_TOKEN and not users:
         # Credential custody cannot share the anonymous local-development database.
-        return None if os.environ.get("EVOLVE_AI_CONFIG_KEYS", "").strip() else DB_PATH
-    if OWNER_TOKEN and hmac.compare_digest(token, OWNER_TOKEN):
+        return DB_PATH if development_mode() and not os.environ.get("EVOLVE_AI_CONFIG_KEYS", "").strip() else None
+    if OWNER_TOKEN and not unsafe_owner_token(OWNER_TOKEN) and hmac.compare_digest(token, OWNER_TOKEN):
         return DB_PATH
     digest = _hash(token)
     for name, info in users.items():

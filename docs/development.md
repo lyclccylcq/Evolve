@@ -12,7 +12,7 @@
 | Java | 使用 JDK 17 或 21 运行 Gradle，源码兼容 Java 11 |
 | 构建 | Gradle Wrapper 8.13、Android Gradle Plugin 8.11.2 |
 | 后端 | Python、FastAPI、SQLite；CI 使用 Python 3.13 |
-| AI 接入 | OpenAI Responses API；教练需要工具调用，照片功能还需要图像输入 |
+| AI 接入 | 用户个人 Responses / Chat Completions 兼容 API；教练需要工具调用，照片功能还需要图像输入 |
 
 依赖版本以 [Android 配置](../app/build.gradle.kts)和[后端依赖](../backend/requirements.txt)为准。
 
@@ -23,26 +23,30 @@
 ```bash
 cd backend
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip --isolated install --index-url https://pypi.org/simple --upgrade 'pip>=26.2.0'
+.venv/bin/python -m pip --isolated install --index-url https://pypi.org/simple -r requirements.txt
 cp .env.example .env
 ```
 
-在本机的 `.env` 中填写配置，再启动：
+在本机的 `.env` 中填写独立随机账号口令（样例中为空值，不能直接登录）。可以自己运行 `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` 生成，再启动：
 
 ```bash
-.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 | 配置项 | 作用 |
 | --- | --- |
 | `EVOLVE_AI_CONFIG_KEYS` | 独立的 Fernet 加密密钥环，逗号分隔、首项加密；用于保存各账号的个人 AI 配置，不是模型服务的 API Key |
-| `EVOLVE_TOKEN` | 主账号访问口令，本地 App 使用同一口令登录 |
+| `EVOLVE_TOKEN` | 独立随机主账号口令；空值默认拒绝启动，常见示例值也会拒绝 |
+| `EVOLVE_DEV_MODE` | 仅本地显式设置为 `1` 时，允许无账号且无加密托管的匿名开发；默认关闭 |
 | `EVOLVE_DB` | 主数据库路径，默认 `backend/evolve.db`（从 `backend` 启动时） |
 | `EVOLVE_USERS` | 可选，账号索引文件路径；默认与主数据库位于同一数据目录 |
 | `EVOLVE_RELEASES` | 可选，安装包与最新版本元数据目录 |
 | `EVOLVE_AI_DAILY_LIMIT` | 每账号每天的模型请求额度，默认 100；设为 0 表示不限 |
 
-主账号使用 `EVOLVE_DB`；其他账号使用数据目录下的 `users/<编号>.db`，账号索引保存口令哈希。未配置主口令且没有其他账号时，后端采用不校验口令的本地开发模式；共享实例应配置身份认证。App 的欢迎页仍需要填写可用口令。
+主账号使用 `EVOLVE_DB`；其他账号使用数据目录下的 `users/<编号>.db`，账号索引保存口令哈希。未配置主口令且没有其他账号时默认拒绝启动。仅显式启用 `EVOLVE_DEV_MODE=1`、没有加密主密钥托管时允许匿名本地开发；共享实例必须配置身份认证。App 的欢迎页仍需要填写可用口令。
+
+调试手机可使用 USB 反向端口映射访问只监听回环地址的后端；正式服务使用 HTTPS。不要把匿名开发模式暴露到公网。
 
 模型不可用时，已有周计划仍可用于开始训练。制定计划、教练对话、照片识别和报告等 AI 能力取决于服务端配置与额度；开训本身不调用模型。模型请求使用 `store=False`；照片处理与保存边界见 [API 参考](api.md)。
 
@@ -113,6 +117,8 @@ gcloud config set project <项目ID>
 - 主密钥填好并同步后，每位用户仍需在兼容的 1.23 客户端配置自己的 API。首次正式升级应先准备新依赖、保留旧代码和运行环境，再重启后端并验证健康、鉴权与下载；原安装脚本不提供完整回滚。
 
 部署实现以 [deploy/](../deploy/) 为准。后端更新、APK 发布与数据恢复分别执行和校验。
+
+1.24 起，新用户的五次连续失败仅锁定本机准入十分钟，不按共享 IP 或邀请码连带锁住其他人。状态保存在数据目录的独立 `admission.db`，部署工具不可因更新而删除该文件。旧客户端需升级后再用邀请码，原口令登录与训练兼容。细节见[公开前安全修复](verification/public-security.md)。
 
 ### 邀请与账号恢复
 

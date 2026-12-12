@@ -1,9 +1,8 @@
 import json
 import logging
 import os
+import sqlite3
 import threading
-import time
-from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -19,7 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler  # noqa: E402
 from pydantic import BaseModel, ConfigDict, Field, SecretStr  # noqa: E402
 
-from . import ai, ai_config, ai_protocol, chat_photo, clock, coach_review, db, equipment, guides, leaderboard, meal_photo, services as svc, stats, training_review as review, users  # noqa: E402
+from . import admission, security, ai, ai_config, ai_protocol, chat_photo, clock, coach_review, db, equipment, guides, leaderboard, meal_photo, services as svc, stats, training_review as review, users  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 
@@ -82,6 +81,7 @@ async def require_user(authorization: str = Header(default=""), x_timezone: str 
     clock.bind(zone)
 
 
+users.validate_configuration()
 db.use(db.DB_PATH)
 _prepare(db.DB_PATH)
 
@@ -96,6 +96,7 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Evolve", lifespan=lifespan)
+app.add_middleware(security.BodyLimit)
 api = FastAPI(dependencies=[Depends(require_user)])
 
 
@@ -132,12 +133,15 @@ def _ai_configuration_error(_: Request, error: ai_config.AIConfigError):
                         headers={"Cache-Control": "no-store"})
 
 
+@app.exception_handler(RequestValidationError)
 @api.exception_handler(RequestValidationError)
 async def _validation_error(request: Request, error: RequestValidationError):
     if request.url.path.rstrip("/").endswith(("/ai/config", "/ai/config/test")):
         # Default validation payloads may echo a submitted credential, even for a wrong field type.
         return JSONResponse({"detail": "AI 配置格式不正确，请检查地址、模型和 Key", "code": "ai_invalid_config"},
                             status_code=422, headers={"Cache-Control": "no-store"})
+    if request.url.path.rstrip('/').endswith('/join'):
+        return JSONResponse({'detail': '加入信息格式不正确，请检查邀请码、名字并使用新版 App'}, status_code=422)
     return await request_validation_exception_handler(request, error)
 
 
@@ -619,36 +623,33 @@ def delete_meal(meal_id: int) -> dict:
 
 
 # ---------- 邀请码加入 ----------
-# 不需要口令。猜邀请码的请求太多时暂停一会（后端在 Caddy 后面拿不到真实 IP，所以按总数算）
-
-_join_failures: deque[float] = deque()
-_join_lock = threading.Lock()
-JOIN_MAX_FAILURES = 20
-JOIN_WINDOW_SEC = 600
+# Each installation has independent, persistent admission state; no shared IP lock.
+_admission = admission.Gate(users.DATA_DIR / 'admission.db')
 
 
 class JoinBody(BaseModel):
-    code: str
-    name: str
+    model_config = ConfigDict(extra='forbid')
+    code: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=20)
+    client_id: str | None = Field(default=None, min_length=36, max_length=36,
+                                pattern=admission.ID_PATTERN)
 
 
-@app.post("/api/join")
+@app.post('/api/join')
 def join(body: JoinBody) -> dict:
-    with _join_lock:
-        now = time.monotonic()
-        while _join_failures and now - _join_failures[0] > JOIN_WINDOW_SEC:
-            _join_failures.popleft()
-        if len(_join_failures) >= JOIN_MAX_FAILURES:
-            raise HTTPException(429, "尝试次数太多，过十分钟再试")
+    if body.client_id is None:
+        raise HTTPException(426, '请升级至 1.24 或更新版本后使用邀请码加入；原账号仍可用口令登录')
     try:
-        token = users.join(body.code, body.name)
-    except users.InviteError as e:
-        with _join_lock:
-            _join_failures.append(time.monotonic())
-        raise HTTPException(400, str(e))
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    return {"token": token}
+        token = _admission.attempt(body.client_id, lambda: users.join(body.code, body.name))
+    except admission.AdmissionBlocked as error:
+        raise HTTPException(429, str(error), headers={'Retry-After': str(error.retry_after)}) from None
+    except admission.AdmissionRejected as error:
+        return JSONResponse({'detail': str(error), 'remaining_attempts': error.remaining}, status_code=400)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    except (OSError, sqlite3.Error):
+        raise HTTPException(503, '加入服务暂不可用，请稍后重试') from None
+    return {'token': token}
 
 
 # ---------- App 更新 ----------

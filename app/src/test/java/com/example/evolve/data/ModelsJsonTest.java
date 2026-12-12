@@ -127,4 +127,13 @@ public class ModelsJsonTest {
         assertTrue(GSON.toJson(request).contains("\"api_key\":\"synthetic-key\""));
     }
 
+    @org.junit.Test public void joinRequestCarriesStableAdmissionIdentity() {
+        com.google.gson.Gson gson = new com.google.gson.GsonBuilder()
+                .setFieldNamingPolicy(com.google.gson.FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create();
+        String id = "0bb32113-47b6-431d-a9de-4f21ca471011";
+        com.google.gson.JsonObject json = gson.toJsonTree(new Models.JoinRequest("ABCD-EFGH", "demo", id)).getAsJsonObject();
+        org.junit.Assert.assertEquals(id, json.get("client_id").getAsString());
+        org.junit.Assert.assertEquals("ABCD-EFGH", json.get("code").getAsString());
+        org.junit.Assert.assertEquals(3, json.size());
+    }
 }
