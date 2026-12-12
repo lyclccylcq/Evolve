@@ -50,6 +50,10 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     private ExerciseAdapter adapter;
     private Models.Today today;
     private long promptedFinishFor = -1;
+    private long focusSessionId = -1;
+    private long focusedExerciseId = -1;
+    private boolean restVisible;
+    private boolean offerFloatingOnReturn;
 
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -59,6 +63,10 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        if (savedInstanceState != null) {
+            focusSessionId = savedInstanceState.getLong("focus_session", -1);
+            focusedExerciseId = savedInstanceState.getLong("focus_exercise", -1);
+        }
         adapter = new ExerciseAdapter(new ExerciseAdapter.Listener() {
             @Override
             public void onLogSet(Models.SessionExercise exercise) {
@@ -78,6 +86,14 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         b.exerciseList.setLayoutManager(new LinearLayoutManager(requireContext()));
         b.exerciseList.setAdapter(adapter);
 
+        b.allExercisesButton.setOnClickListener(v -> showExercisePicker());
+        b.restCard.setOnClickListener(v -> openRest());
+        b.restCard.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (b != null && restVisible) {
+                int gap = Math.round(32 * getResources().getDisplayMetrics().density);
+                b.scrollContent.setPadding(0, 0, 0, v.getHeight() + gap);
+            }
+        });
         b.swipe.setOnRefreshListener(this::refresh);
         b.startButton.setOnClickListener(v -> {
             if (today != null && !today.hasProgram) {
@@ -113,6 +129,10 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         super.onResume();
         if (!isHidden()) refresh();
         TimerService.setTrainingPageVisible(!isHidden());
+        if (offerFloatingOnReturn) {
+            offerFloatingOnReturn = false;
+            if (WorkoutTimer.get().mode() == WorkoutTimer.Mode.REST) offerFloatingTimer();
+        }
     }
 
     @Override
@@ -128,6 +148,13 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     }
 
     @Override
+    public void onSaveInstanceState(@NonNull Bundle state) {
+        state.putLong("focus_session", focusSessionId);
+        state.putLong("focus_exercise", focusedExerciseId);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override
     public void onDestroyView() {
         WorkoutTimer.get().removeListener(this);
         b.restTime.stop();
@@ -140,13 +167,16 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     @Override
     public void onTimerChanged() {
         if (b == null) return;
+        boolean enteringRest = WorkoutTimer.get().mode() == WorkoutTimer.Mode.REST && !restVisible;
         renderRest();
         adapter.notifyDataSetChanged();
+        if (enteringRest && isResumed() && !isHidden()) openRest();
     }
 
     @Override
     public void onSessionUpdated(Models.Session session) {
         if (b == null || today == null) return;
+        advanceFocus(session, focusedExerciseId);
         showSession(session);
         if (allDone(session)) promptFinish(session);
     }
@@ -154,10 +184,12 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     private void renderRest() {
         WorkoutTimer timer = WorkoutTimer.get();
         boolean resting = timer.mode() == WorkoutTimer.Mode.REST;
+        restVisible = resting;
         b.restCard.setVisibility(resting ? View.VISIBLE : View.GONE);
         // 休息条浮在底部，给列表留出位置，最后一个动作不被挡住
         float density = getResources().getDisplayMetrics().density;
-        b.scrollContent.setPadding(0, 0, 0, (int) ((resting ? 120 : 24) * density));
+        int restInset = Math.max((int) (120 * density), b.restCard.getHeight() + (int) (32 * density));
+        b.scrollContent.setPadding(0, 0, 0, resting ? restInset : (int) (24 * density));
         if (!resting) {
             b.restTime.stop();
             return;
@@ -198,11 +230,16 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
 
     private void render() {
         Models.Session s = session();
+        boolean activeSession = s != null && s.isActive();
+        b.trainingState.setVisibility(activeSession ? View.VISIBLE : View.GONE);
+        b.allExercisesButton.setVisibility(activeSession && !s.exercises.isEmpty() ? View.VISIBLE : View.GONE);
+        b.nextExercise.setVisibility(View.GONE);
         b.planConflictButton.setVisibility(today.planConflicts != null && !today.planConflicts.isEmpty() ? View.VISIBLE : View.GONE);
         b.planConflictButton.setOnClickListener(v -> startActivity(PlanReviewActivity.intent(requireContext(), 0)));
         Models.PlanDay plan = today.planDay;
         String todayDate = Format.isoDate(Calendar.getInstance());
         renderWeek();
+        if (activeSession) b.weekStrip.setVisibility(View.GONE);
         b.nextButton.setVisibility(View.GONE);
 
         if (s == null) {
@@ -268,10 +305,10 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
                 b.notesText.setText(tomorrowText(plan).trim());
             }
         }
-        b.sectionLabel.setVisibility(View.VISIBLE);
+        b.sectionLabel.setVisibility(active ? View.GONE : View.VISIBLE);
         renderProgress(s);
         // 点了「完成」之后也能补记（例如力量练完才做的有氧），报告会按新记录重新生成
-        adapter.submit(s.exercises, true, active);
+        renderExercises(s);
     }
 
     private String tomorrowText(Models.PlanDay plan) {
@@ -314,8 +351,83 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
 
     private void showSession(Models.Session updated) {
         today.session = updated;
-        renderProgress(updated);
-        adapter.submit(updated.exercises, true, updated.isActive());
+        render();
+    }
+
+    private void renderExercises(Models.Session s) {
+        if (!s.isActive()) {
+            adapter.submit(s.exercises, true, false);
+            return;
+        }
+        if (focusSessionId != s.id) {
+            focusSessionId = s.id;
+            focusedExerciseId = -1;
+        }
+        Models.SessionExercise current = TrainingPresentation.focus(s.exercises, focusedExerciseId);
+        if (current == null) {
+            adapter.submit(s.exercises, true, true);
+            return;
+        }
+        focusedExerciseId = current.id;
+        adapter.submitFocused(current);
+        Models.SessionExercise next = TrainingPresentation.next(s.exercises, current.id);
+        b.nextExercise.setVisibility(next == null ? View.GONE : View.VISIBLE);
+        if (next != null) {
+            b.nextExerciseName.setText(next.name);
+            b.nextExercise.setContentDescription(getString(R.string.training_next_description, next.name));
+            b.nextExercise.setOnClickListener(v -> {
+                focusedExerciseId = next.id;
+                renderExercises(s);
+            });
+        }
+    }
+
+    private void advanceFocus(Models.Session s, long currentId) {
+        Models.SessionExercise next = TrainingPresentation.afterRecording(s.exercises, currentId);
+        if (next != null) focusedExerciseId = next.id;
+    }
+
+    private void showExercisePicker() {
+        Models.Session s = session();
+        if (s == null) return;
+        java.util.List<Models.SessionExercise> exercises = TrainingPresentation.ordered(s.exercises);
+        String[] labels = new String[exercises.size()];
+        int checked = -1;
+        for (int i = 0; i < exercises.size(); i++) {
+            Models.SessionExercise ex = exercises.get(i);
+            labels[i] = ex.name + " · " + ex.sets.size() + " / " + TrainingPresentation.targetSets(ex)
+                    + (TrainingPresentation.complete(ex) ? " ✓" : "");
+            if (ex.id == focusedExerciseId) checked = i;
+        }
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.training_picker)
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Models.Session latest = session();
+                    if (latest != null && latest.isActive()) {
+                        focusedExerciseId = exercises.get(which).id;
+                        renderExercises(latest);
+                    }
+                    dialog.dismiss();
+                })
+                .setNegativeButton("返回训练", null)
+                .show();
+    }
+
+    private void openRest() {
+        if (!isAdded() || WorkoutTimer.get().mode() != WorkoutTimer.Mode.REST) return;
+        String next = WorkoutTimer.get().restNext();
+        String detail = "";
+        Models.Session s = session();
+        if (s != null) {
+            for (Models.SessionExercise ex : s.exercises) {
+                if (next.equals(ex.name) || next.startsWith(ex.name + " 第 ")) {
+                    detail = TrainingPresentation.targetSummary(ex);
+                    break;
+                }
+            }
+        }
+        offerFloatingOnReturn = true;
+        startActivity(RestActivity.intent(requireContext(), next, detail));
     }
 
     private void start() {
@@ -349,6 +461,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         api().logSet(ex.id, new Models.SetRequest(weight, reps, rpe)).enqueue(new ApiCallback<Models.Session>(this) {
             @Override
             public void onSuccess(Models.Session updated) {
+                if (focusedExerciseId == ex.id) advanceFocus(updated, ex.id);
                 showSession(updated);
                 if (!updated.isActive()) {
                     Toast.makeText(requireContext(), "已补记，训练报告会按新记录重新生成", Toast.LENGTH_SHORT).show();
@@ -357,9 +470,11 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
                     promptFinish(updated);
                 } else if (!Kinds.isTimed(ex) && ex.restSec > 0) {
                     Models.SessionExercise current = find(updated, ex.id);
+                    boolean replacingRest = WorkoutTimer.get().mode() == WorkoutTimer.Mode.REST;
                     WorkoutTimer.get().startRest(requireContext(), ex.restSec,
                             current == null ? "" : WorkoutTimer.nextLabel(updated, current));
-                    offerFloatingTimer();
+                    // New rests enter through the listener; replacing an active rest enters here.
+                    if (replacingRest && isResumed() && !isHidden()) openRest();
                 }
             }
         });

@@ -182,8 +182,8 @@
     </style>
 
     <style name="Widget.Evolve.BottomNav" parent="Widget.Material3.BottomNavigationView">
-        <item name="backgroundTint">@color/bg</item>
-        <item name="android:background">@color/bg</item>
+        <item name="backgroundTint">@color/nav_background</item>
+        <item name="android:background">@color/nav_background</item>
         <item name="elevation">0dp</item>
         <item name="itemIconTint">@color/nav_item</item>
         <item name="itemTextColor">@color/nav_item</item>

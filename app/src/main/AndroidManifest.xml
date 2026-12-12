@@ -57,6 +57,7 @@
         <activity android:name=".ui.QuickStartActivity" android:exported="false" />
         <activity android:name=".ui.ReportActivity" />
         <activity android:name=".ui.LeaderboardActivity" android:exported="false" />
+        <activity android:name=".ui.RestActivity" android:exported="false" android:theme="@style/Theme.Evolve.Rest" />
         <activity android:name=".ui.PlanReviewActivity" android:exported="false" />
         <activity android:name=".ui.MealPhotoActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 

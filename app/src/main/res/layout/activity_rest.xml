@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/rest_bg" android:orientation="vertical">
+    <androidx.core.widget.NestedScrollView android:layout_width="match_parent"
+        android:layout_height="match_parent" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingHorizontal="24dp"
+            android:paddingTop="8dp" android:paddingBottom="28dp">
+            <com.google.android.material.button.MaterialButton android:id="@+id/back_button"
+                style="@style/Widget.Evolve.Button.Text" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_marginStart="-12dp"
+                android:minHeight="48dp" android:text="@string/rest_back"
+                android:textColor="@color/rest_ink" app:icon="@drawable/ic_arrow_back"
+                app:iconTint="@color/rest_ink" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:gravity="center"
+                android:text="@string/rest_title" android:textColor="@color/rest_ink"
+                android:textSize="24sp" android:textStyle="bold" />
+            <FrameLayout android:layout_width="match_parent" android:layout_height="288dp"
+                android:layout_marginTop="20dp">
+                <com.example.evolve.ui.RestProgressView android:id="@+id/rest_ring"
+                    android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:importantForAccessibility="no" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:gravity="center" android:orientation="vertical" android:paddingHorizontal="34dp">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="@string/rest_remaining" android:textColor="@color/rest_ink2" android:textSize="14sp" />
+                    <androidx.appcompat.widget.AppCompatTextView android:id="@+id/rest_time"
+                        android:layout_width="match_parent" android:layout_height="90dp"
+                        android:layout_marginTop="6dp" android:fontFeatureSettings="tnum"
+                        android:gravity="center" android:maxLines="1"
+                        android:textColor="@color/rest_ink" android:textSize="64sp" android:textStyle="bold"
+                        app:autoSizeTextType="uniform" app:autoSizeMinTextSize="30sp"
+                        app:autoSizeMaxTextSize="64sp" app:autoSizeStepGranularity="1sp" />
+                    <TextView android:id="@+id/rest_total" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:textColor="@color/rest_ink2" android:textSize="14sp" />
+                </LinearLayout>
+            </FrameLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="24dp" android:text="@string/rest_next"
+                android:textColor="@color/rest_ink2" android:textSize="14sp" />
+            <TextView android:id="@+id/next_label" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                android:textColor="@color/rest_ink" android:textSize="22sp" android:textStyle="bold" />
+            <TextView android:id="@+id/next_detail" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                android:textColor="@color/rest_ink2" android:textSize="16sp" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="32dp" android:orientation="horizontal">
+                <com.google.android.material.button.MaterialButton android:id="@+id/add_button"
+                    style="@style/Widget.Evolve.Button" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:minWidth="0dp"
+                    android:paddingHorizontal="8dp" android:text="@string/rest_add"
+                    android:textColor="@color/rest_ink" app:backgroundTint="@color/rest_surface"
+                    app:strokeWidth="1dp" app:strokeColor="@color/rest_ink2" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/skip_button"
+                    style="@style/Widget.Evolve.Button" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1.2"
+                    android:layout_marginStart="12dp" android:minWidth="0dp" android:paddingHorizontal="8dp"
+                    android:text="@string/rest_end" android:textColor="@color/rest_on_accent"
+                    app:backgroundTint="@color/rest_accent" />
+            </LinearLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:gravity="center"
+                android:text="@string/rest_reminder" android:textColor="@color/rest_ink2" android:textSize="13sp" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+</LinearLayout>

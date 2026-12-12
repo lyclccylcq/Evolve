@@ -1,36 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 日间：暖白 -->
-    <!-- 背景 / 卡片 / 浅色填充 -->
-    <color name="bg">#FFF6F5F2</color>
-    <color name="card">#FFFFFFFF</color>
-    <color name="fill">#FFEEECE7</color>
-    <!-- 文字：主要 / 次要 / 辅助 -->
-    <color name="ink">#FF1A1917</color>
-    <color name="ink2">#FF6B675F</color>
-    <color name="ink3">#FFA39E95</color>
-    <color name="line">#FFE5E2DC</color>
-    <!-- 主色：主按钮、选中状态、进度；日间就是近黑色 -->
-    <color name="primary">#FF1A1917</color>
-    <color name="on_primary">#FFFFFFFF</color>
-    <color name="on_primary2">#FFB5B0A7</color>
-    <!-- 强调色：热量、完成、提醒 -->
-    <color name="accent">#FFCF5F3A</color>
-    <color name="accent_soft">#FFFBE9E2</color>
-    <color name="carbs">#FFD49A34</color>
-    <color name="fat">#FF78987C</color>
-    <!-- 底部导航、聊天气泡 -->
-    <color name="nav_active">#FF1A1917</color>
-    <color name="nav_indicator">#FFEEECE7</color>
-    <color name="bubble">#FFEEECE7</color>
-
-    <!-- 训练打卡图和肌群图：GitHub 同款的绿色，0 是没练，1–4 越深练得越多 -->
-    <color name="heat_0">#FFEBEDF0</color>
-    <color name="heat_1">#FF9BE9A8</color>
-    <color name="heat_2">#FF40C463</color>
-    <color name="heat_3">#FF30A14E</color>
-    <color name="heat_4">#FF216E39</color>
-    <!-- 肌群图：不计入统计的部位（前臂、小腿前侧）和头、手、脚等轮廓 -->
-    <color name="body_muscle">#FFE4E1DB</color>
-    <color name="body_inert">#FFD3CFC7</color>
+    <!-- Approved concept 03: warm gray, charcoal and warm orange. -->
+    <color name="bg">#DEDDD5</color>
+    <color name="card">#E8E7E0</color>
+    <color name="fill">#CECEC4</color>
+    <color name="ink">#252824</color>
+    <color name="ink2">#50594F</color>
+    <color name="ink3">#596157</color>
+    <color name="line">#BFC2B7</color>
+    <color name="primary">#D97A4D</color>
+    <color name="on_primary">#192019</color>
+    <color name="on_primary2">#303A30</color>
+    <color name="accent">#954B29</color>
+    <color name="accent_soft">#DCC5B5</color>
+    <color name="carbs">#8B642A</color>
+    <color name="fat">#49684F</color>
+    <color name="nav_active">#8D4425</color>
+    <color name="nav_indicator">#DCC5B5</color>
+    <color name="nav_background">#D5D4CA</color>
+    <color name="bubble">#D0D1C6</color>
+    <color name="training_panel">#282C29</color>
+    <color name="training_panel_ink">#EEEDE5</color>
+    <color name="training_panel_secondary">#C4C8C0</color>
+    <color name="training_record">#CECEC4</color>
+    <color name="rest_bg">#1B1F1C</color>
+    <color name="rest_surface">#2B322C</color>
+    <color name="rest_ink">#EEEDE5</color>
+    <color name="rest_ink2">#BBC3B8</color>
+    <color name="rest_accent">#F08752</color>
+    <color name="rest_on_accent">#192019</color>
+    <color name="rest_track">#485149</color>
+    <color name="heat_0">#CECEC4</color>
+    <color name="heat_1">#BECCA9</color>
+    <color name="heat_2">#91AA76</color>
+    <color name="heat_3">#64834E</color>
+    <color name="heat_4">#3D5C35</color>
+    <color name="body_muscle">#CECEC4</color>
+    <color name="body_inert">#BFC2B7</color>
 </resources>
