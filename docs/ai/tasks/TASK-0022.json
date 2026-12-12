@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0022",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Rest next-set preview and direct exercise guide, 1.22 review",
+  "objective": "Implement the approved Keep-reference design improvements with Evolve warm-gray/charcoal/orange styling: show the correct next set before the rest clock and open its guide without interrupting the rest.",
+  "architecture": [
+    "Codex directly implements under the temporary Claude suspension. Preserve the primary dirty checkout. Isolated codex/rest-guide-ui starts at local 8595400 whose complete tree 8caba1d equals current remote main e778f27 (checked 2026-12-12). Local and remote commit graphs remain distinct; no force/reset or implicit publication.",
+    "RestActivity uses a compact solid next-set panel above the ring: optional existing cached exercise image, exact exercise name, set progress, target and explicit guide button. Missing cached media uses a neutral exercise glyph and does not start an AI/network prefetch.",
+    "Persist structured next-exercise metadata in WorkoutTimer with the existing rest state. Build it from the returned session after recording, including same-exercise next sets and transitions in training kind order. Never infer guide names by splitting a display label. Legacy rests keep their label without an incorrect guide link.",
+    "GuideSheet stays a bottom sheet, with rest time and close action while opened from RestActivity. The authoritative monotonic deadline and existing alarm/service delivery remain unchanged. Closing returns to the same rest, expiry dismisses the sheet, background lifecycle clears requests/windows. Handle retry, missing media, account changes and rotation safely.",
+    "Training keeps focused current exercise and actual history tokens. Replace the unexplained information glyph with an explicit guide entry; retain completed-session edits, recording, targets, selection and compact next action.",
+    "Use theme attributes for guide surfaces/text so the fixed dark rest screen also has a dark sheet in day mode. Keep approved flat fills, readable secondary text and orange accent; no Keep assets, bright white header or decorative blurred dividers.",
+    "Only minimal affected compile/JVM checks and local signed 1.22/code25 review package. Functional appearance and physical reminders remain user-device acceptance. Current Redmi K70 screen-off/lockscreen failure remains USER_REPORTED_FAIL under REST-DIAG-20261212 and is not fixed or reclassified by this task."
+  ],
+  "non_goals": [
+    "Backend/API/schema changes, new permissions, guide generation prefetch, changing alarm/notification/vibration behavior, lockscreen fixes, real training data access, emulator/full suite, remote push/merge or deployment."
+  ],
+  "allowed_paths": [
+    "app/build.gradle.kts",
+    "app/src/main/java/com/example/evolve/timer/RestTarget.java",
+    "app/src/main/java/com/example/evolve/timer/WorkoutTimer.java",
+    "app/src/main/java/com/example/evolve/ui/TodayFragment.java",
+    "app/src/main/java/com/example/evolve/ui/RestActivity.java",
+    "app/src/main/java/com/example/evolve/ui/GuideSheet.java",
+    "app/src/main/java/com/example/evolve/ui/GuideCache.java",
+    "app/src/main/java/com/example/evolve/ui/ImageLoader.java",
+    "app/src/main/java/com/example/evolve/ui/ExerciseAdapter.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingPresentation.java",
+    "app/src/main/res/layout/activity_rest.xml",
+    "app/src/main/res/layout/sheet_guide.xml",
+    "app/src/main/res/layout/item_exercise.xml",
+    "app/src/main/res/drawable/bg_rest_preview.xml",
+    "app/src/main/res/drawable/ic_exercise.xml",
+    "app/src/main/res/values/themes.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/com/example/evolve/timer/RestTargetTest.java",
+    "app/src/test/java/com/example/evolve/ui/GuideCacheTest.java",
+    "app/src/test/java/com/example/evolve/ui/TrainingPresentationTest.java",
+    "docs/ai/tasks/TASK-0022.json",
+    "docs/plans/rest-guide-ui.md",
+    "docs/verification/rest-guide-ui.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Next-set panel precedes rest ring and uses exact structured metadata for same exercise and next exercise; legacy/no-target state never links the wrong guide.",
+      "verification": "RestTarget JVM cases for transitions/order/timed/duplicate names/serialization; layout/source review and physical checklist."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Guide opens directly with correct action, visible continuing rest time and close control; opening/retry/close never restarts or changes rest. Expiry, account changes and activity destruction clean up sheets and requests.",
+      "verification": "Full lifecycle/call-chain review, selected compile and physical open/close/expire/background/rotation checklist."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Images use existing material from guides explicitly opened by the user; absence/failure keeps usable text and a stable preview glyph. Both app themes and rest guide stay legible.",
+      "verification": "Bounded account-scoped GuideCache JVM cases, resource contrast audit and physical checklist."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Training guide entry is explicit; core training/alarm flows are retained. Minimal checks pass and a compatible signed local review APK is delivered with honest pending-device status.",
+      "verification": "Diff scope, minimal verifier, signature/version/empty-token checks and local artifact hash; no remote publication."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Existing guide endpoint may generate a first guide on explicit view; offline/error must not affect rest.",
+    "Sheet/large image lifecycle must be closed before RestActivity is destroyed or rest expires.",
+    "Cached images may be absent after process restart; next action and guide entry remain available.",
+    "K70 lockscreen display and screen-off vibration are independently unresolved."
+  ],
+  "rollback": "Revert this isolated source change; no server/data migration. Do not downgrade an installed version by deleting user data.",
+  "review_budget": {
+    "max_diff_bytes": 120000
+  }
+}

@@ -415,19 +415,8 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
 
     private void openRest() {
         if (!isAdded() || WorkoutTimer.get().mode() != WorkoutTimer.Mode.REST) return;
-        String next = WorkoutTimer.get().restNext();
-        String detail = "";
-        Models.Session s = session();
-        if (s != null) {
-            for (Models.SessionExercise ex : s.exercises) {
-                if (next.equals(ex.name) || next.startsWith(ex.name + " 第 ")) {
-                    detail = TrainingPresentation.targetSummary(ex);
-                    break;
-                }
-            }
-        }
         offerFloatingOnReturn = true;
-        startActivity(RestActivity.intent(requireContext(), next, detail));
+        startActivity(RestActivity.intent(requireContext()));
     }
 
     private void start() {
@@ -471,8 +460,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
                 } else if (!Kinds.isTimed(ex) && ex.restSec > 0) {
                     Models.SessionExercise current = find(updated, ex.id);
                     boolean replacingRest = WorkoutTimer.get().mode() == WorkoutTimer.Mode.REST;
-                    WorkoutTimer.get().startRest(requireContext(), ex.restSec,
-                            current == null ? "" : WorkoutTimer.nextLabel(updated, current));
+                    WorkoutTimer.get().startRest(requireContext(), ex.restSec, updated, current);
                     // New rests enter through the listener; replacing an active rest enters here.
                     if (replacingRest && isResumed() && !isHidden()) openRest();
                 }

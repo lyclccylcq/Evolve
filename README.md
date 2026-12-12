@@ -10,7 +10,7 @@
 
 [下载安装](#安装与首次使用) · [功能预览](#界面预览) · [拍照记餐](#拍照估算饮食) · [本地开发](#本地开发) · [部署文档](docs/development.md#部署到-google-cloud) · [更新计划](https://github.com/lyclccylcq/Evolve-docs)
 
-> **1.21 / versionCode 24**：训练页突出当前动作与目标，已完成组改为横向记录；暖灰、炭黑与暖橙统一明暗主题。新增应用内环形休息倒计时，支持加时、结束和返回训练；锁屏继续使用系统倒计时。查看[版本记录](CHANGELOG.md)及[验收说明](docs/verification/training-rest-ui.md)；实际分发状态与校验在[发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)维护。
+> **1.22 / versionCode 25**：休息页顶部新增下一组动作、组数与目标预览，可直接查看对应讲解；讲解面板持续显示剩余休息时间，保留暖灰、炭黑与暖橙风格。查看[版本记录](CHANGELOG.md)及[验收说明](docs/verification/rest-guide-ui.md)；实际分发状态与校验在[发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)维护。Redmi K70 的锁屏显示与熄屏提醒兼容性仍单独跟踪。
 
 ## 核心功能
 

@@ -47,7 +47,24 @@
         <item name="colorSurface">@color/rest_bg</item>
         <item name="colorOnSurface">@color/rest_ink</item>
         <item name="colorOnSurfaceVariant">@color/rest_ink2</item>
+        <item name="colorSurfaceContainerLowest">@color/rest_surface</item>
+        <item name="colorSurfaceContainerLow">@color/rest_surface</item>
+        <item name="colorSurfaceContainer">@color/rest_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/rest_surface</item>
+        <item name="colorSurfaceContainerHighest">@color/rest_track</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Evolve.RestSheet</item>
         <item name="colorPrimary">@color/rest_accent</item>
         <item name="colorOnPrimary">@color/rest_on_accent</item>
+    </style>
+    <style name="ThemeOverlay.Evolve.RestSheet" parent="ThemeOverlay.Evolve.BottomSheet">
+        <item name="bottomSheetStyle">@style/Widget.Evolve.RestSheet</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="colorSurface">@color/rest_surface</item>
+        <item name="colorOnSurface">@color/rest_ink</item>
+        <item name="colorOnSurfaceVariant">@color/rest_ink2</item>
+    </style>
+    <style name="Widget.Evolve.RestSheet" parent="Widget.Evolve.BottomSheet">
+        <item name="backgroundTint">@color/rest_surface</item>
     </style>
 </resources>

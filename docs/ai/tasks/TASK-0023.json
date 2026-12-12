@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0023",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Merge and publish Evolve 1.22 rest guidance UI",
+  "objective": "Execute the user explicit merge/deploy authorization for the reviewed 1.22 next-set guidance UI and publish the exact signed review package.",
+  "architecture": [
+    "User said 合并部署 on 2026-12-12. This task authorizes source publication, draft PR, ready/merge after checks, exact main CI, APK/update metadata publication and release documentation. Standing automatic merge remains disabled. Codex directly executes under the Claude suspension.",
+    "Continue isolated codex/rest-guide-ui from reviewed local 565c675. Preserve primary checkout and all unrelated work. Remote main e778f27 still has the same complete tree as feature base local 8595400. Publish the exact final reviewed tree through the connected GitHub tree/commit/ref APIs on parent e778f27; preserve both Git graphs with separate identities, no forced reset/push.",
+    "This task adds release documentation and authorization only. App/backend trees must stay identical to reviewed 565c675. allowed_paths includes TASK-0022 integration files solely so the combined PR can verify its scope, not to authorize new behavior. Reuse its signed 1.22/code25 APK SHA256 54c26aca54c0c2785d54ca87276c05d415e0c101c6216c44609c1d2f1d9e43f4.",
+    "Require related minimal PR CI and exact merged-main CI, proving tree equality with the reviewed release head. Reuse the existing 35 selected JVM and signed build results for unchanged app source; no emulator/full suite or physical pass claims.",
+    "Verify live backend source hashes and health at released adc789a; preserve config, credentials, registries and databases, with no backend restart/deploy. Privately back up old 1.21/code24 package and update metadata. Publish the package and provenance before atomically switching latest metadata; strict public TLS/health/auth/metadata/full download hash verification follows, with rollback if needed.",
+    "Record actual local built-from, local reviewed release, remote reviewed release, merge commit/tree, PR/main checks and download hash separately. Update source release notes and Evolve-docs release/index records only with observed results.",
+    "Keep Redmi K70 / HyperOS 3.0.3 lockscreen display and screen-off vibration as USER_REPORTED_FAIL under separate diagnosis; 1.22 UI does not repair these issues. Functional/device acceptance remains pending user."
+  ],
+  "non_goals": [
+    "New product changes, rebuilding a different binary, new permissions, backend/API/schema/config changes, real-record/model requests, unrelated drafts, persistent auto-merge, emulator/full suite or device pass claims."
+  ],
+  "allowed_paths": [
+    "app/build.gradle.kts",
+    "app/src/main/java/com/example/evolve/timer/RestTarget.java",
+    "app/src/main/java/com/example/evolve/timer/WorkoutTimer.java",
+    "app/src/main/java/com/example/evolve/ui/TodayFragment.java",
+    "app/src/main/java/com/example/evolve/ui/RestActivity.java",
+    "app/src/main/java/com/example/evolve/ui/GuideSheet.java",
+    "app/src/main/java/com/example/evolve/ui/GuideCache.java",
+    "app/src/main/java/com/example/evolve/ui/ImageLoader.java",
+    "app/src/main/java/com/example/evolve/ui/ExerciseAdapter.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingPresentation.java",
+    "app/src/main/res/layout/activity_rest.xml",
+    "app/src/main/res/layout/sheet_guide.xml",
+    "app/src/main/res/layout/item_exercise.xml",
+    "app/src/main/res/drawable/bg_rest_preview.xml",
+    "app/src/main/res/drawable/ic_exercise.xml",
+    "app/src/main/res/values/themes.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/com/example/evolve/timer/RestTargetTest.java",
+    "app/src/test/java/com/example/evolve/ui/GuideCacheTest.java",
+    "app/src/test/java/com/example/evolve/ui/TrainingPresentationTest.java",
+    "docs/ai/tasks/TASK-0022.json",
+    "docs/plans/rest-guide-ui.md",
+    "docs/verification/rest-guide-ui.md",
+    "README.md",
+    "CHANGELOG.md",
+    "docs/ai/tasks/TASK-0023.json"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Exact reviewed 1.22 implementation is merged into current main under this task authorization, with no unrelated source changes.",
+      "verification": "Local/remote/merge tree equality, bounded PR scope and actual minimal PR/main checks."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Public update is version1.22/code25 and byte-identical to the signed review package, retaining the existing certificate and empty token.",
+      "verification": "Artifact signature/version proof plus strict public metadata/full download hash."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Backend/runtime/config/user records remain unchanged and previous package/update metadata rollback is retained.",
+      "verification": "Backend source/marker hashes, service health, atomic metadata switch and private rollback proof."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Release records describe actual source identities/checks/publication and pending device acceptance, including the unresolved K70 reminder problem.",
+      "verification": "Source release notes and Evolve-docs exact content/ref checks."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Physical UI and reminder effects remain user acceptance.",
+    "Local/remote graphs differ; source tree equality and separate provenance are mandatory.",
+    "Another concurrent release must stop publication rather than overwrite unexpected versions."
+  ],
+  "rollback": "If publication verification fails, atomically restore backed-up 1.21 update metadata and Android provenance marker; keep its public APK. Backend is never replaced. Do not delete user data or force an installed Android downgrade.",
+  "review_budget": {
+    "max_diff_bytes": 140000
+  }
+}
