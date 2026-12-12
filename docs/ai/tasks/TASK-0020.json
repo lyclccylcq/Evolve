@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0020",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Implement approved training and in-app rest UI, 1.21 review build",
+  "objective": "Apply user-approved concept 03 to training and the in-app rest countdown; retain training data operations, timer reliability and account isolation. Prepare a signed local package for user device acceptance.",
+  "architecture": [
+    "Codex implements directly under the current Claude suspension in the isolated codex/training-rest-ui worktree based on released adc789a; preserve primary checkout and unrelated branches.",
+    "Use low-brightness warm-gray light surfaces and matching neutral-charcoal dark surfaces with a consistent warm-orange accent, readable secondary text, flat fills and no decorative training dividers. Shared theme colors propagate consistently to existing pages without restructuring those pages.",
+    "Active training focuses a selected exercise with a two-column target panel and compact completed-set tokens. Preserve all-exercise access, guides, log sheet/RPE, deletion confirmation, timed exercise controls, completed-session corrections, reporting and plan access. Selection and target formatting are pure presentation logic.",
+    "Add a non-exported in-app RestActivity with large time, smooth remaining arc, next-set label, +30 seconds, skip/end and back-to-training. Reuse WorkoutTimer and its monotonic deadline; only persist an additional display duration. Do not modify alarm scheduling, delivery, service notifications or API/backend behavior. Back/navigation never cancels a rest.",
+    "Use minimal affected compile/JVM checks only, no emulator/full product suite. Version 1.21 / code 24 is a local review package; this task has no new authorization for public release or main merge."
+  ],
+  "non_goals": [
+    "Native clock replacement, custom lock-screen animation, new permissions, Android framework migration, backend/schema/API changes, live user data access, deployment, remote publishing or automatic main merge."
+  ],
+  "allowed_paths": [
+    "app/build.gradle.kts",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/example/evolve/ui/TodayFragment.java",
+    "app/src/main/java/com/example/evolve/ui/ExerciseAdapter.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingPresentation.java",
+    "app/src/main/java/com/example/evolve/ui/RestActivity.java",
+    "app/src/main/java/com/example/evolve/ui/RestProgressView.java",
+    "app/src/main/java/com/example/evolve/timer/WorkoutTimer.java",
+    "app/src/main/java/com/example/evolve/timer/RestProgress.java",
+    "app/src/main/res/layout/fragment_today.xml",
+    "app/src/main/res/layout/item_exercise.xml",
+    "app/src/main/res/layout/activity_rest.xml",
+    "app/src/main/res/layout/activity_main.xml",
+    "app/src/main/res/values/colors.xml",
+    "app/src/main/res/values-night/colors.xml",
+    "app/src/main/res/values/styles.xml",
+    "app/src/main/res/values/themes.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/main/res/drawable/bg_rest.xml",
+    "app/src/main/res/drawable/bg_training_target.xml",
+    "app/src/main/res/drawable/bg_training_status.xml",
+    "app/src/main/res/drawable/bg_training_record.xml",
+    "app/src/test/java/com/example/evolve/ui/TrainingPresentationTest.java",
+    "app/src/test/java/com/example/evolve/timer/RestProgressTest.java",
+    "docs/ai/tasks/TASK-0020.json",
+    "docs/verification/training-rest-ui.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Training visually follows concept 03 and both themes use consistent charcoal/warm orange; history shows actual completed sets only.",
+      "verification": "Source/resource review, compile and user-device appearance acceptance."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Focus selection preserves all-exercise navigation, warmup/strength/core/cardio semantics, actual recorded values, log/RPE/delete and completed-session correction flows.",
+      "verification": "Presentation-selection/format JVM regressions and review of existing action callbacks; user device checklist."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Rest arc/time reflect the authoritative monotonic deadline, support add/skip/back and resume, and stop redraw work outside the visible activity. Existing alarm/notification logic unchanged.",
+      "verification": "Progress-duration/rounding/legacy fallback JVM regressions, selected existing timer tests and lifecycle review; physical notification/vibration pending user."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "A compatible locally signed APK is reviewable without deployment; existing server/config/credentials/data are preserved.",
+      "verification": "Minimal verifier, signed release build, version/hash/certificate/empty-token checks; source and artifact evidence saved."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Shared palette changes other pages visually; source review and user-device checks required.",
+    "Focus navigation and timer-view lifecycle need explicit review; real-device behavior remains pending.",
+    "Concept is an in-app view and does not promise native lock-screen clock visuals."
+  ],
+  "rollback": "Revert this isolated UI change or reinstall the compatible prior signed package; no server migration or stored-training-data conversion.",
+  "review_budget": {
+    "max_diff_bytes": 160000
+  }
+}

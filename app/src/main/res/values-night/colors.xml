@@ -1,30 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 夜间：黑紫 -->
-    <color name="bg">#FF0C0A12</color>
-    <color name="card">#FF16131E</color>
-    <color name="fill">#FF221E2C</color>
-    <color name="ink">#FFF0ECF8</color>
-    <color name="ink2">#FFA9A3B9</color>
-    <color name="ink3">#FF6C6679</color>
-    <color name="line">#FF2A2535</color>
-    <color name="primary">#FF8B5CF6</color>
-    <color name="on_primary">#FFFFFFFF</color>
-    <color name="on_primary2">#FFD8CCFF</color>
-    <color name="accent">#FFD583F7</color>
-    <color name="accent_soft">#FF2C1F40</color>
-    <color name="carbs">#FFF2B84B</color>
-    <color name="fat">#FF4FD1B0</color>
-    <color name="nav_active">#FFC4B5FD</color>
-    <color name="nav_indicator">#FF2C1F40</color>
-    <color name="bubble">#FF2C2240</color>
-
-    <!-- GitHub 深色主题的绿色 -->
-    <color name="heat_0">#FF221E2C</color>
-    <color name="heat_1">#FF0E4429</color>
-    <color name="heat_2">#FF006D32</color>
-    <color name="heat_3">#FF26A641</color>
-    <color name="heat_4">#FF39D353</color>
-    <color name="body_muscle">#FF2E2939</color>
-    <color name="body_inert">#FF3D3749</color>
+    <color name="bg">#151A16</color>
+    <color name="card">#232B24</color>
+    <color name="fill">#303A31</color>
+    <color name="ink">#EEEDE5</color>
+    <color name="ink2">#BFC7BB</color>
+    <color name="ink3">#A0ACA0</color>
+    <color name="line">#414D42</color>
+    <color name="primary">#F08752</color>
+    <color name="on_primary">#192019</color>
+    <color name="on_primary2">#303A30</color>
+    <color name="accent">#F29B70</color>
+    <color name="accent_soft">#413024</color>
+    <color name="carbs">#D7B56B</color>
+    <color name="fat">#9AB78B</color>
+    <color name="nav_active">#F29B70</color>
+    <color name="nav_indicator">#413024</color>
+    <color name="nav_background">#1E261F</color>
+    <color name="bubble">#303A31</color>
+    <color name="training_panel">#282F29</color>
+    <color name="training_record">#303A31</color>
+    <color name="heat_0">#303A31</color>
+    <color name="heat_1">#344E34</color>
+    <color name="heat_2">#54704A</color>
+    <color name="heat_3">#7A9B63</color>
+    <color name="heat_4">#A2BF7D</color>
+    <color name="body_muscle">#303A31</color>
+    <color name="body_inert">#414D42</color>
 </resources>

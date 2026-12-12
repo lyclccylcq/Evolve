@@ -1,5 +1,6 @@
 package com.example.evolve.ui;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -111,6 +112,8 @@ public class StatsFragment extends Fragment {
         d.mealList.setLayoutManager(new LinearLayoutManager(requireContext()));
         d.mealList.setAdapter(mealAdapter);
 
+        b.leaderboardButton.setOnClickListener(v -> startActivity(
+                new Intent(requireContext(), LeaderboardActivity.class)));
         b.tabTraining.setOnClickListener(v -> setDietMode(false));
         b.tabDiet.setOnClickListener(v -> setDietMode(true));
         styleTabs();

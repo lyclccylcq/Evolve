@@ -45,6 +45,7 @@ public final class WorkoutTimer {
 
     // 组间休息（SystemClock.elapsedRealtime 时间）
     private long restEndAt;
+    private long restDurationMs; // Presentation only; never used to schedule the alarm.
     private String restNext = "";
 
     // 正向计时
@@ -68,6 +69,7 @@ public final class WorkoutTimer {
         mode = Mode.IDLE;
         exercise = null;
         restEndAt = 0;
+        restDurationMs = 0;
         restNext = "";
         running = false;
         accumulatedMs = 0;
@@ -95,6 +97,7 @@ public final class WorkoutTimer {
             if (saved == Mode.REST) {
                 restEndAt = p.getLong("rest_end_at", 0);
                 restNext = p.getString("rest_next", "");
+                restDurationMs = RestProgress.duration(p.getLong("rest_duration_ms", 0), restEndAt, savedAt, now);
                 if (restEndAt <= now) return; // 被杀期间休息已经结束了
                 mode = Mode.REST;
             } else if (saved == Mode.STOPWATCH) {
@@ -120,7 +123,8 @@ public final class WorkoutTimer {
                 .putInt("boot", RestAlarm.bootId(context))
                 .putString("mode", mode.name());
         if (mode == Mode.REST) {
-            e.putLong("rest_end_at", restEndAt).putString("rest_next", restNext);
+            e.putLong("rest_end_at", restEndAt).putString("rest_next", restNext)
+                    .putLong("rest_duration_ms", restDurationMs);
         } else if (mode == Mode.STOPWATCH && exercise != null) {
             e.putString("exercise", GSON.toJson(exercise))
                     .putLong("accumulated_ms", accumulatedMs)
@@ -149,12 +153,14 @@ public final class WorkoutTimer {
         if (seconds <= 0) return;
         mode = Mode.REST;
         restEndAt = SystemClock.elapsedRealtime() + seconds * 1000L;
+        restDurationMs = seconds * 1000L;
         restNext = next == null ? "" : next;
         changed(context);
     }
 
     public void addRest(Context context, int seconds) {
         if (mode != Mode.REST) return;
+        restDurationMs = RestProgress.extendedDuration(restDurationMs, restRemainingMs(), seconds * 1000L);
         restEndAt = Math.max(restEndAt, SystemClock.elapsedRealtime()) + seconds * 1000L;
         changed(context);
     }
@@ -167,6 +173,10 @@ public final class WorkoutTimer {
 
     public long restEndAt() {
         return restEndAt;
+    }
+
+    public long restDurationMs() {
+        return Math.max(restDurationMs, restRemainingMs());
     }
 
     public long restRemainingMs() {

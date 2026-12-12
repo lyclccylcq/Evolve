@@ -1,164 +1,102 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:layout_marginBottom="12dp">
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:padding="18dp">
-
-        <TextView
-            android:id="@+id/index"
-            android:layout_width="28dp"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:textAppearance="@style/TextAppearance.Evolve.Label"
-            android:textColor="@color/ink3" />
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <!-- 点动作名查看做法和示意图 -->
-                <LinearLayout
-                    android:id="@+id/name_row"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:background="?attr/selectableItemBackground"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/name"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:drawablePadding="6dp"
-                        app:drawableTint="@color/ink3"
-                        android:textAppearance="@style/TextAppearance.Evolve.Title"
-                        app:drawableEndCompat="@drawable/ic_info_small" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/progress"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginTop="1dp"
-                    android:textAppearance="@style/TextAppearance.Evolve.Label" />
+    xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:layout_marginBottom="12dp">
+    <LinearLayout android:id="@+id/content" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp">
+        <TextView android:id="@+id/focus_label" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginBottom="6dp"
+            android:text="@string/training_current_exercise" android:textAppearance="@style/TextAppearance.Evolve.Caption"
+            android:visibility="gone" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:id="@+id/index" android:layout_width="28dp"
+                android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+            <LinearLayout android:id="@+id/name_row" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1"
+                android:minHeight="48dp" android:background="?attr/selectableItemBackground"
+                android:gravity="center_vertical" android:orientation="horizontal">
+                <TextView android:id="@+id/name" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1"
+                    android:textAppearance="@style/TextAppearance.Evolve.Title" />
+                <TextView android:layout_width="32dp" android:layout_height="wrap_content"
+                    android:gravity="center" android:importantForAccessibility="no"
+                    android:text="ⓘ" android:textColor="@color/ink2" android:textSize="18sp" />
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/target"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
-
-            <TextView
-                android:id="@+id/notes"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:lineSpacingExtra="2dp"
-                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/sets_group"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                app:chipSpacingHorizontal="8dp"
-                app:chipSpacingVertical="8dp" />
-
-            <!-- 正向计时：有氧、热身、平板支撑这类按时间的项目 -->
-            <LinearLayout
-                android:id="@+id/timer_row"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:background="@drawable/bg_timer"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingVertical="10dp"
-                android:paddingStart="16dp"
-                android:paddingEnd="10dp"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <Chronometer
-                        android:id="@+id/timer_text"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="@style/TextAppearance.Evolve.Number"
-                        android:textSize="28sp" />
-
-                    <TextView
-                        android:id="@+id/timer_hint"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
-                </LinearLayout>
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/timer_toggle"
-                    style="@style/Widget.Evolve.RoundButton"
-                    android:contentDescription="开始 / 暂停"
-                    app:backgroundTint="@color/card"
-                    app:icon="@drawable/ic_play" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/timer_finish"
-                    style="@style/Widget.Evolve.Button"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:minHeight="44dp"
-                    android:paddingHorizontal="18dp"
-                    android:text="完成"
-                    android:textSize="15sp"
-                    app:cornerRadius="12dp" />
-            </LinearLayout>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/manual_button"
-                style="@style/Widget.Evolve.Button.Text"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="end"
-                android:minHeight="36dp"
-                android:text="手动填写"
-                android:textSize="13sp"
-                android:visibility="gone" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/log_button"
-                style="@style/Widget.Evolve.Button.Soft"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:minHeight="44dp"
-                android:textSize="15sp"
-                app:cornerRadius="12dp"
-                app:icon="@drawable/ic_add"
-                app:iconSize="18dp" />
         </LinearLayout>
+        <TextView android:id="@+id/progress" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+        <TextView android:id="@+id/target" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="6dp"
+            android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+        <TextView android:id="@+id/notes" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="6dp"
+            android:lineSpacingExtra="2dp" android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+        <LinearLayout android:id="@+id/focus_target" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="18dp"
+            android:background="@drawable/bg_training_target" android:orientation="horizontal"
+            android:padding="18dp" android:visibility="gone">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+                <androidx.appcompat.widget.AppCompatTextView android:id="@+id/focus_weight"
+                    android:layout_width="match_parent" android:layout_height="56dp"
+                    android:gravity="center" android:maxLines="1" android:fontFeatureSettings="tnum"
+                    android:textColor="@color/training_panel_ink" android:textSize="40sp"
+                    android:textStyle="bold" app:autoSizeTextType="uniform"
+                    app:autoSizeMinTextSize="18sp" app:autoSizeMaxTextSize="40sp" app:autoSizeStepGranularity="1sp" />
+                <TextView android:id="@+id/focus_weight_label" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:layout_marginTop="2dp"
+                    android:text="@string/training_target_weight"
+                    android:textColor="@color/training_panel_secondary" android:textSize="13sp" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:layout_marginStart="12dp"
+                android:gravity="center" android:orientation="vertical">
+                <androidx.appcompat.widget.AppCompatTextView android:id="@+id/focus_reps"
+                    android:layout_width="match_parent" android:layout_height="56dp"
+                    android:gravity="center" android:maxLines="1" android:fontFeatureSettings="tnum"
+                    android:textColor="@color/training_panel_ink" android:textSize="40sp"
+                    android:textStyle="bold" app:autoSizeTextType="uniform"
+                    app:autoSizeMinTextSize="18sp" app:autoSizeMaxTextSize="40sp" app:autoSizeStepGranularity="1sp" />
+                <TextView android:id="@+id/focus_reps_label" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:layout_marginTop="2dp"
+                    android:text="@string/training_target_reps"
+                    android:textColor="@color/training_panel_secondary" android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+        <TextView android:id="@+id/history_label" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="18dp"
+            android:textAppearance="@style/TextAppearance.Evolve.Caption" android:visibility="gone" />
+        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:scrollbars="none">
+            <LinearLayout android:id="@+id/sets_group" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:orientation="horizontal" />
+        </HorizontalScrollView>
+        <LinearLayout android:id="@+id/timer_row" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="18dp"
+            android:gravity="center_vertical" android:orientation="horizontal" android:visibility="gone">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:orientation="vertical">
+                <Chronometer android:id="@+id/timer_text" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:fontFeatureSettings="tnum"
+                    android:textAppearance="@style/TextAppearance.Evolve.Number" />
+                <TextView android:id="@+id/timer_hint" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+            </LinearLayout>
+            <com.google.android.material.button.MaterialButton android:id="@+id/timer_toggle"
+                style="@style/Widget.Evolve.RoundButton" android:contentDescription="开始 / 暂停"
+                app:icon="@drawable/ic_play" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/timer_finish"
+                style="@style/Widget.Evolve.Button" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_marginStart="8dp"
+                android:minWidth="64dp" android:paddingHorizontal="14dp" android:text="完成" />
+        </LinearLayout>
+        <com.google.android.material.button.MaterialButton android:id="@+id/log_button"
+            style="@style/Widget.Evolve.Button" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="24dp" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/manual_button"
+            style="@style/Widget.Evolve.Button.Text" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="48dp"
+            android:text="手动填写" android:visibility="gone" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

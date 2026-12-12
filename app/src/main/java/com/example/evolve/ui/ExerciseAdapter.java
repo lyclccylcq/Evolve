@@ -1,6 +1,11 @@
 package com.example.evolve.ui;
 
 import android.content.Context;
+import android.graphics.Color;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.RelativeSizeSpan;
+import android.widget.LinearLayout;
 import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -44,12 +49,14 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private boolean editable;
     /** 训练进行中才显示计时器；完成后只能手动补记 */
     private boolean live;
+    private boolean focused;
 
     ExerciseAdapter(Listener listener) {
         this.listener = listener;
     }
 
     void submit(List<Models.SessionExercise> exercises, boolean editable, boolean live) {
+        this.focused = false;
         this.editable = editable;
         this.live = live;
         rows.clear();
@@ -66,6 +73,15 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             if (nonEmpty > 1) rows.add(Kinds.LABELS[i]);
             rows.addAll(groups.get(i));
         }
+        notifyDataSetChanged();
+    }
+
+    void submitFocused(Models.SessionExercise exercise) {
+        focused = true;
+        editable = true;
+        live = true;
+        rows.clear();
+        rows.add(exercise);
         notifyDataSetChanged();
     }
 
@@ -94,6 +110,27 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         Holder h = (Holder) holder;
         Models.SessionExercise ex = (Models.SessionExercise) row;
         Context ctx = h.itemView.getContext();
+        int pad = dp(ctx, focused ? 0 : 18);
+        h.b.content.setPadding(pad, pad, pad, pad);
+        h.b.getRoot().setCardBackgroundColor(focused ? Color.TRANSPARENT : ContextCompat.getColor(ctx, R.color.card));
+        h.b.getRoot().setRadius(dp(ctx, focused ? 0 : 20));
+        h.b.index.setVisibility(focused ? View.GONE : View.VISIBLE);
+        h.b.focusLabel.setVisibility(focused ? View.VISIBLE : View.GONE);
+        h.b.focusTarget.setVisibility(focused ? View.VISIBLE : View.GONE);
+        h.b.target.setVisibility(focused ? View.GONE : View.VISIBLE);
+        h.b.name.setTextSize(TypedValue.COMPLEX_UNIT_SP, focused ? 24 : 17);
+        h.b.historyLabel.setVisibility(ex.sets.isEmpty() ? View.GONE : View.VISIBLE);
+        h.b.historyLabel.setText(ctx.getString(Kinds.isTimed(ex)
+                ? R.string.training_records_done : R.string.training_sets_done, ex.sets.size()));
+        if (focused) {
+            targetValue(h.b.focusWeight, Kinds.isTimed(ex) ? "计时" : TrainingPresentation.weightValue(ex),
+                    Kinds.isTimed(ex) ? "" : TrainingPresentation.weightUnit(ex));
+            targetValue(h.b.focusReps, TrainingPresentation.repsValue(ex), TrainingPresentation.repsUnit(ex));
+            h.b.focusWeightLabel.setText(Kinds.isTimed(ex) ? R.string.training_record_method
+                    : ex.targetWeight > 0 ? R.string.training_target_weight : R.string.training_bodyweight_label);
+            h.b.focusRepsLabel.setText(Kinds.isTimed(ex) || Kinds.isSeconds(ex)
+                    ? R.string.training_target_duration : R.string.training_target_reps);
+        }
         h.b.index.setText(String.format(Locale.US, "%02d", numberOf(position)));
         h.b.name.setText(ex.name);
         h.b.nameRow.setOnClickListener(v -> GuideSheet.show(v.getContext(), ex.name));
@@ -111,45 +148,51 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         h.itemView.setLongClickable(editable);
     }
 
-    /** 力量和核心：每组一个格子，做完的显示重量×次数，没做的是虚线空格 */
+    /** History contains completed records only; the target panel describes the current set. */
     private void bindSets(Holder h, Context ctx, Models.SessionExercise ex) {
         int done = ex.sets.size();
-        boolean complete = done >= ex.targetSets;
+        boolean complete = TrainingPresentation.complete(ex);
         boolean seconds = Kinds.isSeconds(ex);
         h.b.target.setText(targetText(ex, seconds));
         setProgress(h, ctx, complete, done + " / " + ex.targetSets);
-
-        h.b.setsGroup.removeAllViews();
-        int slots = Math.max(ex.targetSets, done);
-        for (int i = 0; i < slots; i++) {
-            TextView slot = slot(ctx);
-            if (i < done) {
-                Models.SetLog set = ex.sets.get(i);
-                String reps = seconds ? set.reps + " 秒" : set.reps + " 次";
-                slot.setText(set.weight > 0 ? Format.num(set.weight) + " × " + set.reps + (seconds ? " 秒" : "") : reps);
-                slot.setBackgroundResource(R.drawable.bg_slot_done);
-                slot.setTextColor(ContextCompat.getColor(ctx, R.color.ink));
-                if (editable) slot.setOnClickListener(v -> listener.onDeleteSet(ex, set));
-            } else {
-                slot.setText(String.valueOf(i + 1));
-                slot.setBackgroundResource(R.drawable.bg_slot_empty);
-                slot.setTextColor(ContextCompat.getColor(ctx, R.color.ink3));
-            }
-            h.b.setsGroup.addView(slot);
+        if (focused) {
+            h.b.progress.setText(ctx.getString(complete ? R.string.training_sets_done
+                    : R.string.training_set_progress, complete ? done : done + 1, TrainingPresentation.targetSets(ex)));
+            h.b.progress.setTextColor(ContextCompat.getColor(ctx, R.color.ink2));
         }
-        h.b.setsGroup.setVisibility(View.VISIBLE);
-
+        bindHistory(h, ctx, ex);
         if (seconds) {
-            // 平板支撑这类：卡片上直接计时，计完一组自动记录并开始组间休息
             h.b.logButton.setVisibility(View.GONE);
             bindTimer(h, ex, "目标 " + WorkoutTimer.targetSeconds(ex) + " 秒 · 第 " + (done + 1) + " 组");
         } else {
             hideTimer(h);
             h.b.logButton.setVisibility(editable ? View.VISIBLE : View.GONE);
-            h.b.logButton.setText(complete ? "再加一组" : "记录第 " + (done + 1) + " 组");
-            h.b.logButton.setIconResource(R.drawable.ic_add);
+            h.b.logButton.setText(focused ? ctx.getString(R.string.training_log_set)
+                    : complete ? "再加一组" : "记录第 " + (done + 1) + " 组");
+            h.b.logButton.setIcon(null);
             h.b.logButton.setOnClickListener(v -> listener.onLogSet(ex));
+            h.b.manualButton.setVisibility(focused && editable ? View.VISIBLE : View.GONE);
+            h.b.manualButton.setText(R.string.training_adjust);
+            h.b.manualButton.setOnClickListener(v -> listener.onLogSet(ex));
         }
+    }
+
+    private void bindHistory(Holder h, Context ctx, Models.SessionExercise ex) {
+        h.b.setsGroup.removeAllViews();
+        for (int i = 0; i < ex.sets.size(); i++) {
+            Models.SetLog set = ex.sets.get(i);
+            String summary = TrainingPresentation.recordSummary(ex, set);
+            TextView token = slot(ctx);
+            token.setText((i + 1) + "   " + summary + "  ✓");
+            token.setBackgroundResource(R.drawable.bg_training_record);
+            token.setTextColor(ContextCompat.getColor(ctx, R.color.ink));
+            if (editable) {
+                token.setContentDescription(ctx.getString(R.string.training_history_description, i + 1, summary));
+                token.setOnClickListener(v -> listener.onDeleteSet(ex, set));
+            }
+            h.b.setsGroup.addView(token);
+        }
+        h.b.setsGroup.setVisibility(ex.sets.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     /** 核心动作不负重时不显示「自重」，按次数或秒数显示；力量动作照常显示重量 */
@@ -170,16 +213,8 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         h.b.target.setText(ex.targetReps);
         setProgress(h, ctx, done, "");
 
-        h.b.setsGroup.removeAllViews();
-        for (Models.SetLog set : ex.sets) {
-            TextView slot = slot(ctx);
-            slot.setText(set.reps + " 分钟");
-            slot.setBackgroundResource(R.drawable.bg_slot_done);
-            slot.setTextColor(ContextCompat.getColor(ctx, R.color.ink));
-            if (editable) slot.setOnClickListener(v -> listener.onDeleteSet(ex, set));
-            h.b.setsGroup.addView(slot);
-        }
-        h.b.setsGroup.setVisibility(done ? View.VISIBLE : View.GONE);
+        bindHistory(h, ctx, ex);
+        if (focused && !done) h.b.progress.setText("计时完成后记录");
         h.b.logButton.setVisibility(View.GONE);
         // 做完就收起计时；时长记错了点一下时长可以删除重记
         if (done && !WorkoutTimer.get().isTiming(ex.id)) {
@@ -246,15 +281,38 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return n;
     }
 
+    private static int dp(Context context, int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
+    private static void targetValue(TextView view, String value, String unit) {
+        SpannableStringBuilder text = new SpannableStringBuilder(value);
+        if (!unit.isEmpty()) {
+            int start = text.length();
+            text.append(" ").append(unit);
+            text.setSpan(new RelativeSizeSpan(.45f), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        view.setText(text);
+    }
+
     private static TextView slot(Context ctx) {
-        float density = ctx.getResources().getDisplayMetrics().density;
         TextView tv = new TextView(ctx);
-        tv.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (36 * density)));
-        tv.setMinWidth((int) (64 * density));
-        tv.setPadding((int) (12 * density), 0, (int) (12 * density), 0);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.setMarginEnd(dp(ctx, 8));
+        tv.setLayoutParams(params);
+        tv.setMinHeight(dp(ctx, 48));
+        tv.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
         tv.setGravity(Gravity.CENTER);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tv.setFontFeatureSettings("tnum");
+        tv.setSingleLine(true);
         return tv;
+    }
+
+    @Override public void onViewRecycled(@NonNull RecyclerView.ViewHolder holder) {
+        if (holder instanceof Holder) ((Holder) holder).b.timerText.stop();
+        super.onViewRecycled(holder);
     }
 
     @Override

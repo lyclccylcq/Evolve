@@ -72,21 +72,24 @@ evolve.debugToken=<本地 EVOLVE_TOKEN>
 
 ## 项目检查
 
-在仓库根目录执行：
+日常小版本：
 
 ```bash
-python3 scripts/verify_project.py backend --python backend/.venv/bin/python
-python3 scripts/verify_project.py backend-tests --python backend/.venv/bin/python
-python3 scripts/verify_project.py android
-python3 scripts/ai_workflow.py validate
-git diff --check
+python3 scripts/verification_plan.py --base origin/main
+python3 scripts/verify_project.py minimal --base origin/main
 ```
 
-后端检查隔离 dotenv、数据库与网络，使用临时数据和模型替身。Android 检查选择 JDK 17/21，执行 debug 构建、JVM 测试及 lint，默认复用离线依赖缓存。缓存不足时需先处理开发环境，不能把跳过记为通过。
+只有用户明确指定的大版本，在最终上线前执行一次：
 
-CI 分别运行工作流约束、后端检查、Android 构建／JVM／lint 与 API 36 核心系统测试。核心设备集合使用隔离模拟器，日志和截图独立上传；更广的 Android 版本矩阵仍待扩展。构建通过不代表真实设备、识别质量或生产部署已验收。各功能证据在 [docs/verification](verification/)。
+```bash
+python3 scripts/verify_project.py major
+```
 
-本地设备测试先执行 `python3 scripts/verify_project.py android-test-apks`，再在隔离模拟器启动后执行 `python3 scripts/verify_project.py android-instrumentation --serial emulator-5554`。设备限制、结果判定和产物见[核心系统测试说明](verification/system-test-ci.md)。
+小版本按改动选择必要语法、隔离后端回归、Android 编译及已有相关 JVM 用例；大版本为全部代码回归、JVM、lint 和构建。均不运行模拟器。后端继续用临时数据、禁用 dotenv／联网及模型替身，缺依赖记录环境受限。
+
+CI 普通 PR／main 用 minimal，workflow_dispatch 可显式选 major。未改模块标未运行，不冒充通过，verification 要求每项选中检查成功。UI、真实 AI 输出、识别及物理震动由用户实机验收，交付本次 3–5 个验收点。见[测试标准](verification/testing-policy.md)、[实机模板](verification/user-acceptance-template.md)。
+
+模拟器工具仅供用户明确要求的手动诊断，不属正常交付门禁；保留[历史说明](verification/system-test-ci.md)。
 
 开发约束以 [AGENTS.md](../AGENTS.md) 为准。当前 Codex 直接实现、审查和验证，Claude 调度暂停；保留任务 Spec 与项目记录，不因普通修改恢复旧派工流程。
 

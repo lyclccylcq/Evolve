@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0021",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "Merge and publish Evolve 1.21 training/rest UI",
+  "objective": "Execute the user explicit merge/deploy authorization for the reviewed 1.21 implementation, preserve the live backend and publish the exact signed review package.",
+  "architecture": [
+    "Codex implements and validates directly under the current temporary arrangement. Continue isolated codex/training-rest-ui at 4d1c215; preserve primary checkout and unrelated drafts.",
+    "User said 合并部署 on 2026-12-12. This is one-task authorization for push, draft PR creation, ready/merge after checks, post-merge verification and official APK/update publication; standing automatic merge policy remains disabled.",
+    "Main is cdfc034 (1.19). The current source contains already-published adc789a (1.20.1) plus reviewed UI 4d1c215. Integrate the exact reviewed source tree with published adc789a ancestry, without unrelated drafts. Local intermediate commits remain preserved in this worktree.",
+    "Only release docs/authorization are added in this task. App and backend trees must remain byte-equivalent to 4d1c215. Reuse its signed 1.21/code24 APK with SHA256 f7df2ed8e6595a1a6d89952f416d648f98badde0e9e206bfa6c90e54acc0ec01; record built-from, reviewed-head and actual merge separately.",
+    "Require minimal PR and exact main CI checks including verification, and prove the merge tree matches the reviewed head. No emulator or major suite. UI local 38 selected JVM results remain distinct from remote CI and physical acceptance.",
+    "Backend runtime equals live adc789a: verify source hashes and health, without redeploy/restart, credential/configuration reads, registry reads or user data access. Back up old package/update metadata privately, copy package first and atomically switch metadata last. Verify strict public HTTPS health/auth/metadata/full download hash and retain rollback.",
+    "Two bounded HTTPS Git pushes timed out and the remote branch was confirmed absent. Use the connected GitHub tree/commit/ref APIs to publish the exact local tree, based on existing remote adc789a. Remote commit IDs can differ from local IDs; verify tree equality before PR/merge and separately record local source, remote reviewed head, built-from and merge."
+  ],
+  "non_goals": [
+    "New UI behavior, native lock-screen animation, unrelated draft merges, permanent auto-merge authorization, backend/schema/config changes, real user-data requests, emulator/full suite or physical-device pass claims."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "CHANGELOG.md",
+    "docs/verification/training-rest-ui.md",
+    "docs/ai/tasks/TASK-0021.json"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Exact reviewed UI and already-published base are merged to main under this task authorization; no unrelated source changes.",
+      "verification": "PR/head/base/merge-tree proofs and actual PR + main minimal checks."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Official package is byte-identical to signed review artifact, version1.21/code24, previous certificate and empty token.",
+      "verification": "Signature/version/hash verification and public full-download hash."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Backend code/service/config/user records remain unchanged and prior package/metadata rollback is preserved.",
+      "verification": "Server source/health and strict metadata assertions; private backup and source marker preservation."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Release docs accurately separate local checks, CI, publication and pending user-device acceptance.",
+      "verification": "Updated release index/progress/source records with no emulator or full-suite claims."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "CI against main includes the already-published leaderboard/minimal-policy ancestry; select affected paths only.",
+    "Physical training/reminder experience remains pending user acceptance.",
+    "The public review APK is identical to the local review install, so a device already on code24 needs no different binary."
+  ],
+  "rollback": "Atomically restore previous latest metadata/package if verification fails; backend remains unchanged. A later compatible Android version is needed for code rollback on devices already upgraded; never delete user data to downgrade.",
+  "review_budget": {
+    "max_diff_bytes": 60000
+  }
+}

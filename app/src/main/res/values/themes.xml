@@ -40,4 +40,14 @@
         <item name="bottomSheetStyle">@style/Widget.Evolve.BottomSheet</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
     </style>
+    <style name="Theme.Evolve.Rest" parent="Theme.Evolve">
+        <item name="android:windowBackground">@color/rest_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="colorSurface">@color/rest_bg</item>
+        <item name="colorOnSurface">@color/rest_ink</item>
+        <item name="colorOnSurfaceVariant">@color/rest_ink2</item>
+        <item name="colorPrimary">@color/rest_accent</item>
+        <item name="colorOnPrimary">@color/rest_on_accent</item>
+    </style>
 </resources>

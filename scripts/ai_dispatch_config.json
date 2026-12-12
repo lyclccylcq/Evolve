@@ -8,27 +8,46 @@
   "worktree_root": "~/.claude-worktrees/Evolve",
   "desktop_worktree_root": "~/.claude-worktrees/Evolve",
   "allowed_checks": {
-    "python3 scripts/ai_workflow.py validate": ["python3", "scripts/ai_workflow.py", "validate"],
-    "python3 -m unittest discover -s scripts/tests -v": ["python3", "-m", "unittest", "discover", "-s", "scripts/tests", "-v"],
-    "python3 scripts/verify_project.py backend-syntax": ["python3", "scripts/verify_project.py", "backend-syntax"],
-    "python3 scripts/verify_project.py backend-smoke": ["python3", "scripts/verify_project.py", "backend-smoke"],
-    "python3 scripts/verify_project.py backend-tests": ["python3", "scripts/verify_project.py", "backend-tests"],
-    "python3 scripts/verify_project.py backend": ["python3", "scripts/verify_project.py", "backend"],
-    "python3 scripts/verify_project.py android": ["python3", "scripts/verify_project.py", "android"],
-    "python3 scripts/verify_project.py android-test-apks": ["python3", "scripts/verify_project.py", "android-test-apks"],
-    "python3 scripts/verify_project.py android-instrumentation": ["python3", "scripts/verify_project.py", "android-instrumentation"],
-    "git diff --check": ["git", "diff", "--check"]
+    "python3 scripts/ai_workflow.py validate": [
+      "python3",
+      "scripts/ai_workflow.py",
+      "validate"
+    ],
+    "git diff --check": [
+      "git",
+      "diff",
+      "--check"
+    ],
+    "python3 scripts/verify_project.py minimal": [
+      "python3",
+      "scripts/verify_project.py",
+      "minimal"
+    ],
+    "python3 scripts/verify_project.py major": [
+      "python3",
+      "scripts/verify_project.py",
+      "major"
+    ]
   },
   "completion_policy": {
     "merge_authorized": false,
     "authorization_note": "Evolve workflow setup requested on 2026-10-29; no standing authorization for remote publication, merging or production deployment. Follow actual task authorization.",
     "merge_method": "merge",
-    "required_checks": ["workflow-contract", "backend-smoke", "android-debug", "android-instrumentation"],
+    "required_checks": [
+      "verification"
+    ],
     "check_timeout_seconds": 900,
     "poll_interval_seconds": 10,
     "delivery_checks": [
-      "python3 scripts/verify_project.py backend",
-      "python3 scripts/verify_project.py android"
+      "git diff --check"
     ]
+  },
+  "testing_policy": {
+    "default_mode": "minimal",
+    "full_mode": "explicit-major-only",
+    "emulator_required": false,
+    "functional_acceptance": "user-physical-device",
+    "decision_date": "2026-12-07",
+    "decision_owner": "user"
   }
 }

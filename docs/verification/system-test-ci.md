@@ -1,4 +1,6 @@
-# 核心系统测试与 CI
+# 历史核心系统测试与手动诊断
+
+> 2026-12-07：设备门禁按用户要求退出默认开发、CI、合并和大版本流程。现行规则见[测试标准](testing-policy.md)。以下保留历史实现及可选排查说明，不得自动恢复。
 
 任务：TASK-0013。对应 FR-1803。日期：2026-12-06。
 
@@ -28,7 +30,7 @@ python3 scripts/verify_project.py android-test-apks
 
 ```bash
 python3 scripts/verify_project.py android-instrumentation \
-  --serial emulator-5554 --api-level 36 \
+  --allow-emulator --serial emulator-5554 --api-level 36 \
   --artifacts AI_WORK/local-instrumentation
 ```
 
@@ -54,6 +56,6 @@ python3 scripts/verify_project.py android-instrumentation \
 
 宿主失败注入覆盖：缺失／伪装设备、错误 API、缺失 APK、空与不完整套件、跳过、失败、重复事件、错误总数、ADB 失败、超时、证据缺失以及 JUnit OK 后的晚发崩溃。实际本地及云端结果在本任务交付记录与独立文档仓库的进度记录维护；未完成的云端运行不写为通过。
 
-未来经授权合并时，项目 required_checks 包含 `android-instrumentation`；这不等于已设置 GitHub 分支保护，也不授予自动合并权限。
+历史门禁曾包含 android-instrumentation；现行 required_checks 仅汇总选中代码检查 verification，不含设备测试，自动合并仍关闭。
 
 实现依据：[Android 命令行测试](https://developer.android.com/studio/test/command-line)、[android-emulator-runner](https://github.com/ReactiveCircus/android-emulator-runner)。第三方模拟器 action 固定到已核对的提交 a421e43855164a8197daf9d8d40fe71c6996bb0d。

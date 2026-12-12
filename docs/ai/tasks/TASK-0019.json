@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0019",
+  "spec_version": 4,
+  "status": "READY",
+  "title": "Release 1.20.1: include untrained users in weekly/monthly leaderboards",
+  "objective": "Include every current configured account in weekly/monthly rankings with zero totals when no sets are recorded in the selected period. Keep daily membership unchanged, update UI wording and publish the same-feature patch under the prior commit/deploy authorization.",
+  "architecture": [
+    "Codex directly implements under the temporary Claude suspension. Continue the clean released 1.20 worktree at d9da0568a4fb944be5676c4440fa358bc6d7e7fc; preserve the primary checkout and unrelated drafts.",
+    "For week/month, enumerate the existing registered-account/owner list and substitute zero volume/sets/sessions when a peer has no eligible records or no initialized database. Daily rankings still require an actual recorded set. No file creation, migration, real user data access or new database schema.",
+    "Keep competition ties, stable ordering, is_me and my_rank behavior for zero rows. Removed accounts remain excluded; corrupt existing databases still fail instead of becoming false zeros.",
+    "Update Android explanatory wording and release 1.20.1/code 23 with the existing signer. The previous same-feature commit/deploy authorization persists; no main merge or unrelated product feature is authorized.",
+    "Honor the user testing policy recorded in TASK-0018: reuse the already-reviewed f33166f minimal-verification implementation without merging PR #7 or main. Automatic checks select affected code only; no emulator or major suite. This replaces obsolete gates under the explicit existing user policy, not to suppress a business failure."
+  ],
+  "non_goals": [
+    "Automatic main merge, frozen membership snapshots, all-time/year rankings, AI calls, schema migrations, personal training/diet data access or resuming Claude dispatch."
+  ],
+  "allowed_paths": [
+    ".github/workflows/checks.yml",
+    "AGENTS.md",
+    "CHANGELOG.md",
+    "CLAUDE.md",
+    "README.md",
+    "app/build.gradle.kts",
+    "app/src/androidTest/java/com/example/evolve/ui/LeaderboardTest.java",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/ui/LeaderboardActivity.java",
+    "app/src/main/java/com/example/evolve/ui/StatsFragment.java",
+    "app/src/main/res/layout/activity_leaderboard.xml",
+    "app/src/main/res/layout/fragment_stats.xml",
+    "app/src/main/res/layout/item_leaderboard.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "backend/app/db.py",
+    "backend/app/leaderboard.py",
+    "backend/app/main.py",
+    "backend/tests/test_leaderboard.py",
+    "docs/ai/automation.md",
+    "docs/ai/tasks/TASK-0018.json",
+    "docs/ai/templates/task.spec.json",
+    "docs/development.md",
+    "docs/verification/system-test-ci.md",
+    "docs/verification/testing-policy.md",
+    "docs/verification/training-leaderboard.md",
+    "docs/verification/user-acceptance-template.md",
+    "scripts/ai_dispatch.py",
+    "scripts/ai_dispatch_config.json",
+    "scripts/tests/test_system_test_workflow.py",
+    "scripts/tests/test_verification_plan.py",
+    "scripts/tests/test_verify_project.py",
+    "scripts/verification_plan.py",
+    "scripts/verify_instrumentation.py",
+    "scripts/verify_project.py"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Weekly/monthly rankings include all current configured accounts, even historical-only, empty/cancelled-only, never-trained or uninitialized peers, with exact zero volume/sets/sessions when there are no eligible sets.",
+      "verification": "Isolated leaderboard regression scenarios for current and past periods; removed/orphan accounts excluded."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Daily membership stays record-based. Zero rows share competition ranks after nonzero rows; own zero rank is present and response privacy stays unchanged.",
+      "verification": "Daily/week/month behavior and authenticated synthetic API assertions."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Zero inclusion does not create or migrate peer databases, change request DB context, count cancelled/future sets, or hide corruption as zero.",
+      "verification": "Missing-file/hash checks, context assertions and corrupt DB errors in every period."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Android wording describes both membership rules; code checks run only the affected selection and no emulator; signed patch package and source are publishable.",
+      "verification": "Minimal verifier plan/run, release build/signature/public artifact checks. Physical behavior left for user acceptance."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "All configured test accounts are visible on week/month, including those without an initialized database.",
+    "Existing SQLite read failures still make the ranking unavailable; they are not treated as a zero workout.",
+    "Physical-device experience is pending user acceptance; no emulator or full product suite is automatically run."
+  ],
+  "rollback": "Restore previous code and publish the next compatible signed APK; retain existing records and configurations. Keep minimal verification as the established project policy.",
+  "review_budget": {
+    "max_diff_bytes": 200000
+  }
+}

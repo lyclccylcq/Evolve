@@ -1,13 +1,10 @@
-"""Keep the system-test gate connected to required checks and device suites."""
+"""Keep selected code checks strict and optional device tools out of default CI."""
 import json
 from pathlib import Path
 import re
 import unittest
 import sys
-import os
-import subprocess
 import tempfile
-import textwrap
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -29,13 +26,21 @@ def business_instrumented_classes(directory):
 
 
 class CoreGateTests(unittest.TestCase):
-    def test_every_required_check_is_a_real_workflow_job_and_device_gate_is_required(self):
+    def test_required_gate_tracks_selected_checks_and_never_requires_emulator(self):
         config = json.loads((ROOT / 'scripts/ai_dispatch_config.json').read_text())
         workflow = (ROOT / '.github/workflows/checks.yml').read_text()
         jobs = set(re.findall(r'^  ([a-z][a-z0-9-]*):$', workflow, re.MULTILINE))
         required = set(config['completion_policy']['required_checks'])
         self.assertTrue(required <= jobs)
-        self.assertIn('android-instrumentation', required)
+        self.assertEqual({'verification'}, required)
+        self.assertNotIn('android-instrumentation', jobs)
+        self.assertNotIn('emulator-runner', workflow)
+        self.assertNotIn('android-test-apks', workflow)
+        self.assertIn('default: minimal', workflow)
+        self.assertIn('options: [minimal, major]', workflow)
+        self.assertEqual(['git diff --check'], config['completion_policy']['delivery_checks'])
+        self.assertNotIn('python3 scripts/verify_project.py android-instrumentation', config['allowed_checks'])
+        self.assertEqual({'python3 scripts/verify_project.py minimal','python3 scripts/verify_project.py major','python3 scripts/ai_workflow.py validate','git diff --check'},set(config['allowed_checks']))
         self.assertFalse(config['completion_policy']['merge_authorized'])
 
     def test_core_registry_covers_all_business_instrumented_classes(self):
@@ -61,27 +66,16 @@ class CoreGateTests(unittest.TestCase):
 
 
 class SummaryGateTests(unittest.TestCase):
-    def test_missing_failed_empty_or_foreign_source_artifact_cannot_turn_green(self):
-        workflow = (ROOT / '.github/workflows/checks.yml').read_text()
-        block = workflow.split('      - name: Report device check separately\n', 1)[1]
-        script = textwrap.dedent(block.split("          python3 - <<'PY'\n", 1)[1].rsplit('          PY', 1)[0])
-        valid = {'status': 'PASS', 'execution': {'tests_completed': 3},
-                 'source': {'checkout_commit': 'a' * 40, 'tracked_dirty': False}, 'issues': []}
-        cases = [(None, 1), (valid, 0), ({**valid, 'status': 'FAIL'}, 1),
-                 ({**valid, 'status': 'BLOCKED'}, 1),
-                 ({**valid, 'execution': {'tests_completed': 0}}, 1),
-                 ({**valid, 'source': {'checkout_commit': 'b' * 40, 'tracked_dirty': False}}, 1),
-                 ({**valid, 'source': {'checkout_commit': 'a' * 40, 'tracked_dirty': True}}, 1)]
-        for value, expected in cases:
-            with self.subTest(value=value), tempfile.TemporaryDirectory(prefix='evolve-ci-summary-') as directory:
-                root = Path(directory)
-                if value is not None:
-                    target = root / 'AI_WORK/ci-instrumentation/run-test/result.json'
-                    target.parent.mkdir(parents=True)
-                    target.write_text(json.dumps(value))
-                env = os.environ.copy()
-                env.update(GITHUB_STEP_SUMMARY=str(root / 'summary.md'), GITHUB_SHA='a' * 40)
-                result = subprocess.run([sys.executable, '-c', script], cwd=root, env=env,
-                                        capture_output=True, text=True, timeout=10)
-                self.assertEqual(expected, result.returncode, result.stderr)
-                self.assertTrue((root / 'summary.md').is_file())
+    def test_selected_failure_missing_output_or_required_skip_cannot_turn_green(self):
+        from verification_plan import ci_problems
+        valid = {'verification-plan': {'result': 'success', 'outputs': {'backend':'false','android':'false','host':'true'}},
+                 'backend': {'result':'skipped'}, 'android': {'result':'skipped'},
+                 'workflow-tools': {'result':'success'}}
+        self.assertEqual([], ci_problems(valid))
+        for status in ('failure','cancelled','skipped'):
+            with self.subTest(status=status):
+                self.assertTrue(ci_problems({**valid,'workflow-tools':{'result':status}}))
+        self.assertTrue(ci_problems({**valid,'verification-plan':{'result':'failure'}}))
+        self.assertTrue(ci_problems({**valid,'verification-plan':{'result':'success','outputs':{}}}))
+        self.assertTrue(ci_problems({**valid,'backend':{'result':'success'}}),
+                        'Running an unselected subsystem violates the minimal scope')

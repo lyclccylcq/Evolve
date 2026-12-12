@@ -10,7 +10,7 @@
 
 [下载安装](#安装与首次使用) · [功能预览](#界面预览) · [拍照记餐](#拍照估算饮食) · [本地开发](#本地开发) · [部署文档](docs/development.md#部署到-google-cloud) · [更新计划](https://github.com/lyclccylcq/Evolve-docs)
 
-> **1.19 / versionCode 21**：训练后生成三项简报，同时根据实际表现、资料和器材复核后续计划。查看[版本记录](CHANGELOG.md)；线上分发状态与校验在[发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)维护。
+> **1.21 / versionCode 24**：训练页突出当前动作与目标，已完成组改为横向记录；暖灰、炭黑与暖橙统一明暗主题。新增应用内环形休息倒计时，支持加时、结束和返回训练；锁屏继续使用系统倒计时。查看[版本记录](CHANGELOG.md)及[验收说明](docs/verification/training-rest-ui.md)；实际分发状态与校验在[发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)维护。
 
 ## 核心功能
 
@@ -18,7 +18,7 @@
 | --- | --- |
 | **训练计划与记录** | 按星期执行周计划，逐组记录重量、次数与 RPE；热身、有氧和核心支持时长记录；同一次训练跨零点仍保留归属 |
 | **稳定的训练安排** | 开训复制已保存的周计划，不重新调用模型编排；明确向教练提出调整时修改当次训练；符合规则时依据实际记录采用下次目标 |
-| **训练计时与提醒** | 组间休息、卡片计时、通知栏控制和可选悬浮窗；支持延长、跳过与恢复，提醒使用系统闹钟机制 |
+| **训练计时与提醒** | 应用内环形休息倒计时、动作计时、通知栏控制和可选悬浮窗；支持延长、结束与恢复，返回训练不取消休息，提醒沿用系统闹钟机制 |
 | **AI 教练** | 文字或照片提问，结合资料、器材和训练记录提供建议；需要修改数据时通过工具执行，并核对实际结果 |
 | **饮食管理** | 手动记餐或拍照估算；编辑食物、份量与营养，选择日期和餐次，明确确认后保存；查看每日热量和三大营养素 |
 | **复盘与统计** | 三项训练简报与可展开详情、计划复核、力量表现、训练打卡和饮食统计；训练事实独立保存，报告失败不覆盖实际记录 |
@@ -34,6 +34,10 @@
 - **采用下次目标**：根据已记录的组、RPE 和一致的训练处方按规则判断；报告文字本身不会直接成为新目标。
 
 具体规则与验收见[稳定训练说明](docs/verification/stable-training.md)与[训练简报及计划复核](docs/verification/coach-plan-review.md)。长期 AI 记忆仍在后续计划中。
+
+## 训练榜单
+
+从「统计」右上角打开榜单，按日／周／月查看训练总容量（已记录各组重量 × 次数，单位 kg）。周／月榜包含全部现有账号，本期未训练的显示 0 kg、0 次、0 组；日榜仅显示所选日期内记过组的用户。同容量并列并标出自己的排名；周从周一开始，支持往期查看和下拉刷新。自重与计时项目不折算重量。
 
 ## 界面预览
 
@@ -120,14 +124,12 @@ cp .env.example .env
 **项目检查**（在仓库根目录执行）
 
 ```bash
-python3 scripts/verify_project.py backend --python backend/.venv/bin/python
-python3 scripts/verify_project.py backend-tests --python backend/.venv/bin/python
-python3 scripts/verify_project.py android
-python3 scripts/ai_workflow.py validate
-git diff --check
+python3 scripts/verification_plan.py --base origin/main
+python3 scripts/verify_project.py minimal --base origin/main
+# 仅明确的大版本上线前：python3 scripts/verify_project.py major
 ```
 
-后端验证使用临时数据库和模型替身；Android 检查包含构建、JVM 测试与 lint。CI 另以独立 API 36 模拟器任务执行账号、拍照饮食与提醒的[核心系统回归](docs/verification/system-test-ci.md)；真实模型效果和真机体验单独验收。当前协作按 [AGENTS.md](AGENTS.md) 的临时约定由 Codex 直接处理，Claude 派工暂停。
+按[测试标准](docs/verification/testing-policy.md)，小版本只执行相关代码检查，大版本上线前显式运行一次全量代码回归。默认流程与 CI 不跑模拟器，功能效果交用户实机验收；后端继续隔离临时数据并使用模型替身。当前协作按 [AGENTS.md](AGENTS.md) 的临时约定由 Codex 直接处理，Claude 派工暂停。
 
 ## 仓库导航
 
