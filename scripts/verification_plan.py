@@ -10,13 +10,14 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = {
+    'admission': ('test_admission',), 'security': ('test_security', 'test_chat_photo', 'test_meal_photo'),
     'ai': ('test_coach_execution', 'test_stable_training', 'test_coach_review', 'test_chat_photo', 'test_meal_photo'),
     'ai_config': ('test_ai_config', 'test_ai_config_api', 'test_coach_review'),
     'ai_protocol': ('test_ai_protocol', 'test_ai_config', 'test_chat_photo', 'test_meal_photo', 'test_coach_execution'),
     'ai_transport': ('test_ai_transport', 'test_ai_protocol'),
-    'main': ('test_day_lifecycle', 'test_coach_review.ReviewApiTests'),
+    'main': ('test_day_lifecycle', 'test_coach_review.ReviewApiTests', 'test_admission', 'test_security', 'test_ai_config_api', 'test_chat_photo', 'test_meal_photo'),
     'services': ('test_day_lifecycle', 'test_stable_training', 'test_coach_review'),
-    'db': ('test_day_lifecycle', 'test_stable_training'), 'users': ('test_day_lifecycle',),
+    'db': ('test_day_lifecycle', 'test_stable_training'), 'users': ('test_day_lifecycle', 'test_security', 'test_admission'),
     '__init__': (), 'agent_execution': ('test_coach_execution',),
     'coach_review': ('test_coach_review',), 'plan_constraints': ('test_coach_review',),
     'training_review': ('test_stable_training', 'test_coach_review'),
@@ -27,6 +28,7 @@ BACKEND = {
     'stats': ('test_coach_execution',),
 }
 HOST = {
+    'security_scan': ('test_security_scan',),
     'verify_project': ('test_verify_project', 'test_verification_plan'),
     'verification_plan': ('test_verification_plan', 'test_system_test_workflow'),
     'ai_workflow': ('test_ai_workflow',),
@@ -35,6 +37,8 @@ HOST = {
     'verify_instrumentation': ('test_verify_instrumentation',),
 }
 JVM = {
+    'AdmissionIdentity': ('AdmissionIdentityTest',), 'WelcomeViewModel': ('AdmissionIdentityTest', 'ModelsJsonTest'),
+    'Prefs': ('AdmissionIdentityTest',),
     'AiSettingsForm': ('AiSettingsFormTest',),
     'ReportActivity': ('TrainingReportTextTest',), 'TrainingReportText': ('TrainingReportTextTest',),
     'MealPhotoActivity': ('MealEstimateTest',), 'MealEstimate': ('MealEstimateTest',),
@@ -110,6 +114,8 @@ def plan_for(paths, mode='minimal', root=ROOT):
             notes.append('Shared test support: select the affected test files in this change.')
         elif name.startswith('backend/app/data/'):
             backend.add('test_coach_execution')
+        elif name == 'backend/.env.example':
+            backend.add('test_security')
         elif name == 'backend/requirements.txt':
             smoke = True
             notes.append('Dependency change: isolated startup/auth smoke, not the full backend suite.')
@@ -119,6 +125,8 @@ def plan_for(paths, mode='minimal', root=ROOT):
             syntax.add(name); host.update(HOST.get(path.stem, ()))
         elif name == 'scripts/ai_dispatch_config.json':
             host.update(('test_ai_dispatch.AuthAndConfigTests', 'test_system_test_workflow'))
+        elif name in ('.github/workflows/security.yml', '.github/dependabot.yml'):
+            host.update(('test_security_scan', 'test_system_test_workflow', 'test_verification_plan'))
         elif name.startswith('.github/workflows/'):
             host.update(('test_system_test_workflow', 'test_verification_plan'))
         elif name == 'docs/ai/templates/task.spec.json':

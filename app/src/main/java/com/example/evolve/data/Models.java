@@ -502,9 +502,12 @@ public final class Models {
         public final String code;
         public final String name;
 
-        public JoinRequest(String code, String name) {
+        public final String clientId;
+
+        public JoinRequest(String code, String name, String clientId) {
             this.code = code;
             this.name = name;
+            this.clientId = clientId;
         }
     }
 

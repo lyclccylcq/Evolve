@@ -24,7 +24,7 @@ rm -rf "$APP/app"
 cp -r "$SRC/backend/app" "$APP/app"
 cp "$SRC/backend/requirements.txt" "$APP/requirements.txt"
 [ -d "$APP/.venv" ] || python3 -m venv "$APP/.venv"
-"$APP/.venv/bin/pip" install -q --upgrade pip
+"$APP/.venv/bin/pip" install -q --upgrade 'pip>=26.2.0'
 "$APP/.venv/bin/pip" install -q -r "$APP/requirements.txt"
 
 cp "$SRC/deploy/server/start.sh" "$SRC/deploy/server/fetch_secrets.py" "$APP/"
@@ -66,7 +66,7 @@ else
         http://metadata.google.internal/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip)
     DOMAIN="${IP//./-}.sslip.io"
 fi
-printf '%s {\n\treverse_proxy 127.0.0.1:8000\n}\n' "$DOMAIN" > /etc/caddy/Caddyfile
+printf '%s {\n\trequest_body {\n\t\tmax_size 2097152\n\t}\n\treverse_proxy 127.0.0.1:8000\n}\n' "$DOMAIN" > /etc/caddy/Caddyfile
 systemctl enable -q caddy
 systemctl reload caddy 2>/dev/null || systemctl restart caddy
 

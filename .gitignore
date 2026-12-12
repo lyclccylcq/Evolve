@@ -29,3 +29,17 @@ __pycache__/
 
 # Operator-filled AI encryption keys (blank example stays tracked)
 ai-secrets.env
+
+# Private runtime configuration and signing material; keep public examples.
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+id_rsa
+id_ed25519

@@ -44,6 +44,13 @@ public final class Prefs {
         return context.getApplicationContext().getSharedPreferences(AUTH_NAME, Context.MODE_PRIVATE);
     }
 
+    /** Stable across names, screens and restarts; auth preferences are excluded from backups. */
+    public static String admissionIdentity(Context context) {
+        return com.example.evolve.ui.AdmissionIdentity.getOrCreate(
+                () -> auth(context).getString("admission_identity", null),
+                value -> auth(context).edit().putString("admission_identity", value).commit());
+    }
+
     public static String token(Context context) {
         if (isSignedOut(context)) return "";
         String saved = auth(context).getString(KEY_TOKEN, "");

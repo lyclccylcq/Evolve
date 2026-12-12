@@ -63,6 +63,13 @@ public final class WelcomeViewModel extends AndroidViewModel {
             fail("请填写邀请码和你的名字"); return;
         }
         if (!login && name.trim().length() > 20) { fail("名字最多填写 20 个字"); return; }
+        final String admissionId;
+        try {
+            admissionId = login ? null : Prefs.admissionIdentity(getApplication());
+        } catch (IllegalStateException failure) {
+            fail(failure.getMessage());
+            return;
+        }
         final String submittedServer = server.trim();
         busy = true;
         error = null;
@@ -83,7 +90,7 @@ public final class WelcomeViewModel extends AndroidViewModel {
             });
         } else {
             saved.set("joining", true);
-            Call<Models.JoinResult> call = ApiClient.build(base, "").join(new Models.JoinRequest(code.trim(), name.trim()));
+            Call<Models.JoinResult> call = ApiClient.build(base, "").join(new Models.JoinRequest(code.trim(), name.trim(), admissionId));
             pending = call;
             call.enqueue(new Callback<Models.JoinResult>() {
                 @Override public void onResponse(Call<Models.JoinResult> call, Response<Models.JoinResult> response) {

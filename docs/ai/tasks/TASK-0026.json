@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0026",
+  "spec_version": 5,
+  "status": "READY",
+  "title": "Fix public-release security findings and isolate invitation lockouts",
+  "objective": "Fix vulnerable network dependencies, replace the global invite lock with five consecutive failures per persistent admission identity and a ten-minute cooldown, fail closed by default, and add ongoing secret/dependency checks.",
+  "architecture": [
+    "User explicitly requests fixing the public audit issues on 2026-12-12; invalid invitations lock only the current new user after five consecutive failures for ten minutes. Codex implements directly while Claude dispatch is paused. Worktree codex/public-security-hardening from actual remote main2741e55, preserve dirty primary and all prior evidence.",
+    "New users have no account before joining. Generate a cryptographically random UUIDv4 admission identity once per App installation, persist it in backup-excluded private preferences, and include it in join requests. Changing names/codes, reopening or rotating the screen must not reset it. Missing identity from older clients gets an actionable upgrade-required response; existing-account login/training APIs stay compatible.",
+    "Server keys attempts by SHA256 of the installation identity, not invite code, name, shared IP or one global failure queue. Persist counts/lock deadlines in a separate admission SQLite file with private permissions and atomic transactions. The fifth invalid invitation starts a fixed600s lock with Retry-After; locked requests cannot extend it. Expiry and successful joining reset the failure chain; valid invites do not consume uses while locked. Bound retained buckets and clean inactive unlocked state. Client identity can be reset by clearing/reinstalling App and is not proof of human identity; do not claim resistance to arbitrary scripts rotating identifiers.",
+    "Bound invite fields and global streamed request-body size, preserve the existing smaller photo limit, and add a reverse-proxy size cap in the deployment template. Avoid reading all attacker-controlled bytes before rejecting oversized input. Test content-length and streaming overflow with temporary synthetic data only.",
+    "Require explicit EVOLVE_DEV_MODE=1 for unauthenticated local development and reject common public example owner tokens. Production defaults fail closed before preparing a database; encrypted credential custody never uses anonymous auth even in development. Keep supported member-only authenticated deployments and current GCP token/master provisioning.",
+    "Upgrade the Android network stack to a patched compatible explicit OkHttp/Okio combination, verify actual Gradle resolved versions and current OSV advisories rather than only declared versions. Use relevant JVM/build checks; reuse the signed 1.24/code27 build only if application sources, build inputs and artifact digest match.",
+    "Add a read-only minimal security workflow with checksum-pinned Gitleaks and dependency-advisory checks plus Dependabot configuration. Scan public package names/versions only, redact all credential findings, fail on scanner/advisory errors, do not invoke paid GitHub features or live providers. Existing merge authorization remains disabled.",
+    "Keep the prior author and document metadata audit in private records. Do not rewrite Git identity or history, remove attribution, choose a license, delete historical artifacts or make the repository public.",
+    "Also apply the fixed pip>=26.2.0 bootstrap to the existing backend CI and installer/local setup, and ignore common private env/signing files while retaining public examples. This removes the audited build-tool exposure and reduces accidental future credential commits; no live configuration is read or changed.",
+    "The user subsequently authorized merging and deploying 1.24. Update release and API documentation, verify PR and main checks and identical release content, deploy the backend and signed App together, preserve the existing configuration, and confirm public HTTPS health, login enforcement, update and download integrity. Keep a working rollback to 1.23."
+  ],
+  "non_goals": [
+    "Public visibility changes, Git history rewriting, personal email or Word attribution removal, real data/secret reads, key rotation, real provider calls, major/full test suite, emulator, CAPTCHA or verified-person identity service, automatic dependency merging."
+  ],
+  "allowed_paths": [
+    "backend/app/admission.py",
+    "backend/app/security.py",
+    "backend/app/main.py",
+    "backend/app/users.py",
+    "backend/tests/test_admission.py",
+    "backend/tests/test_security.py",
+    "backend/tests/test_ai_config_api.py",
+    "backend/.env.example",
+    "app/build.gradle.kts",
+    "gradle/libs.versions.toml",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/data/Prefs.java",
+    "app/src/main/java/com/example/evolve/ui/AdmissionIdentity.java",
+    "app/src/main/java/com/example/evolve/ui/WelcomeViewModel.java",
+    "app/src/test/java/com/example/evolve/ui/AdmissionIdentityTest.java",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "deploy/server/install.sh",
+    "scripts/verification_plan.py",
+    "scripts/security_scan.py",
+    "scripts/tests/test_security_scan.py",
+    "scripts/tests/test_verification_plan.py",
+    ".github/workflows/security.yml",
+    ".github/dependabot.yml",
+    "SECURITY.md",
+    "README.md",
+    "CHANGELOG.md",
+    "docs/development.md",
+    "docs/verification/public-security.md",
+    "docs/ai/tasks/TASK-0026.json",
+    ".github/workflows/checks.yml",
+    ".gitignore",
+    "docs/api.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "One new-user device gets four invalid invite responses, then a600s lock on the fifth; another device including the same IP is unaffected, and restart/name/code changes do not bypass the first lock.",
+      "verification": "Atomic/persistent gate tests, expiry/exact-boundary/success-reset/concurrency and API isolation/old-client/bounds/Retry-After regressions."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Android reuses a private stable admission identity and serializes it without persisting login/API credentials into saved UI state.",
+      "verification": "Meaningful admission identity persistence/failure/rotation and request JSON JVM checks; debug build and source lifecycle/backup review."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Default configuration cannot authenticate with public example values or silently open a database; explicitly enabled local development remains usable without credential custody. Oversized bodies are bounded.",
+      "verification": "Startup/auth modes and safe error/body streaming/length tests, existing offline authentication and selected business smoke."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Actual release-runtime network dependencies leave the identified vulnerable ranges, and security automation checks secrets/dependencies without exposing them.",
+      "verification": "Resolved dependency inventory plus OSV, redacted Gitleaks current/history, security script/workflow contract and related minimal code checks."
+    },
+    {
+      "id": "AC-5",
+      "requirement": "Reviewer receives a concrete tested local change, honest device/CI/publication limits, and accurate explanation of email/Word metadata.",
+      "verification": "Scope, Spec and diff review, private audit records and signed 1.24/code27 build. Preserve repository visibility."
+    },
+    {
+      "id": "AC-6",
+      "requirement": "Merge the verified changes and publish both the API and signed 1.24 update with recovery available.",
+      "verification": "Check the PR and main source trees and CI. Verify isolated admission behavior, production service health, protected routes, upgrade response and public APK SHA-256. Record the release and outstanding device checks."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "A pre-account installation identity cannot stop a fully modified client from creating a fresh identity; human verification is out of scope.",
+    "Existing account login and training remain compatible. Invite registration requires 1.24 or newer once the server switches.",
+    "Anonymous dev now requires explicit opt-in; existing incomplete self-host configurations will fail visibly instead of serving data.",
+    "Repository publication and historical author or artifact changes remain out of scope."
+  ],
+  "rollback": "Restore the previous backend, proxy configuration and 1.23 update metadata on failure. Leave existing accounts, training databases and operator keys in place. The new independent admission file may remain.",
+  "review_budget": {
+    "max_diff_bytes": 230000
+  }
+}

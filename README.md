@@ -10,7 +10,9 @@
 
 [下载安装](#安装与首次使用) · [功能预览](#界面预览) · [拍照记餐](#拍照估算饮食) · [本地开发](#本地开发) · [部署文档](docs/development.md#部署到-google-cloud) · [更新计划](https://github.com/lyclccylcq/Evolve-docs)
 
-> **1.23 / versionCode 26**：支持每位用户配置自己的 AI API 地址、Key、模型与接口类型；Key 按账号加密保存在服务器，后台报告使用该账号配置。维护者自行填写独立加密主密钥，留空期间 AI 暂不可用，已有计划开训和手动记录可用。查看[版本记录](CHANGELOG.md)、[个人 AI API 说明](docs/verification/user-ai-api.md)及[实际发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)。Redmi K70 锁屏显示与熄屏提醒兼容性仍单独跟踪。
+> **1.24 / versionCode 27**  新用户请先升级到 1.24 再用邀请码加入。连续输错 5 次后，仅当前安装的 App 暂停加入 10 分钟。同一网络下的其他人仍可加入，已有账号可继续用原口令登录。
+>
+> 本版还更新了网络依赖、默认认证设置和安全检查。详见[安全修复说明](docs/verification/public-security.md)、[个人 AI API 说明](docs/verification/user-ai-api.md)、[版本记录](CHANGELOG.md)和[发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)。Redmi K70 锁屏显示与熄屏提醒兼容性仍单独跟踪。
 
 ## 核心功能
 
