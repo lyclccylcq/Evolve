@@ -32,7 +32,7 @@ jobs:
       android: ${{ steps.scope.outputs.android }}
       host: ${{ steps.scope.outputs.host }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
@@ -58,7 +58,7 @@ jobs:
     if: needs['verification-plan'].outputs.host == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
@@ -72,7 +72,7 @@ jobs:
     if: needs['verification-plan'].outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
@@ -93,7 +93,7 @@ jobs:
     if: needs['verification-plan'].outputs.android == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: actions/setup-java@v4
@@ -117,7 +117,7 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Require every selected check to pass
         env:
           CHECK_RESULTS: ${{ toJSON(needs) }}
