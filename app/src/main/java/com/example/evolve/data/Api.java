@@ -102,6 +102,18 @@ public interface Api {
     @GET("stats/activity")
     Call<Models.Activity> activity();
 
+    @GET("ai/config")
+    Call<Models.AiConfigStatus> aiConfig();
+
+    @POST("ai/config/test")
+    Call<Models.AiConfigTest> testAiConfig(@Body Models.AiConfigRequest body);
+
+    @PUT("ai/config")
+    Call<Models.AiConfigStatus> saveAiConfig(@Body Models.AiConfigRequest body);
+
+    @DELETE("ai/config")
+    Call<Models.AiConfigStatus> deleteAiConfig();
+
     @GET("stats/diet")
     Call<Models.DietStats> dietStats(@Query("period") String period, @Query("offset") int offset);
 

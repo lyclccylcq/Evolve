@@ -48,7 +48,7 @@ public class SettingsActivity extends AppCompatActivity {
             {"删除训练规划和饮食计划", "之后可以让教练重新制定", "plans"},
             {"删除所有力量数据", "下次完成训练后会重新生成", "strength"},
             {"删除身体资料和器材", "身体数据、体重记录和已选器材", "profile"},
-            {"全部重置", "删除以上所有数据，回到刚安装时的状态", "all"},
+            {"全部重置", "删除以上所有数据及个人 AI 配置，回到刚安装时的状态", "all"},
     };
 
     private ActivitySettingsBinding b;
@@ -73,6 +73,8 @@ public class SettingsActivity extends AppCompatActivity {
         b.guideButton.setOnClickListener(v -> startActivity(new Intent(this, QuickStartActivity.class)));
         b.signOutButton.setOnClickListener(v -> showSignOut());
         b.signOutButton.setEnabled(!Prefs.token(this).isEmpty());
+
+        b.aiSettingsButton.setOnClickListener(v -> startActivity(new Intent(this, AiSettingsActivity.class)));
 
         b.floatingRow.setOnClickListener(v -> toggleFloatingTimer());
         buildTimerRows();

@@ -6,11 +6,11 @@
 
 **面向个人与小范围共享使用的 Android 健身应用。** 将周训练计划、逐组记录、饮食管理和训练复盘放在一起，用 AI 辅助规划与理解，用实际记录积累进步。
 
-**Android 7.0+** · **Java / XML** · **FastAPI** · **SQLite** · **OpenAI Responses API**
+**Android 7.0+** · **Java / XML** · **FastAPI** · **SQLite** · **Responses / Chat Completions**
 
 [下载安装](#安装与首次使用) · [功能预览](#界面预览) · [拍照记餐](#拍照估算饮食) · [本地开发](#本地开发) · [部署文档](docs/development.md#部署到-google-cloud) · [更新计划](https://github.com/lyclccylcq/Evolve-docs)
 
-> **1.22 / versionCode 25**：休息页顶部新增下一组动作、组数与目标预览，可直接查看对应讲解；讲解面板持续显示剩余休息时间，保留暖灰、炭黑与暖橙风格。查看[版本记录](CHANGELOG.md)及[验收说明](docs/verification/rest-guide-ui.md)；实际分发状态与校验在[发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)维护。Redmi K70 的锁屏显示与熄屏提醒兼容性仍单独跟踪。
+> **1.23 / versionCode 26**：支持每位用户配置自己的 AI API 地址、Key、模型与接口类型；Key 按账号加密保存在服务器，后台报告使用该账号配置。维护者自行填写独立加密主密钥，留空期间 AI 暂不可用，已有计划开训和手动记录可用。查看[版本记录](CHANGELOG.md)、[个人 AI API 说明](docs/verification/user-ai-api.md)及[实际发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)。Redmi K70 锁屏显示与熄屏提醒兼容性仍单独跟踪。
 
 ## 核心功能
 
@@ -19,7 +19,7 @@
 | **训练计划与记录** | 按星期执行周计划，逐组记录重量、次数与 RPE；热身、有氧和核心支持时长记录；同一次训练跨零点仍保留归属 |
 | **稳定的训练安排** | 开训复制已保存的周计划，不重新调用模型编排；明确向教练提出调整时修改当次训练；符合规则时依据实际记录采用下次目标 |
 | **训练计时与提醒** | 应用内环形休息倒计时、动作计时、通知栏控制和可选悬浮窗；支持延长、结束与恢复，返回训练不取消休息，提醒沿用系统闹钟机制 |
-| **AI 教练** | 文字或照片提问，结合资料、器材和训练记录提供建议；需要修改数据时通过工具执行，并核对实际结果 |
+| **AI 教练** | 用户自选兼容 API 和模型，文字或照片提问，结合资料、器材和训练记录提供建议；需要修改数据时通过工具执行，并核对实际结果 |
 | **饮食管理** | 手动记餐或拍照估算；编辑食物、份量与营养，选择日期和餐次，明确确认后保存；查看每日热量和三大营养素 |
 | **复盘与统计** | 三项训练简报与可展开详情、计划复核、力量表现、训练打卡和饮食统计；训练事实独立保存，报告失败不覆盖实际记录 |
 | **账号与共享** | 邀请码创建独立账号、原口令登录、入门指南和本机退出；不同账号使用各自的数据库 |
@@ -91,8 +91,9 @@ flowchart TB
     A[Android 应用] -->|HTTPS · 访问口令| B[Caddy]
     B --> C[FastAPI 后端]
     C --> D[(账号独立 SQLite)]
-    C -->|Responses API| E[AI 服务]
-    F[Secret Manager] -. 启动时密钥 .-> C
+    C -->|当前账号 API Key / 模型| E[用户配置的 AI 服务]
+    F[Secret Manager] -. 账号认证 .-> C
+    G[独立加密环境文件] -. 加密主密钥 .-> C
 ```
 
 - **客户端**负责交互、逐组记录入口、计时提醒、图片处理和更新校验；**后端**负责认证、业务规则、存储及模型调用。
@@ -111,7 +112,7 @@ cd backend
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 cp .env.example .env
-# 在本地 .env 中配置 OPENAI_API_KEY、OPENAI_MODEL 和 EVOLVE_TOKEN
+# 在本地 .env 中配置 EVOLVE_TOKEN 和 EVOLVE_AI_CONFIG_KEYS；个人 AI API 在 App 内设置
 .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 

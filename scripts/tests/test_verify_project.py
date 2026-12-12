@@ -42,6 +42,7 @@ class ParentRunnerTests(unittest.TestCase):
             local_python.touch()
         supplied = {
             "OPENAI_API_KEY": "fake-openai-secret",
+            "EVOLVE_AI_CONFIG_KEYS": "fake-inherited-master-must-not-be-used",
             "ANTHROPIC_API_KEY": "fake-anthropic-secret",
             "CLAUDE_CONFIG_DIR": "fake-claude-config",
             "EVOLVE_DB": str(self.root / "live.db"),
@@ -68,8 +69,9 @@ class ParentRunnerTests(unittest.TestCase):
             self.assertEqual(env["PYTHON_DOTENV_DISABLED"], "1")
             self.assertEqual(env["PYTHONDONTWRITEBYTECODE"], "1")
             self.assertEqual(env["EVOLVE_COACH_WORKER_ENABLED"], "0")
+            self.assertEqual(env["EVOLVE_AI_CONFIG_KEYS"], "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
             for key in supplied:
-                if key not in ("EVOLVE_DB", "EVOLVE_USERS", "EVOLVE_TOKEN"):
+                if key not in ("EVOLVE_DB", "EVOLVE_USERS", "EVOLVE_TOKEN", "EVOLVE_AI_CONFIG_KEYS"):
                     self.assertNotIn(key, env)
             return SimpleNamespace(returncode=0)
 

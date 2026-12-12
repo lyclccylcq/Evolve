@@ -10,7 +10,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = {
-    'ai': ('test_coach_execution', 'test_stable_training', 'test_coach_review'),
+    'ai': ('test_coach_execution', 'test_stable_training', 'test_coach_review', 'test_chat_photo', 'test_meal_photo'),
+    'ai_config': ('test_ai_config', 'test_ai_config_api', 'test_coach_review'),
+    'ai_protocol': ('test_ai_protocol', 'test_ai_config', 'test_chat_photo', 'test_meal_photo', 'test_coach_execution'),
+    'ai_transport': ('test_ai_transport', 'test_ai_protocol'),
     'main': ('test_day_lifecycle', 'test_coach_review.ReviewApiTests'),
     'services': ('test_day_lifecycle', 'test_stable_training', 'test_coach_review'),
     'db': ('test_day_lifecycle', 'test_stable_training'), 'users': ('test_day_lifecycle',),
@@ -32,6 +35,7 @@ HOST = {
     'verify_instrumentation': ('test_verify_instrumentation',),
 }
 JVM = {
+    'AiSettingsForm': ('AiSettingsFormTest',),
     'ReportActivity': ('TrainingReportTextTest',), 'TrainingReportText': ('TrainingReportTextTest',),
     'MealPhotoActivity': ('MealEstimateTest',), 'MealEstimate': ('MealEstimateTest',),
     'Models': ('ModelsJsonTest',), 'ApiClient': ('ApiClientTimezoneTest', 'ModelsJsonTest'),
@@ -127,6 +131,14 @@ def plan_for(paths, mode='minimal', root=ROOT):
         elif name.startswith('app/src/main/') or name in ('app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties') or name.startswith('gradle/'):
             android = True
             jvm.update(available[key] for key in JVM.get(path.stem, ()) if key in available)
+        elif name == 'deploy/apply-ai-env.py':
+            host.add('test_apply_ai_env'); syntax.add(name)
+        elif name in ('deploy/server/start.sh', 'deploy/server/fetch_secrets.py',
+                      'deploy/server/install.sh', 'deploy/server/20-ai-secrets.conf',
+                      'deploy/server/ai-secrets.env.example', 'deploy/server/evolve.service',
+                      'deploy/create-vm.sh'):
+            host.add('test_ai_secrets_startup')
+            if path.suffix == '.py': syntax.add(name)
         elif path.suffix == '.py':
             syntax.add(name)
     host = {item for item in host if item.split('.')[0] not in host or '.' not in item}

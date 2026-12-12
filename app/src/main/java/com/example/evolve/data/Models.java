@@ -452,6 +452,37 @@ public final class Models {
         public String breathing;
     }
 
+    /** Public AI status deliberately has no API-key field. */
+    public static class AiConfigStatus {
+        public boolean configured;
+        public boolean available;
+        public boolean apiKeySaved;
+        public String baseUrl;
+        public String model;
+        public String protocol;
+        public boolean vision;
+        public String message;
+    }
+
+    /** Transient request only: never store in preferences, Bundle, disk or logs. */
+    public static class AiConfigRequest {
+        public String baseUrl;
+        public String model;
+        public String protocol;
+        public String apiKey;
+        public boolean vision;
+        public AiConfigRequest(String baseUrl, String model, String protocol, String apiKey, boolean vision) {
+            this.baseUrl = baseUrl; this.model = model; this.protocol = protocol;
+            this.apiKey = apiKey; this.vision = vision;
+        }
+    }
+
+    public static class AiConfigTest {
+        public boolean ok;
+        public boolean vision;
+        public String message;
+    }
+
     /** 服务器上最新的 App 版本；version_code 为 0 表示还没有上传过 */
     public static class AppUpdate {
         public int versionCode;

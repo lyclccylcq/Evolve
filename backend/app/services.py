@@ -906,6 +906,8 @@ def reset(scope: str) -> None:
     with connect() as conn:
         for sql in statements:
             conn.execute(sql)
+        if scope == "all":
+            conn.execute("DELETE FROM app_setting WHERE key='ai_provider_v1'")
         if scope in ("all", "sessions", "plans", "profile", "strength"):
             # Review snapshots must not retain data the user explicitly removed.
             conn.execute("DELETE FROM coach_job")

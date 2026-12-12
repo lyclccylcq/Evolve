@@ -99,6 +99,7 @@ public class ChatFragment extends Fragment {
             b.emptyTitle.setText("训练中有情况，随时告诉我");
             b.emptyText.setText("累了、疼了、器械被占、时间不够，我会调整今天的训练。\n也可以拍下器材，问我怎么用。");
         }
+        b.aiSettingsButton.setOnClickListener(v -> startActivity(new android.content.Intent(requireContext(), AiSettingsActivity.class)));
         adapter = new ChatAdapter();
         LinearLayoutManager layout = new LinearLayoutManager(requireContext());
         layout.setStackFromEnd(true);

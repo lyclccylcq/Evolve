@@ -18,6 +18,7 @@ if "EVOLVE_DB" not in os.environ:
 for key, value in (("EVOLVE_AI_DAILY_LIMIT", "0"), ("OPENAI_API_KEY", "sk-test-not-used"),
                    ("OPENAI_BASE_URL", "http://127.0.0.1:9/never-called")):
     os.environ.setdefault(key, value)
+os.environ["EVOLVE_AI_CONFIG_KEYS"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 RUNNER_ROOT = Path(os.environ["EVOLVE_DB"]).resolve().parent
 RUNNER_ROOT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="evolve-tests-", dir=RUNNER_ROOT))
@@ -38,7 +39,7 @@ def write_users_file() -> Path:
     return path
 
 
-from app import ai, clock, db, services as svc  # noqa: E402
+from app import ai, ai_config, clock, db, services as svc  # noqa: E402
 
 _counter = [0]
 
@@ -49,6 +50,7 @@ def fresh_db() -> str:
     path = str(TMP / f"case-{_counter[0]}.db")
     db.use(path)
     db.init_db()
+    ai_config.save(ai_config.Config("https://api.example.com/v1/", "test-model", "responses", "test-key-" + str(_counter[0])))
     return path
 
 
@@ -121,3 +123,13 @@ WEEK = [
 
 def make_program() -> dict:
     return svc.set_program("测试计划", "说明", json.loads(json.dumps(WEEK, ensure_ascii=False)))
+
+
+class FakeResponseClient:
+    """Only the SDK seam is replaced; real account selection/quota/vision gates still execute."""
+    def __init__(self, create):
+        self.responses = SimpleNamespace(create=create)
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        return False

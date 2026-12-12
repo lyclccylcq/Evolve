@@ -128,6 +128,10 @@
                     android:layout_marginTop="8dp"
                     android:text="用邀请码加入" />
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/ai_settings_button" style="@style/Widget.Evolve.Button.Soft"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp" android:text="AI 教练 · 个人 API 设置" />
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/guide_button" style="@style/Widget.Evolve.Button.Soft"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="8dp" android:text="查看入门指南" />

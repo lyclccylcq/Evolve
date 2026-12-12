@@ -21,6 +21,7 @@ public class QuickStartActivity extends AppCompatActivity {
         ActivityQuickStartBinding b = ActivityQuickStartBinding.inflate(getLayoutInflater());
         setContentView(b.getRoot());
         InsetsUtil.apply(b.root, null);
+        b.aiSettingsButton.setOnClickListener(v -> startActivity(new Intent(this, AiSettingsActivity.class)));
         b.copyToken.setOnClickListener(v -> AccountSession.copyToken(this));
         b.profileButton.setOnClickListener(v -> go(MainActivity.TAB_PROFILE, false));
         b.equipmentButton.setOnClickListener(v -> go(MainActivity.TAB_PROFILE, true));

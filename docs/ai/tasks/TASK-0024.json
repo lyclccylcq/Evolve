@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0024",
+  "spec_version": 4,
+  "status": "READY",
+  "title": "Per-account user-provided AI APIs with encrypted server credentials",
+  "objective": "Let every user configure API base URL, key, model and protocol in Evolve, use that account configuration for all AI features and background jobs, and remove all shared-provider fallback.",
+  "architecture": [
+    "User explicitly confirmed App-configured personal API and per-account encrypted server storage with continued background tasks on 2026-12-12. Codex directly implements while Claude dispatch is suspended. Use isolated codex/user-ai-api from local82e84bc, tree-identical to released remote main9b0336d; preserve primary dirty checkout and previous release work.",
+    "Add a dedicated AI settings screen with base URL, model, Responses/Chat Completions compatible protocol, password key input, optional image capability, connection test, test-and-save and deletion. API and account-server settings stay distinct. State clearly that the server encrypts the key, forwards necessary training/photo context to the selected provider, and user API charges apply.",
+    "Store an authenticated encrypted configuration blob in the existing account-scoped app_setting table, using cryptography Fernet/MultiFernet and a separately provisioned server encryption key ring. Bind encrypted payloads to the logical account scope. Never return keys/masks containing key characters, log secrets, put keys into prompts, APK defaults, Android preferences, saved state, backups or evidence. Missing/broken master key fails closed.",
+    "All AI operations pass through the existing ai._complete seam and an account-resolved provider adapter: coaching tool loops, photos/meal estimates, report/plan background jobs, calories, muscle and exercise guidance. Explicit OpenAI client credentials/base/model only; ignore legacy shared OPENAI credentials. Keep existing tool execution/validation, actual-result verification and training facts unchanged.",
+    "Support both standard Responses and Chat Completions request/response shapes, including structured tools, tool results, multimodal inputs and reasoning context where supplied. The connection probe uses synthetic content and a harmless structured tool with no training writes. Image support is opt-in and tested when enabled. No paid/live provider requests during development.",
+    "Only HTTPS public endpoints without URL credentials/query/fragment; normalize API roots and reject full operation paths. Resolve and pin public IP connections with original host/TLS SNI, reject private/link-local/mixed DNS, disable redirects and environment proxies. No arbitrary server-side access to local metadata/services.",
+    "Per-account configuration APIs are authenticated, redact validation/upstream errors and protect empty-key retention: changing endpoint requires a new explicit key. Failed connection/save leaves the old configuration intact. Clear/delete config stops future AI requests without removing training records or in-flight history. Existing manual records and saved-plan workouts stay usable without AI.",
+    "Background reports/plan checks use the same bound account database. Missing configuration should produce actionable stable status and avoid wasting retries or AI quota. No fallback to another user or platform key; keep supported automatic scheduling and existing limits.",
+    "Prepare 1.23/code26 as local review only, update setup/secret provisioning notes without reading or changing production secrets, and run affected minimal checks with temporary synthetic data and outbound network disabled. No merge/deploy, full suite, emulator or physical pass claim under this task.",
+    "When encryption is enabled, reject the anonymous local-development authentication fallback. Production secret fetch must fail before evaluating partial output or launching the server; require both account authentication and encryption secrets. Test startup with synthetic helper/launcher dependencies in a temporary directory only."
+  ],
+  "non_goals": [
+    "Native Anthropic/Gemini protocols, unrestricted private-network endpoints, provider marketplace/billing, public registration/permission redesign, new AI prompts/product behavior, real secret/data access, live model calls, production secret creation, merge or deployment."
+  ],
+  "allowed_paths": [
+    "backend/app/ai_config.py",
+    "backend/app/ai_transport.py",
+    "backend/app/ai_protocol.py",
+    "backend/app/ai.py",
+    "backend/app/main.py",
+    "backend/app/coach_review.py",
+    "backend/app/services.py",
+    "backend/app/guides.py",
+    "backend/requirements.txt",
+    "backend/tests/test_ai_config.py",
+    "backend/tests/test_ai_transport.py",
+    "backend/tests/test_ai_protocol.py",
+    "backend/tests/test_ai_config_api.py",
+    "backend/tests/test_coach_review.py",
+    "backend/tests/support.py",
+    "scripts/verification_plan.py",
+    "scripts/tests/test_verification_plan.py",
+    "app/build.gradle.kts",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/ui/AiSettingsActivity.java",
+    "app/src/main/java/com/example/evolve/ui/AiSettingsForm.java",
+    "app/src/main/java/com/example/evolve/ui/SettingsActivity.java",
+    "app/src/main/java/com/example/evolve/ui/ChatFragment.java",
+    "app/src/main/java/com/example/evolve/ui/QuickStartActivity.java",
+    "app/src/main/res/layout/activity_ai_settings.xml",
+    "app/src/main/res/layout/activity_settings.xml",
+    "app/src/main/res/layout/fragment_chat.xml",
+    "app/src/main/res/layout/activity_quick_start.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/com/example/evolve/ui/AiSettingsFormTest.java",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "deploy/server/fetch_secrets.py",
+    "README.md",
+    "docs/development.md",
+    "docs/plans/user-ai-api.md",
+    "docs/verification/user-ai-api.md",
+    "docs/ai/tasks/TASK-0024.json",
+    "scripts/verify_project.py",
+    "scripts/tests/test_verify_project.py",
+    "backend/tests/test_chat_photo.py",
+    "backend/tests/test_meal_photo.py",
+    "backend/tests/test_stable_training.py",
+    "backend/app/users.py",
+    "deploy/server/start.sh",
+    "scripts/tests/test_ai_secrets_startup.py"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Users can load public configuration status, explicitly test/save a personal API and delete it; keys are never returned or cached on Android, and failures keep the prior config.",
+      "verification": "Authenticated config API and storage isolation/redaction/encryption/rollback tests; Android form/JVM and source lifecycle review."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "All AI features including background jobs resolve their own account API/model/key; unconfigured or disabled images never call a shared fallback or affect manual training facts.",
+      "verification": "Mock provider routing/absence/concurrency/background regressions plus existing related coach/photo/training suites."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Responses and Chat Completions tool loops preserve exact tool IDs/results, text/reasoning and image shapes; synthetic probe validates required structured capability without executing data tools.",
+      "verification": "Protocol request/response/multi-round/error/image contract regressions with mocked HTTP clients only."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Arbitrary endpoints cannot redirect or resolve to private/local targets, credentials and model data stay out of validation/log output, and encryption key loss fails closed.",
+      "verification": "Pinned DNS/HTTPS/SNI/redirect/proxy, malformed/redacted validation, wrong-scope/key/tampering and upstream exception tests."
+    },
+    {
+      "id": "AC-5",
+      "requirement": "Affected minimal checks and local review packaging pass; deployment prerequisites and user device checks are recorded honestly.",
+      "verification": "verify_project minimal, Spec/scope/diff review, signed local build if available, no production access or emulator."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "User provider compatibility varies; only standard tested protocols are supported, real provider/image quality remains user acceptance.",
+    "Server encryption key must be provisioned and safely retained before deployment; it is not the old shared model API key.",
+    "Existing users must configure their own API after the future server upgrade; their credentials cannot be silently copied from platform settings.",
+    "Credentials cannot recall already-sent/in-flight model requests; deletion applies to subsequent calls."
+  ],
+  "rollback": "Revert the isolated feature before publication; no production data touched. Encrypted setting is additive and removed through its dedicated authenticated delete route. Keep server encryption keys for recovery; do not replace them with the provider key.",
+  "review_budget": {
+    "max_diff_bytes": 230000
+  }
+}
