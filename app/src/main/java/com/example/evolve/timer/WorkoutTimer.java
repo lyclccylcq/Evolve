@@ -47,6 +47,7 @@ public final class WorkoutTimer {
     private long restEndAt;
     private long restDurationMs; // Presentation only; never used to schedule the alarm.
     private String restNext = "";
+    @Nullable private RestTarget restTarget;
 
     // 正向计时
     @Nullable private Models.SessionExercise exercise;
@@ -71,6 +72,7 @@ public final class WorkoutTimer {
         restEndAt = 0;
         restDurationMs = 0;
         restNext = "";
+        restTarget = null;
         running = false;
         accumulatedMs = 0;
         changed(context);
@@ -97,6 +99,7 @@ public final class WorkoutTimer {
             if (saved == Mode.REST) {
                 restEndAt = p.getLong("rest_end_at", 0);
                 restNext = p.getString("rest_next", "");
+                restTarget = RestTarget.restore(p.getString("rest_target", ""), restNext);
                 restDurationMs = RestProgress.duration(p.getLong("rest_duration_ms", 0), restEndAt, savedAt, now);
                 if (restEndAt <= now) return; // 被杀期间休息已经结束了
                 mode = Mode.REST;
@@ -124,7 +127,8 @@ public final class WorkoutTimer {
                 .putString("mode", mode.name());
         if (mode == Mode.REST) {
             e.putLong("rest_end_at", restEndAt).putString("rest_next", restNext)
-                    .putLong("rest_duration_ms", restDurationMs);
+                    .putLong("rest_duration_ms", restDurationMs)
+                    .putString("rest_target", restTarget == null ? "" : GSON.toJson(restTarget));
         } else if (mode == Mode.STOPWATCH && exercise != null) {
             e.putString("exercise", GSON.toJson(exercise))
                     .putLong("accumulated_ms", accumulatedMs)
@@ -150,11 +154,21 @@ public final class WorkoutTimer {
     // ---------- 组间休息 ----------
 
     public void startRest(Context context, int seconds, String next) {
+        startRest(context, seconds, next, null);
+    }
+
+    public void startRest(Context context, int seconds, Models.Session session, Models.SessionExercise current) {
+        RestTarget target = RestTarget.afterRecording(session, current);
+        startRest(context, seconds, target == null ? "" : target.label(), target);
+    }
+
+    private void startRest(Context context, int seconds, String next, @Nullable RestTarget target) {
         if (seconds <= 0) return;
         mode = Mode.REST;
         restEndAt = SystemClock.elapsedRealtime() + seconds * 1000L;
         restDurationMs = seconds * 1000L;
         restNext = next == null ? "" : next;
+        restTarget = target;
         changed(context);
     }
 
@@ -185,6 +199,10 @@ public final class WorkoutTimer {
 
     public String restNext() {
         return restNext;
+    }
+
+    @Nullable public RestTarget restTarget() {
+        return mode == Mode.REST ? restTarget : null;
     }
 
     /**
@@ -303,7 +321,7 @@ public final class WorkoutTimer {
                         if (session.isActive() && !Kinds.isTimed(ex)) {
                             Models.SessionExercise updated = find(session, ex.id);
                             if (updated != null && updated.sets.size() < updated.targetSets && updated.restSec > 0) {
-                                startRest(app, updated.restSec, nextLabel(session, updated));
+                                startRest(app, updated.restSec, session, updated);
                             }
                         }
                     }
@@ -326,16 +344,8 @@ public final class WorkoutTimer {
 
     /** 休息结束后要做什么：同一个动作的下一组，或者下一个还没做完的动作 */
     public static String nextLabel(Models.Session s, Models.SessionExercise current) {
-        if (current.sets.size() < current.targetSets) {
-            return current.name + " 第 " + (current.sets.size() + 1) + " 组";
-        }
-        for (Models.SessionExercise ex : s.exercises) {
-            int target = Kinds.isTimed(ex) ? 1 : ex.targetSets;
-            if (ex.sets.size() < target) {
-                return Kinds.isTimed(ex) ? ex.name : ex.name + " 第 " + (ex.sets.size() + 1) + " 组";
-            }
-        }
-        return "";
+        RestTarget target = RestTarget.afterRecording(s, current);
+        return target == null ? "" : target.label();
     }
 
     private void changed(Context context) {

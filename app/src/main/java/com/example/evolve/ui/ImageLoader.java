@@ -26,24 +26,29 @@ final class ImageLoader {
 
     private ImageLoader() {}
 
-    static void load(Context context, String path, ImageView target) {
-        target.setTag(path);
-        Bitmap cached = CACHE.get(path);
+    static Call<ResponseBody> load(Context context, String path, ImageView target) {
+        String account = ApiClient.accountKey(context);
+        String key = account + "\n" + path;
+        Object requestTag = new Object();
+        target.setTag(requestTag);
+        Bitmap cached = CACHE.get(key);
         if (cached != null) {
             target.setImageBitmap(cached);
-            return;
+            return null;
         }
         target.setImageDrawable(null);
-        ApiClient.get(context).exerciseImage(path).enqueue(new Callback<ResponseBody>() {
+        Call<ResponseBody> request = ApiClient.get(context).exerciseImage(path);
+        request.enqueue(new Callback<ResponseBody>() {
             @Override
             public void onResponse(@NonNull Call<ResponseBody> call, @NonNull Response<ResponseBody> resp) {
                 try (ResponseBody body = resp.body()) {
-                    if (!resp.isSuccessful() || body == null) return;
+                    if (call.isCanceled() || !account.equals(ApiClient.accountKey(context))
+                            || !resp.isSuccessful() || body == null) return;
                     Bitmap bitmap = BitmapFactory.decodeStream(body.byteStream());
                     if (bitmap == null) return;
-                    CACHE.put(path, bitmap);
+                    CACHE.put(key, bitmap);
                     // 列表复用时可能已经换成别的图片了
-                    if (path.equals(target.getTag())) target.setImageBitmap(bitmap);
+                    if (requestTag == target.getTag()) target.setImageBitmap(bitmap);
                 } catch (Exception ignored) {
                     // 图片加载失败时保持空白，文字说明仍然可用
                 }
@@ -54,9 +59,10 @@ final class ImageLoader {
                 // 同上
             }
         });
+        return request;
     }
 
-    static Bitmap cached(String path) {
-        return CACHE.get(path);
+    static Bitmap cached(Context context, String path) {
+        return CACHE.get(ApiClient.accountKey(context) + "\n" + path);
     }
 }
