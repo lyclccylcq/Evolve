@@ -1,6 +1,6 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
-openai>=2.0
+openai>=3.66.0
 python-dotenv>=1.0
 Pillow>=12.3
 cryptography>=46.0
