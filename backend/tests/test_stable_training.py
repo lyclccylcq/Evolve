@@ -13,7 +13,7 @@ from support import (TMP, TOKENS, WEEK, Script, ai, clock, db, fresh_db, make_pr
                      write_users_file)
 
 from app import training_review as review  # noqa: E402
-from app import coach_review  # noqa: E402
+from app import coach_review, ai_config  # noqa: E402
 from support import fc, resp  # noqa: E402
 
 
@@ -81,7 +81,11 @@ class StablePlanTest(Base):
                 fresh_db()
                 make_program()
                 before = template_hash()
-                with mock.patch.object(ai, "MODEL", model), mock.patch.object(ai, "_complete", complete):
+                if model == "offline":
+                    ai_config.delete()
+                else:
+                    ai_config.save(ai_config.Config("https://api.example.com/v1/", model, "responses", "synthetic-key"))
+                with mock.patch.object(ai, "_complete", complete):
                     s = self.start("2026-10-26")  # 周一
                     ai.ensure_weekly_program(svc.get_active_program())  # 训练页 / 计划页读一次
                 calls = complete.calls if isinstance(complete, Script) else complete.call_args_list

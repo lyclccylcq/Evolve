@@ -31,27 +31,25 @@ cp "$SRC/deploy/server/start.sh" "$SRC/deploy/server/fetch_secrets.py" "$APP/"
 
 if [ ! -f "$APP/.env" ]; then
     echo "==> 首次配置"
-    # 只放不敏感的配置；OpenAI key 和访问口令在 Secret Manager 里（create-vm.sh 创建）。
-    # 不写 OPENAI_MODEL：用代码里的默认模型，以后换默认模型只改代码
+    # 只放不敏感的配置；访问口令由 Secret Manager 注入。
     umask 077
     cat > "$APP/.env" <<ENV
 EVOLVE_DB=$APP/data/evolve.db
 EVOLVE_SECRETS=gcp
 ENV
 fi
-# 以前首次配置时写进去的旧默认模型会盖住代码里的默认值，去掉；自己改过的模型名保留
-if grep -qx 'OPENAI_MODEL=gpt-5.4-mini' "$APP/.env"; then
-    echo "==> 去掉 .env 里的旧默认模型 gpt-5.4-mini，改用代码里的默认模型"
-    sed -i '/^OPENAI_MODEL=gpt-5\.4-mini$/d' "$APP/.env"
-fi
-if grep -q '^OPENAI_MODEL=' "$APP/.env"; then
-    echo "提示：.env 里指定了 $(grep '^OPENAI_MODEL=' "$APP/.env")，会覆盖代码里的默认模型"
-fi
-if grep -qE '^(OPENAI_API_KEY|EVOLVE_TOKEN)=' "$APP/.env"; then
-    echo "提示：.env 里还有明文密钥。确认 Secret Manager 可用后，请删除这两行并加上 EVOLVE_SECRETS=gcp"
-fi
 chown -R evolve:evolve "$APP"
 chmod 600 "$APP/.env"
+
+# Never replace an operator-filled encryption file on later deployments.
+if [ ! -e "$APP/ai-secrets.env" ] && [ ! -L "$APP/ai-secrets.env" ]; then
+    install -m 600 -o root -g root "$SRC/deploy/server/ai-secrets.env.example" "$APP/ai-secrets.env"
+fi
+[ ! -L "$APP/ai-secrets.env" ] && [ -f "$APP/ai-secrets.env" ] || { echo "加密配置必须是普通文件"; exit 1; }
+chown root:root "$APP/ai-secrets.env"
+chmod 600 "$APP/ai-secrets.env"
+mkdir -p /etc/systemd/system/evolve.service.d
+install -m 644 "$SRC/deploy/server/20-ai-secrets.conf" /etc/systemd/system/evolve.service.d/20-ai-secrets.conf
 
 echo "==> 后端服务"
 install -m 644 "$SRC/deploy/server/evolve.service" /etc/systemd/system/evolve.service

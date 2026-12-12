@@ -88,7 +88,7 @@ def get_guide(name: str, refresh: bool = False) -> dict:
         except Exception:
             # 旧版指导升级失败（AI 次数用完等）时照样显示旧的；用户主动要求重新生成时才报错
             if cached and not refresh:
-                log.warning("upgrading guide for %s failed, keeping the old one", name, exc_info=True)
+                log.warning("guide upgrade failed; cached guidance retained")
                 return cached
             raise
         _save(name, guide)

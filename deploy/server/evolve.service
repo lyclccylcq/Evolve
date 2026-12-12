@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 User=evolve
 WorkingDirectory=/opt/evolve
-# 这里只放不敏感的配置；OpenAI key 和访问口令在启动时从 Secret Manager 读取
+# 账号口令在启动时读取；个人 AI 加密主密钥由 20-ai-secrets.conf 加载
 EnvironmentFile=/opt/evolve/.env
 # 只监听本机，公网流量经过 Caddy (HTTPS)
 ExecStart=/bin/sh /opt/evolve/start.sh

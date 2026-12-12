@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0025",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Release 1.23 with operator-managed encryption environment and backend upgrade",
+  "objective": "Publish the reviewed per-account AI feature, upgrade the backend with rollback, and provide a blank encryption-master env file the operator fills independently.",
+  "architecture": [
+    "Explicit user authorization on 2026-12-12: upgrade backend, merge and deploy, provide an env file for the user to fill. Codex directly implements and reviews; Claude remains paused. Continue isolated codex/user-ai-api at c2ad66a, preserve all primary dirty work and TASK-0024 evidence.",
+    "Include the already-reviewed TASK-0024 implementation and its exact signed 1.23/code26 artifact. No Android implementation changes or live provider calls. Publish an exact reviewed source tree using current remote main as parent; require PR and merged-main minimal CI.",
+    "Override TASK-0024 bootstrap provisioning only: keep existing EVOLVE_TOKEN in Secret Manager, supply EVOLVE_AI_CONFIG_KEYS via a separate root-only /opt/evolve/ai-secrets.env systemd EnvironmentFile drop-in. Create an empty file only if absent, preserve existing auth/environment and all user data, and never generate a real master key on the operator behalf.",
+    "Missing encryption master permits authenticated manual operations while all personal AI configuration/requests fail closed. No legacy shared-provider fallback. Account-secret fetch failures still stop startup before evaluating partial output.",
+    "Provide a standard-library operator helper that validates a nonempty canonical Fernet key ring without logging values, transfers via a private temporary file, retains old decrypting keys, applies atomically with a service health check and rollback. Blank/malformed files never upload or restart. Private local template lives in ignored AI_WORK/TASK-0025, mode0600.",
+    "Stage exact backend source and an isolated permanent Python runtime before cutover; preserve old app/runtime/scripts/markers and public APK metadata for rollback. Do not read .env, account registries or real databases. Never expose cloud credentials or keys in logs/evidence. No Caddy or account-auth changes.",
+    "Run only affected minimal checks plus bounded operational smoke. Reuse verified Android source/artifact evidence when unchanged; distinguish local, remote review, merge and binary identities. Verify public HTTPS health, unauthenticated protected-route rejection, new OpenAPI routes, release metadata and full downloaded APK hash. Update project release docs; device and real-provider acceptance remain pending."
+  ],
+  "non_goals": [
+    "Real master-key generation/provisioning; private API endpoints; shared provider fallback; user data migrations, reads or exported backups; live model calls; full/major suite or emulator; unrelated source changes."
+  ],
+  "allowed_paths": [
+    "backend/app/ai_config.py",
+    "backend/app/ai_transport.py",
+    "backend/app/ai_protocol.py",
+    "backend/app/ai.py",
+    "backend/app/main.py",
+    "backend/app/coach_review.py",
+    "backend/app/services.py",
+    "backend/app/guides.py",
+    "backend/requirements.txt",
+    "backend/tests/test_ai_config.py",
+    "backend/tests/test_ai_transport.py",
+    "backend/tests/test_ai_protocol.py",
+    "backend/tests/test_ai_config_api.py",
+    "backend/tests/test_coach_review.py",
+    "backend/tests/support.py",
+    "scripts/verification_plan.py",
+    "scripts/tests/test_verification_plan.py",
+    "app/build.gradle.kts",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/ui/AiSettingsActivity.java",
+    "app/src/main/java/com/example/evolve/ui/AiSettingsForm.java",
+    "app/src/main/java/com/example/evolve/ui/SettingsActivity.java",
+    "app/src/main/java/com/example/evolve/ui/ChatFragment.java",
+    "app/src/main/java/com/example/evolve/ui/QuickStartActivity.java",
+    "app/src/main/res/layout/activity_ai_settings.xml",
+    "app/src/main/res/layout/activity_settings.xml",
+    "app/src/main/res/layout/fragment_chat.xml",
+    "app/src/main/res/layout/activity_quick_start.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/com/example/evolve/ui/AiSettingsFormTest.java",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "deploy/server/fetch_secrets.py",
+    "README.md",
+    "docs/development.md",
+    "docs/plans/user-ai-api.md",
+    "docs/verification/user-ai-api.md",
+    "docs/ai/tasks/TASK-0024.json",
+    "scripts/verify_project.py",
+    "scripts/tests/test_verify_project.py",
+    "backend/tests/test_chat_photo.py",
+    "backend/tests/test_meal_photo.py",
+    "backend/tests/test_stable_training.py",
+    "backend/app/users.py",
+    "deploy/server/start.sh",
+    "scripts/tests/test_ai_secrets_startup.py",
+    ".gitignore",
+    "deploy/server/evolve.service",
+    "deploy/server/20-ai-secrets.conf",
+    "deploy/server/ai-secrets.env.example",
+    "deploy/server/install.sh",
+    "deploy/create-vm.sh",
+    "deploy/apply-ai-env.py",
+    "scripts/tests/test_apply_ai_env.py",
+    "docs/ai/tasks/TASK-0025.json",
+    "CHANGELOG.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Separate blank operator env template and safe application helper, no secret output or implicit key generation.",
+      "verification": "Synthetic parser, validation/no-upload, private transfer, rotation, successful apply and health-failure rollback regressions."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Authenticated backend starts with a blank master, personal AI fails closed, existing auth fetch errors stop startup.",
+      "verification": "Synthetic real-shell startup/fetch regressions and isolated backend startup/auth/config smoke."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Reviewed exact source passes related checks and remote PR/main CI before guarded backend/APK deployment.",
+      "verification": "Scope/diff review, full tree identity, CI job evidence, guarded staged deployment and rollback preparation."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Public 1.23/code26 release and upgraded backend verified, user editable private env file linked.",
+      "verification": "HTTPS health/auth/schema/release/full APK hash, source manifests and honest pending AI activation/provider/device notes."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/ai_workflow.py validate",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "AI is intentionally unavailable until the operator fills and applies the master key. All users must configure their own API; no platform fallback.",
+    "Losing encryption keys prevents recovering existing provider credentials. Preserve all existing keys during rotation and keep independent recovery copies.",
+    "Production cutover briefly restarts the backend; staged runtime and private rollback preserve existing app/runtime and all data. Physical device and real provider compatibility are not asserted."
+  ],
+  "rollback": "Restore prior source/scripts/runtime/drop-in and release metadata from the private 1.23 backup, restart and verify health; do not replace .env, delete or restore live user data. Retain any operator master-key file and old provider Secret for historical rollback.",
+  "review_budget": {
+    "max_diff_bytes": 280000
+  }
+}

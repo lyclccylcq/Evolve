@@ -9,26 +9,16 @@ import os
 import re
 from datetime import date, timedelta
 
-from openai import OpenAI
 
-from . import agent_execution as agent, clock, equipment, muscles, services as svc, stats, training_review as review
+from . import agent_execution as agent, ai_config, ai_protocol, clock, equipment, muscles, services as svc, stats, training_review as review
 
 log = logging.getLogger("evolve.ai")
 
-MODEL = os.environ.get("OPENAI_MODEL", "gpt-6.1-sol")
 MAX_TOOL_ROUNDS = 10
 # 每个用户每天最多调用几次 AI（每次请求 OpenAI 算一次），0 表示不限
 DAILY_LIMIT = int(os.environ.get("EVOLVE_AI_DAILY_LIMIT", "100"))
 WEEKDAYS = "一二三四五六日"
 
-_client: OpenAI | None = None
-
-
-def client() -> OpenAI:
-    global _client
-    if _client is None:
-        _client = OpenAI()  # 读取 OPENAI_API_KEY / OPENAI_BASE_URL
-    return _client
 
 
 SYSTEM_PROMPT = """你是 Evolve 里的私人健身教练，用户的训练计划和调整完全由你负责。
@@ -534,14 +524,12 @@ class QuotaExceeded(Exception):
 
 
 def _complete(messages: list, **kwargs):
-    # 所有 AI 请求都经过这里，在这里计数；口令泄露时损失最多是一天的额度。
-    # 用 Responses API：gpt-6.1-sol 这类推理模型在 chat/completions 里不能同时推理和调用工具。
-    # 对话不存在 OpenAI 那边（store=False），推理内容加密后返回，工具调用的下一轮原样带回去
+    config = ai_config.current()
+    if ai_protocol.has_images(messages) and not config.vision:
+        raise ai_config.AIConfigError("当前模型未开启图片能力，请在「AI 设置」启用并测试，或使用文字/手动记录", "ai_vision_disabled", 409)
     if DAILY_LIMIT > 0 and not svc.take_ai_call(DAILY_LIMIT):
         raise QuotaExceeded(f"今天的 {DAILY_LIMIT} 次 AI 调用已经用完，明天再来")
-    return client().responses.create(
-        model=MODEL, input=messages, store=False, include=["reasoning.encrypted_content"], **kwargs
-    )
+    return ai_protocol.complete(config, messages, **kwargs)
 
 
 def _function_calls(resp) -> list:
@@ -551,7 +539,16 @@ def _function_calls(resp) -> list:
 def _call(messages: list, tool: dict) -> dict:
     """强制模型调用 tool，返回调用参数"""
     resp = _complete(messages, tools=[tool], tool_choice={"type": "function", "name": tool["name"]})
-    return json.loads(_function_calls(resp)[0].arguments)
+    try:
+        calls = _function_calls(resp)
+        if len(calls) != 1 or calls[0].name != tool["name"]:
+            raise ValueError()
+        arguments = json.loads(calls[0].arguments)
+        if not isinstance(arguments, dict):
+            raise ValueError()
+        return arguments
+    except (AttributeError, IndexError, TypeError, ValueError):
+        raise ai_config.AIConfigError("AI 未返回有效的结构化结果，请检查模型能力或重试", "ai_protocol_error", 502) from None
 
 
 # 回复里说「已经记了 / 存好了 / 改掉了 / 搞定」这类完成了修改的句子。改数据只由服务端按计划执行，
@@ -843,7 +840,7 @@ def ensure_calories(sessions: list[dict]) -> None:
         args = _call(messages, CALORIE_TOOL)
         estimates = {int(i["session_id"]): float(i["calories"]) for i in args["items"]}
     except Exception as e:
-        log.warning("calorie estimation failed: %s", e)
+        log.warning("calorie estimation failed (%s)", type(e).__name__)
 
     for s in missing:
         if s["id"] in estimates and estimates[s["id"]] > 0:
@@ -887,7 +884,7 @@ def classify_muscles(names: list[str]) -> dict[str, tuple[str, list[str]]]:
         items = _call(messages, tool)["items"]
         return {i["exercise"]: (i["primary"], list(i.get("secondary") or [])[:2]) for i in items if i["exercise"] in names}
     except Exception as e:
-        log.warning("muscle classification failed: %s", e)
+        log.warning("muscle classification failed (%s)", type(e).__name__)
         return {}
 
 

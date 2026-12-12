@@ -14,10 +14,12 @@ load_dotenv()
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request  # noqa: E402
 from fastapi.concurrency import run_in_threadpool  # noqa: E402
-from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
-from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler  # noqa: E402
+from pydantic import BaseModel, ConfigDict, Field, SecretStr  # noqa: E402
 
-from . import ai, chat_photo, clock, coach_review, db, equipment, guides, leaderboard, meal_photo, services as svc, stats, training_review as review, users  # noqa: E402
+from . import ai, ai_config, ai_protocol, chat_photo, clock, coach_review, db, equipment, guides, leaderboard, meal_photo, services as svc, stats, training_review as review, users  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 
@@ -120,6 +122,59 @@ def _quota(_: Request, e: ai.QuotaExceeded):
 @api.exception_handler(ValueError)
 def _bad_request(_: Request, e: ValueError):
     return JSONResponse({"detail": str(e)}, status_code=400)
+
+
+# ---------- 用户自有 AI API ----------
+
+@api.exception_handler(ai_config.AIConfigError)
+def _ai_configuration_error(_: Request, error: ai_config.AIConfigError):
+    return JSONResponse({"detail": str(error), "code": error.code}, status_code=error.status,
+                        headers={"Cache-Control": "no-store"})
+
+
+@api.exception_handler(RequestValidationError)
+async def _validation_error(request: Request, error: RequestValidationError):
+    if request.url.path.rstrip("/").endswith(("/ai/config", "/ai/config/test")):
+        # Default validation payloads may echo a submitted credential, even for a wrong field type.
+        return JSONResponse({"detail": "AI 配置格式不正确，请检查地址、模型和 Key", "code": "ai_invalid_config"},
+                            status_code=422, headers={"Cache-Control": "no-store"})
+    return await request_validation_exception_handler(request, error)
+
+
+class AIConfigBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base_url: str = Field(min_length=1, max_length=500)
+    model: str = Field(min_length=1, max_length=150)
+    protocol: str
+    api_key: SecretStr | None = None
+    vision: bool = False
+
+    def configuration(self):
+        data = self.model_dump(exclude={"api_key"})
+        data["api_key"] = self.api_key.get_secret_value() if self.api_key is not None else ""
+        return ai_config.build(data)
+
+
+@api.get("/ai/config")
+def get_ai_config():
+    return JSONResponse(ai_config.public_status(), headers={"Cache-Control": "no-store"})
+
+
+@api.post("/ai/config/test")
+def test_ai_config(body: AIConfigBody):
+    return JSONResponse(ai_protocol.probe(body.configuration()), headers={"Cache-Control": "no-store"})
+
+
+@api.put("/ai/config")
+def put_ai_config(body: AIConfigBody):
+    config = body.configuration()
+    ai_protocol.probe(config)  # Failure leaves the prior ciphertext untouched.
+    return JSONResponse(ai_config.save(config), headers={"Cache-Control": "no-store"})
+
+
+@api.delete("/ai/config")
+def delete_ai_config():
+    return JSONResponse(ai_config.delete(), headers={"Cache-Control": "no-store"})
 
 
 # ---------- 资料 & 规划 ----------
@@ -390,13 +445,15 @@ def list_reports(limit: int = 10) -> list[dict]:
 @api.get("/exercise-guide")
 def exercise_guide(name: str, refresh: bool = False) -> dict:
     """第一次查询某个动作时由 AI 生成（十几秒），之后直接返回缓存"""
+    if not name.strip():
+        raise HTTPException(400, "动作名称不能为空")
     try:
         return guides.get_guide(name, refresh)
-    except (ValueError, ai.QuotaExceeded):
+    except (ai.QuotaExceeded, ai_config.AIConfigError):
         raise
     except Exception as e:
-        logging.exception("guide generation failed")
-        raise HTTPException(502, f"动作指导生成失败：{e}")
+        logging.warning("guide generation failed (%s)", type(e).__name__)
+        raise HTTPException(502, "动作指导生成失败，请检查 AI 配置或稍后重试") from None
 
 
 @api.get("/exercise-images/{exercise_id}/{index}")
@@ -547,7 +604,7 @@ async def estimate_meal_photo(request: Request) -> dict:
     message, image = await run_in_threadpool(chat_photo.validate, body)
     try:
         return await run_in_threadpool(meal_photo.estimate, message, image)
-    except ai.QuotaExceeded:
+    except (ai.QuotaExceeded, ai_config.AIConfigError):
         raise
     except Exception as error:
         # Never log model output, photo bytes or exception text containing an image.
@@ -650,11 +707,11 @@ class ChatBody(BaseModel):
 def post_chat(thread: str, body: ChatBody) -> dict:
     try:
         return ai.chat(thread, body.message)
-    except ai.QuotaExceeded:
+    except (ai.QuotaExceeded, ai_config.AIConfigError):
         raise
     except Exception as e:
-        logging.exception("chat failed")
-        raise HTTPException(502, f"AI 调用失败：{e}")
+        logging.warning("chat failed (%s)", type(e).__name__)
+        raise HTTPException(502, "AI 调用失败，请检查配置或稍后重试") from None
 
 
 @api.post("/chat/{thread}/photo")
@@ -664,7 +721,7 @@ async def post_chat_photo(thread: str, request: Request) -> dict:
     message, image = await run_in_threadpool(chat_photo.validate, body)
     try:
         return await run_in_threadpool(ai.chat_photo, thread, message, image)
-    except ai.QuotaExceeded:
+    except (ai.QuotaExceeded, ai_config.AIConfigError):
         raise
     except Exception as e:
         # 上游异常可能包含带图请求，不记录异常文本、堆栈或模型响应。

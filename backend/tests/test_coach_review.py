@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import Script, TMP, ai, clock, db, fc, fresh_db, make_program, resp, svc  # noqa: E402
-from app import coach_review as cr, equipment, plan_constraints as rules, training_review as facts  # noqa: E402
+from app import ai_config, ai_protocol, coach_review as cr, equipment, plan_constraints as rules, training_review as facts  # noqa: E402
 from test_stable_training import on, template_hash  # noqa: E402
 
 
@@ -477,12 +477,54 @@ class CombinedReviewTests(unittest.TestCase):
         self.assertNotIn('已更新目标重量', content)
         self.assertIn('保持当前计划', content)
 
+    def test_missing_personal_api_fails_once_without_provider_or_auto_quota(self):
+        session, job_id = self.train()
+        saved = ai_config.current(); ai_config.delete()
+        with mock.patch.object(ai_protocol, 'complete') as provider:
+            self.assertTrue(cr.run_one(job_id, include_delayed=True))
+        provider.assert_not_called()
+        row = self.row(job_id)
+        self.assertEqual(row['status'], 'failed'); self.assertEqual(row['attempts'], 1)
+        self.assertIn('AI 设置', row['error'])
+        with db.connect() as conn:
+            self.assertEqual(conn.execute('SELECT COUNT(*) FROM coach_usage').fetchone()[0], 0)
+        self.assertEqual(svc.get_report(session['id'])['status'], 'failed')
+        ai_config.save(saved)
+
+    def test_transient_personal_provider_failure_keeps_existing_retry_policy(self):
+        session, job_id = self.train()
+        error = ai_config.AIConfigError('合成网络暂不可用', 'ai_connection_failed', 502)
+        with mock.patch.object(ai_protocol, 'complete', side_effect=error):
+            self.assertTrue(cr.run_one(job_id, include_delayed=True))
+        row = self.row(job_id)
+        self.assertEqual(row['status'], 'queued'); self.assertEqual(row['attempts'], 1)
+        self.assertEqual(svc.get_report(session['id'])['status'], 'pending')
+
+    def test_worker_provider_receives_each_registered_account_configuration(self):
+        original = db.current_path(); paths = []; expected = []
+        for number in range(2):
+            path = TMP / ('provider-worker-' + str(time.time_ns()) + '.db')
+            db.use(str(path)); db.init_db(); make_program()
+            config = ai_config.Config('https://api.example.com/v1/', 'worker-model-' + str(number), 'responses', 'worker-personal-key-' + str(number))
+            ai_config.save(config); svc.set_equipment(['barbell', 'flat_bench']); cr.request_review()
+            paths.append(path); expected.append((config.model, config.api_key))
+        db.use(original); observed = []
+        def provider(config, messages, **kwargs):
+            observed.append((config.model, config.api_key))
+            return reply()
+        worker = cr.Worker(lambda path: db.init_db())
+        with mock.patch.object(worker, 'paths', return_value=paths), mock.patch.object(cr, 'weekly_tick'), mock.patch.object(ai_protocol, 'complete', side_effect=provider), mock.patch.object(cr.time, 'time', return_value=time.time() + 10):
+            worker.tick()
+        self.assertEqual(observed, expected)
+        self.assertEqual(db.current_path(), original)
+
     def test_worker_runs_registered_scopes_with_timezone_and_restores_context(self):
         original = db._current.get()
         paths = []
         for number, zone in enumerate(('Asia/Shanghai', 'America/New_York')):
             path = TMP / f'worker-{time.time_ns()}-{number}.db'
             db.use(str(path)); db.init_db(); make_program()
+            ai_config.save(ai_config.Config('https://api.example.com/v1/', 'worker-model-' + str(number), 'responses', 'worker-synthetic-key-' + str(number)))
             svc.set_setting('timezone', zone)
             svc.set_equipment(['barbell', 'flat_bench'])
             paths.append(path)
@@ -576,6 +618,7 @@ class ReviewApiTests(unittest.TestCase):
         self.client = TestClient(main.app)
         original = db._current.get()
         db.use(users.db_path('alice')); db.init_db(); make_program(); svc.set_equipment(list(equipment.BY_ID))
+        ai_config.save(ai_config.Config('https://api.example.com/v1/', 'api-review-model', 'responses', 'api-review-synthetic-key'))
         self.addCleanup(db.use, original)
 
     def call(self, method, path, user='alice', **kwargs):

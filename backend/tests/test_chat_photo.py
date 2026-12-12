@@ -26,6 +26,10 @@ def image_data(size=(24, 16), format="JPEG", **kwargs):
     return base64.b64encode(output.getvalue()).decode("ascii")
 
 
+from app import ai_config, ai_protocol
+from support import FakeResponseClient
+
+
 class PhotoApiTest(unittest.TestCase):
     def setUp(self):
         fixed_now = datetime(2026, 12, 4, 4, 0, tzinfo=timezone.utc)
@@ -45,8 +49,13 @@ class PhotoApiTest(unittest.TestCase):
             patch.start()
         self.client = TestClient(main.app)
         self.create = mock.Mock(return_value=say("照片里是一份食物，可以补充份量帮助估算营养。"))
-        self.model = mock.patch.object(ai, "client", return_value=SimpleNamespace(
-            responses=SimpleNamespace(create=self.create)))
+        original_db = db.current_path()
+        for user in TOKENS:
+            path = Path(users.db_path(user)); path.parent.mkdir(parents=True, exist_ok=True)
+            db.use(str(path)); db.init_db()
+            ai_config.save(ai_config.Config("https://api.example.com/v1/", "synthetic-vision-model", "responses", "synthetic-key-" + user, True))
+        db.use(original_db)
+        self.model = mock.patch.object(ai_protocol, "create_client", return_value=FakeResponseClient(self.create))
         self.model.start()
         self.payload = {"message": "这份午餐怎么样？", "image_base64": image_data()}
 
@@ -83,7 +92,7 @@ class PhotoApiTest(unittest.TestCase):
             "interrupted": False, "actions": [], "rejected": [],
         })
         call = self.create.call_args.kwargs
-        self.assertEqual(call["model"], ai.MODEL)
+        self.assertEqual(call["model"], "synthetic-vision-model")
         self.assertFalse(call["store"])
         self.assertEqual(call["tool_choice"], "none")
         self.assertNotIn("tools", call)

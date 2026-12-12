@@ -20,7 +20,15 @@
             <com.google.android.material.button.MaterialButton android:id="@+id/copy_token" style="@style/Widget.Evolve.Button.Soft"
                 android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="复制我的访问口令" />
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
-                android:text="02  告诉教练你的情况" android:textAppearance="@style/TextAppearance.Evolve.Title" />
+                android:text="02  连接自己的 AI 教练" android:textAppearance="@style/TextAppearance.Evolve.Title" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                android:text="填写你自己的 API 地址、Key 与模型。Key 按账号加密保存在服务器，教练、照片分析和自动训练复核共用这个配置；API 费用由你承担。"
+                android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/ai_settings_button"
+                style="@style/Widget.Evolve.Button.Soft" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:text="配置个人 AI API" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
+                android:text="03  告诉教练你的情况" android:textAppearance="@style/TextAppearance.Evolve.Title" />
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
                 android:text="在「我的」填写训练目标、身体资料、每周可练时间和伤病情况，再选择自己可用的器材。力量数据可以之后逐步补充。"
                 android:lineSpacingExtra="3dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
@@ -29,14 +37,14 @@
             <com.google.android.material.button.MaterialButton android:id="@+id/equipment_button" style="@style/Widget.Evolve.Button.Text"
                 android:layout_width="match_parent" android:layout_height="wrap_content" android:text="选择我能使用的器材" />
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
-                android:text="03  和教练制定第一份计划" android:textAppearance="@style/TextAppearance.Evolve.Title" />
+                android:text="04  和教练制定第一份计划" android:textAppearance="@style/TextAppearance.Evolve.Title" />
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
                 android:text="到「教练」说出你的目标，例如「请根据我的资料制定一周训练计划」。也可以拍照提问，发送前检查照片和文字。"
                 android:lineSpacingExtra="3dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
             <com.google.android.material.button.MaterialButton android:id="@+id/coach_button" style="@style/Widget.Evolve.Button.Soft"
                 android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="去和教练聊聊" />
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
-                android:text="04  从今天的一组开始" android:textAppearance="@style/TextAppearance.Evolve.Title" />
+                android:text="05  从今天的一组开始" android:textAppearance="@style/TextAppearance.Evolve.Title" />
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
                 android:text="在「今日」开始训练并记录每一组，休息结束会震动提醒。允许通知后，还能在通知栏查看倒计时；饮食记录和进步趋势分别在「饮食」「统计」里。"
                 android:lineSpacingExtra="3dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />

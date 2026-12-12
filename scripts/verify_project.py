@@ -91,6 +91,8 @@ def backend_smoke(python=None, *, tests=False, modules=None):
         "PYDANTIC_DISABLE_PLUGINS": "__all__",
         # Tests exercise recovery/ticks explicitly; do not launch a real daemon.
         "EVOLVE_COACH_WORKER_ENABLED": "0",
+        # Public all-zero test key; never inherit a real encryption master key.
+        "EVOLVE_AI_CONFIG_KEYS": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     })
     if modules is not None:
         env["EVOLVE_VERIFY_MODULES"] = json.dumps(modules)
@@ -156,7 +158,7 @@ def _backend_smoke_child(*, tests=False):
     report("INFO", "Loading backend runtime dependencies before isolated API checks.")
     try:
         from fastapi.testclient import TestClient
-        from app import main, ai, db, users
+        from app import main, ai, ai_protocol, db, users
     except ImportError as exc:
         report("BLOCKED", "Backend dependencies cannot import: {}".format(exc))
         return 2
@@ -164,7 +166,8 @@ def _backend_smoke_child(*, tests=False):
     def forbidden_model(*args, **kwargs):
         raise AssertionError("Unexpected AI client access during offline smoke")
 
-    ai.client = forbidden_model
+    if not tests:
+        ai_protocol.create_client = forbidden_model
     if tests:
         import unittest
         selected = os.environ.get("EVOLVE_VERIFY_MODULES")

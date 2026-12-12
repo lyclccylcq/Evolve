@@ -13,7 +13,6 @@ import urllib.request
 METADATA = "http://metadata.google.internal/computeMetadata/v1/"
 # 环境变量名 → Secret Manager 里的密钥名
 SECRETS = {
-    "OPENAI_API_KEY": "evolve-openai-api-key",
     "EVOLVE_TOKEN": "evolve-token",
 }
 
@@ -33,6 +32,8 @@ def main() -> None:
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read())["payload"]["data"]
         value = base64.b64decode(data).decode().strip()
+        if not value:
+            raise ValueError("Required secret is empty")
         print(f"export {env}={shlex.quote(value)}")
 
 
@@ -40,5 +41,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as e:  # 只打印错误类型，不泄露任何内容
-        print(f"读取 Secret Manager 失败：{type(e).__name__}: {e}", file=sys.stderr)
+        print(f"读取 Secret Manager 失败：{type(e).__name__}", file=sys.stderr)
         sys.exit(1)

@@ -80,7 +80,8 @@ def resolve(token: str) -> str | None:
     """口令对应的数据库文件；口令不对返回 None"""
     users = load()
     if not OWNER_TOKEN and not users:
-        return DB_PATH
+        # Credential custody cannot share the anonymous local-development database.
+        return None if os.environ.get("EVOLVE_AI_CONFIG_KEYS", "").strip() else DB_PATH
     if OWNER_TOKEN and hmac.compare_digest(token, OWNER_TOKEN):
         return DB_PATH
     digest = _hash(token)

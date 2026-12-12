@@ -468,6 +468,8 @@ def run_one(job_id=None, include_delayed=False):
         job = dict(row)
         conn.execute("UPDATE coach_job SET status='running',attempts=attempts+1,claim_token=?,lease_until=? WHERE id=?", (token, time.time() + LEASE_SECONDS, job['id']))
     try:
+        from . import ai_config
+        ai_config.current()  # Before consuming automatic review quota or contacting a provider.
         if job['source_id']:
             facts.after_change(job['source_id'])
         # Facts may have synchronized after the service queued the event. Refresh
@@ -503,9 +505,15 @@ def run_one(job_id=None, include_delayed=False):
             live = dict(found)
             if live['status'] == 'running' and live['claim_token'] == token:
                 from . import ai
+                from .ai_config import AIConfigError
                 quota = isinstance(error, ai.QuotaExceeded)
-                exhausted = quota or live['attempts'] >= MAX_ATTEMPTS
-                message = '今天的 AI 额度不足，额度恢复后可手动重试' if quota else '复评未完成，可以稍后重试'
+                configuration = isinstance(error, AIConfigError)
+                blocked_config = configuration and error.code in {
+                    'ai_configuration_required', 'ai_storage_unavailable', 'ai_vision_disabled', 'ai_invalid_endpoint',
+                    'ai_invalid_config', 'ai_key_required', 'ai_credentials_rejected', 'ai_tools_required', 'ai_invalid_provider_config'}
+                exhausted = quota or blocked_config or live['attempts'] >= MAX_ATTEMPTS
+                message = (str(error) + '；处理后可在报告或复核页重试') if configuration else (
+                    '今天的 AI 额度不足，额度恢复后可手动重试' if quota else '复评未完成，可以稍后重试')
                 conn.execute("UPDATE coach_job SET status=?,available_at=?,claim_token='',lease_until=0,error=? WHERE id=?",
                              ('failed' if exhausted else 'queued', time.time() + 30 * live['attempts'], message, job['id']))
                 if job['kind'] == 'report':

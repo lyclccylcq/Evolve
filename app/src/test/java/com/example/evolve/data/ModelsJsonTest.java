@@ -113,4 +113,18 @@ public class ModelsJsonTest {
         assertFalse(legacy.isAdoptedTarget());
         assertTrue(legacy.sets.isEmpty());
     }
+    @Test public void personalAiStatusContainsNoKeyButKeepsPublicCapabilities() {
+        Models.AiConfigStatus status = GSON.fromJson("{\"configured\":true,\"available\":true,\"api_key_saved\":true,\"base_url\":\"https://api.example.com/v1/\",\"model\":\"personal-model\",\"protocol\":\"chat_completions\",\"vision\":true}", Models.AiConfigStatus.class);
+        assertTrue(status.configured); assertTrue(status.apiKeySaved); assertTrue(status.available); assertTrue(status.vision);
+        assertEquals("chat_completions", status.protocol);
+        assertFalse(GSON.toJson(status).contains("\"api_key\":"));
+    }
+
+    @Test public void aiKeyIsOnlyOnTransientRequestAndCanBeOmittedForRetention() {
+        Models.AiConfigRequest request = new Models.AiConfigRequest("https://api.example.com/v1/", "model", "responses", null, false);
+        assertFalse(GSON.toJson(request).contains("api_key"));
+        request.apiKey = "synthetic-key";
+        assertTrue(GSON.toJson(request).contains("\"api_key\":\"synthetic-key\""));
+    }
+
 }

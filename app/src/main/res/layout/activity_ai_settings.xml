@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bg" android:orientation="vertical">
+    <LinearLayout style="@style/Evolve.Header">
+        <com.google.android.material.button.MaterialButton android:id="@+id/back_button"
+            style="@style/Widget.Evolve.IconButton" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:contentDescription="返回" app:icon="@drawable/ic_arrow_back" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="AI 教练设置" android:textAppearance="@style/TextAppearance.Evolve.Display" />
+    </LinearLayout>
+    <androidx.core.widget.NestedScrollView android:layout_width="match_parent" android:layout_height="match_parent">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="24dp" android:importantForAutofill="noExcludeDescendants">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="连接你自己的 AI 服务" android:textAppearance="@style/TextAppearance.Evolve.Title" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                android:text="API Key 按账号加密保存在 Evolve 服务器，不回显、不保存在手机。使用时，必要的训练、身体资料、对话或照片会发送到你配置的 AI 服务；后台报告与计划复核也使用它。费用由该服务商按你的 API 账户计费。"
+                android:lineSpacingExtra="3dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <TextView android:id="@+id/status_text" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="20dp" android:accessibilityLiveRegion="polite"
+                android:text="正在读取配置…" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="20dp" android:hint="API 根地址"
+                app:helperText="如 https://api.example.com/v1/；需为公网 HTTPS 地址">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/url_input"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textUri"
+                    android:maxLength="500" />
+            </com.google.android.material.textfield.TextInputLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp"
+                android:text="接口类型" android:textAppearance="@style/TextAppearance.Evolve.Label" />
+            <RadioGroup android:id="@+id/protocol_group" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:checkedButton="@id/responses_protocol" android:orientation="vertical">
+                <com.google.android.material.radiobutton.MaterialRadioButton android:id="@+id/responses_protocol"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp"
+                    android:text="Responses（OpenAI 新接口）" android:textColor="@color/ink" />
+                <com.google.android.material.radiobutton.MaterialRadioButton android:id="@+id/chat_protocol"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp"
+                    android:text="Chat Completions（常见兼容接口）" android:textColor="@color/ink" />
+            </RadioGroup>
+            <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="12dp" android:hint="模型名"
+                app:helperText="填写服务商提供的模型 ID，模型需支持工具调用">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/model_input"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textNoSuggestions"
+                    android:maxLength="150" />
+            </com.google.android.material.textfield.TextInputLayout>
+            <com.google.android.material.textfield.TextInputLayout android:id="@+id/key_layout"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                android:hint="API Key" android:saveEnabled="false" app:endIconMode="password_toggle">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/key_input"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textPassword"
+                    android:saveEnabled="false" android:importantForAutofill="no" android:maxLength="2048" />
+            </com.google.android.material.textfield.TextInputLayout>
+            <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/vision_switch"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp"
+                android:minHeight="48dp" android:text="开启图片能力" android:textColor="@color/ink" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="拍照提问与拍照记餐需要模型支持图片。开启后，连接测试会同时发送一张合成测试图片。"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp"
+                android:text="测试会向所填服务发送简短请求，可能产生少量 API 费用，不发送你的训练记录。测试失败不会覆盖已保存的配置。"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:orientation="horizontal">
+                <com.google.android.material.button.MaterialButton android:id="@+id/test_button"
+                    style="@style/Widget.Evolve.Button.Soft" android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:text="测试连接" android:minWidth="0dp" android:paddingHorizontal="8dp" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/save_button"
+                    style="@style/Widget.Evolve.Button" android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1.2" android:layout_marginStart="10dp" android:minWidth="0dp"
+                    android:paddingHorizontal="8dp" android:text="测试并保存" />
+            </LinearLayout>
+            <com.google.android.material.button.MaterialButton android:id="@+id/delete_button"
+                style="@style/Widget.Evolve.Button.Text" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:text="删除个人 AI 配置" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+</LinearLayout>

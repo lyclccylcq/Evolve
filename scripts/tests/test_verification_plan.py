@@ -61,6 +61,18 @@ class ScopeTests(unittest.TestCase):
         self.assertFalse(p['backend_all'])
         self.assertEqual([],p['backend_tests'])
 
+    def test_personal_ai_modules_select_related_contracts_not_leaderboard(self):
+        p = self.plan(['backend/app/ai_config.py', 'backend/app/ai_protocol.py', 'backend/app/ai_transport.py'])
+        self.assertFalse(p['backend_all'] or p['emulator'])
+        for name in ['test_ai_config', 'test_ai_config_api', 'test_ai_protocol', 'test_ai_transport']:
+            self.assertIn(name, p['backend_tests'])
+        self.assertNotIn('test_leaderboard', p['backend_tests'])
+
+    def test_env_helper_and_startup_changes_select_operational_contracts(self):
+        p=self.plan(['deploy/apply-ai-env.py','deploy/server/20-ai-secrets.conf','deploy/create-vm.sh'])
+        self.assertEqual(['test_ai_secrets_startup','test_apply_ai_env'],p['host_tests'])
+        self.assertFalse(p['backend'] or p['android'] or p['emulator'])
+
     def test_unknown_backend_is_blocked_instead_of_expanding_to_full(self):
         p = self.plan(['backend/app/not_mapped.py'])
         self.assertTrue(p['errors'])

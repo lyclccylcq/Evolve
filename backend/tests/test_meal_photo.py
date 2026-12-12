@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import TMP, TOKENS, ai, db, fc, resp, say, svc, table_counts, write_users_file
 from fastapi.testclient import TestClient
 from PIL import Image
-from app import main, users
+from app import main, users, ai_config, ai_protocol
+from support import FakeResponseClient
 
 
 def jpeg():
@@ -44,8 +45,13 @@ class MealPhotoTest(unittest.TestCase):
             patch.start()
         self.client = TestClient(main.app)
         self.create = mock.Mock(return_value=resp(fc("estimate_meal_photo", candidate(), "estimate-1")))
-        self.model = mock.patch.object(ai, "client", return_value=SimpleNamespace(
-            responses=SimpleNamespace(create=self.create)))
+        original_db = db.current_path()
+        for user in TOKENS:
+            path = Path(users.db_path(user)); path.parent.mkdir(parents=True, exist_ok=True)
+            db.use(str(path)); db.init_db()
+            ai_config.save(ai_config.Config("https://api.example.com/v1/", "synthetic-vision-model", "responses", "synthetic-key-" + user, True))
+        db.use(original_db)
+        self.model = mock.patch.object(ai_protocol, "create_client", return_value=FakeResponseClient(self.create))
         self.model.start()
         self.payload = {"message": "米饭大约 150 克", "image_base64": jpeg()}
         self.meal = {"request_id": "synthetic-meal-request-0001", "date": "2026-12-05", "meal": "午餐",
