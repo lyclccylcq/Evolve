@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0027",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Prepare the Evolve repository for public access",
+  "objective": "Give new readers an accurate introduction to the Android app and prevent local account, invitation and database files being staged by default.",
+  "architecture": [
+    "Publish the Evolve source repository with its existing Git history. Keep the documentation repository, service configuration and access policy separate.",
+    "Use repository-relative links and remove workstation paths and the production address from current public-facing files. Preserve version history and third-party notices.",
+    "Verify the exact source change and security checks before making the repository public. Check public read access and available security protections afterwards."
+  ],
+  "non_goals": [
+    "No backend, APK or infrastructure release, automatic merges, history rewrites, license selection or user-data access."
+  ],
+  "allowed_paths": [
+    "README.md",
+    ".gitignore",
+    "backend/.gitignore",
+    "CHANGELOG.md",
+    "docs/privacy.md",
+    "docs/development.md",
+    "docs/trial-guide.md",
+    "docs/requirements/README.md",
+    "docs/verification/public-security.md",
+    "docs/verification/user-ai-api.md",
+    "docs/verification/rest-guide-ui.md",
+    "docs/verification/training-leaderboard.md",
+    "docs/verification/release-baseline.md",
+    "docs/ai/desktop-visibility.md",
+    "docs/ai/tasks/TASK-0015.json",
+    "docs/ai/tasks/TASK-0016.json"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Explain onboarding, manual recording, opt-in AI, rankings and self-hosting without relying on private links.",
+      "verification": "Check Markdown paths and compare the text with application behavior."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Ignore local runtime data and signing material while retaining tracked examples.",
+      "verification": "Exercise Git ignore matching on synthetic paths, check the patch and run a redacted secret scan."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Serve the reviewed README and revision to anonymous readers.",
+      "verification": "Verify the GitHub visibility, main revision, public README and security settings."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Existing commit metadata and past file versions become public. A later visibility change cannot recall copies."
+  ],
+  "rollback": "Revert only this documentation and ignore-rule change if needed. A visibility change requires owner direction. Keep existing Git history intact.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}

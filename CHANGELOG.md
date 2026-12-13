@@ -31,4 +31,4 @@
 | 1.1 | 统计页（周 / 月 / 年图表、AI 估算热量、肌群组数）、训练资料三分类（身体 / 力量 / 器材）、黑紫夜间模式、数据管理；内置服务器地址；密钥迁移到 Secret Manager |
 | 1.0 | 训练记录、饮食、AI 教练对话；界面重新设计 |
 
-已归档的 [1.18 交付记录](https://github.com/lyclccylcq/Evolve-docs/blob/main/releases/1.18.md)包含源提交、CI、签名与安装包校验。后续需求与发布进度在 [Evolve-docs](https://github.com/lyclccylcq/Evolve-docs) 维护。
+各版的功能验证见[验证记录](docs/verification/)，当前安装方式见[项目首页](README.md#安装与首次使用)。

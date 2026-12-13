@@ -19,8 +19,8 @@ local.properties
 
 # 发布签名（只保存在本地，务必自行备份）
 /release.jks
-/keystore.properties
-/server.properties
+keystore.properties
+server.properties
 __pycache__/
 
 # Local AI sessions, review packets, quota snapshots and private logs
@@ -43,3 +43,27 @@ ai-secrets.env
 *.key
 id_rsa
 id_ed25519
+
+# Local signing, installation and database files
+*.pem
+*.apk
+*.aab
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+
+# Local accounts and invites, including atomic writes
+users.json
+users.tmp
+invites.json
+invites.tmp
+.users.lock

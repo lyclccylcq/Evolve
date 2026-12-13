@@ -1,6 +1,6 @@
 # Evolve 一周试用清单
 
-[返回项目首页](../README.md) · [当前更新计划](https://github.com/lyclccylcq/Evolve-docs/tree/main/docs/requirements)
+[返回项目首页](../README.md) · [版本记录](../CHANGELOG.md)
 
 适用版本：1.18。建议 3–5 位自愿试用者连续使用一周，核对能否独立加入、完成训练记录、记餐和重新登录。可以先用测试记录走通流程；本清单不代表试用已经发生，也不代表真机提醒或识别准确度已验收。
 

@@ -16,7 +16,7 @@
 | 主工作区未暂存内容 | 只读差异扫描超时，内容比较未完成；原文件保留，不标为干净或已整合 |
 | 当前实现工作区 | 从本批起点创建的独立 codex/stability-system-tests 分支 |
 
-1.18 的签名与完整公开下载哈希已在[发布记录](https://github.com/lyclccylcq/Evolve-docs/blob/main/releases/1.18.md)核验。本次再次核对公开健康和版本元数据，没有重新签名或发布 APK，也没有读取生产数据库。
+1.18 的签名与完整公开下载哈希已在当时的发布记录中核验。本次再次核对公开健康和版本元数据，没有重新签名或发布 APK，也没有读取生产数据库。
 
 ## main 与发布功能的差异
 
@@ -38,7 +38,7 @@
 
 这些提交包括已发布的 1.15—1.18、需求文档入口和 README。本批只新增系统测试工程与试用文档，应用源码和 versionCode 保持在已发布功能上。整合 PR 将上述既有提交与本批工程变更一起呈现，避免继续堆叠分支；各批改动的测试与审查仍绑定各自源提交。
 
-已有草稿 [PR #1](https://github.com/lyclccylcq/Evolve/pull/1) 和 [PR #2](https://github.com/lyclccylcq/Evolve/pull/2)保留作为范围与验收参考，不在主线合并前删除来源分支。最新整合状态和源提交见[执行进度](https://github.com/lyclccylcq/Evolve-docs/blob/main/progress.md)。
+已有草稿 [PR #1](https://github.com/lyclccylcq/Evolve/pull/1) 和 [PR #2](https://github.com/lyclccylcq/Evolve/pull/2)保留作为范围与验收参考，不在主线合并前删除来源分支。后续版本变化见[版本记录](../../CHANGELOG.md)。
 
 ## 保留与验收边界
 

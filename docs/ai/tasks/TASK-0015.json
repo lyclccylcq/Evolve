@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0015",
-  "spec_version": 7,
+  "spec_version": 8,
   "status": "READY",
   "title": "Brief training reports with durable adaptive plan reviews",
   "objective": "Implement the user-approved combined short post-workout report and plan reassessment, including profile/equipment-change and weekly triggers, bounded authorized adoption, truthful receipts and preserved workout snapshots. Long-term coaching memory remains deferred.",
   "architecture": [
-    "Codex directly implements while Claude is paused. Base is verified main d9264bb6dca6143c7f87f8529a5dde4055ff821b. New worktree /Users/yukina/.codex/worktrees/coach-review/Evolve, branch codex/coach-post-workout-review. PR #4 remains separate and unmerged; preserve all primary work and existing worktrees.",
+    "Codex directly implements while Claude is paused. Base is verified main d9264bb6dca6143c7f87f8529a5dde4055ff821b. Isolated worktree on branch codex/coach-post-workout-review. PR #4 remains separate and unmerged; preserve all primary work and existing worktrees.",
     "Create per-account persisted review jobs with immutable versioned input/feedback snapshots, dedupe keys, bounded attempts, leases/tokens and source-event application receipts. A server lifespan worker scans only registered existing account DBs in explicitly bound DB/timezone contexts; weekly checks run without the App. Offline verifier disables daemon startup and tests the worker explicitly with synthetic DBs and stub models.",
     "Use one main structured AI analysis for the brief report (summary and attention) plus a keep/adjust/confirm/insufficient decision and optional full candidate weekly plan. Capture relevant day/session feedback before existing chat cleanup; snapshots belong to this review only, not long-term memory. Preserve existing caloric/factual/progression behavior and count model calls normally.",
     "Canonical service mutations enqueue/coalesce profile/equipment changes; finish/corrections enqueue current session revision; weekly and manual checks share the engine. Tasks survive restart, changed input invalidates old results, duplicate/repeated generations never duplicate application, jobs and receipts remain bound to their original account.",

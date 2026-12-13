@@ -36,7 +36,7 @@ Use `python3 scripts/verify_project.py backend`, `backend-tests`, `android` and 
 
 ## Authorized rollout and evidence
 
-The user explicitly authorized commit and deployment on 2026-12-11. The release worktree is `/Users/yukina/.codex/worktrees/training-leaderboard-release/Evolve`, branch `codex/training-leaderboard-1-20`. The primary checkout’s earlier uncommitted work and unrelated draft PRs are retained. This task does not authorize an automatic main merge.
+The user explicitly authorized commit and deployment on 2026-12-11. The release used a separate worktree on branch `codex/training-leaderboard-1-20`. The primary checkout’s earlier uncommitted work and unrelated draft PRs are retained. This task does not authorize an automatic main merge.
 
 Operational evidence, exact source/APK hashes, CI results, screenshots and the publication/rollback report are retained in ignored `AI_WORK/TASK-0019/` records. Rollout replaces code only, preserves the existing service configuration, retains previous code/package privately, switches APK before update metadata, and verifies public health, missing-token rejection and the complete download hash. Deployment tests do not query real user records.
 

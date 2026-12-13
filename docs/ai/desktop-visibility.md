@@ -3,7 +3,7 @@
 - 任务：TASK-0002（桌面可见工作流验证，Spec 版本 1）
 - 标记：EVOLVE-DESKTOP-VISIBLE-20261029
 - 日期：2026-10-29
-- 工作目录：/Users/yukina/.claude-worktrees/Evolve/TASK-0002-76081cd1bd
+- 工作目录为本任务的独立工作树。
 - 分支：codex/task-0002-76081cd1bd（取自 GPT 交接消息，Claude 未用 Git 自行核对）
 
 ## 分工

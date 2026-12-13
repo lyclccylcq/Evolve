@@ -1,6 +1,6 @@
 # 休息页下一组与动作讲解验收（1.22 / TASK-0022）
 
-代码检查：PASS。界面与物理设备：PENDING_USER_DEVICE。功能实现与本地安装包由 TASK-0022 交付；用户已在 TASK-0023 授权合并与发布，实际分发与校验状态见 [发布记录](https://github.com/lyclccylcq/Evolve-docs/tree/main/releases)。
+代码检查：PASS。界面与物理设备：PENDING_USER_DEVICE。功能实现与本地安装包由 TASK-0022 交付；用户已在 TASK-0023 授权合并与发布，版本变化见[版本记录](../../CHANGELOG.md)。
 
 ## 实现结果
 

@@ -1,8 +1,7 @@
 # Evolve 更新需求基线（初始快照）
 
-需求文档已独立维护至 [Evolve-docs](https://github.com/lyclccylcq/Evolve-docs)。本目录保留 2026-12-05 的 1.0 初始快照；后续需求、版本与进度以独立文档仓库为准。
+本目录保留 2026-12-05 的初始需求快照。现在的功能与发布顺序见[版本记录](../../CHANGELOG.md)。
 
-- 后续维护：[独立仓库中的需求正文](https://github.com/lyclccylcq/Evolve-docs/blob/main/docs/requirements/evolve-update-requirements-v1.0.md)。
 - Markdown 快照：[产品需求与更新计划 1.0](evolve-update-requirements-v1.0.md)。产品起点为已发布的 Evolve 1.17。
 - Word 快照：[阅读副本](Evolve-产品需求与更新计划-v1.0.docx)。由同版本正文导出。
 - 推进顺序：1.18 稳定与发布收尾；1.19 弱网与数据可靠性；1.20 账号管理；1.21 入门与成长反馈；1.22 拍照记餐。
