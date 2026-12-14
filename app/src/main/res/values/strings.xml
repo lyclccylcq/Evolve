@@ -34,6 +34,18 @@
 
     <!-- Training/rest concept 03 -->
     <string name="training_page">训练</string>
+    <string name="training_view_week">查看周计划</string>
+    <string name="training_month">月历</string>
+    <string name="training_month_open">查看整月训练安排</string>
+    <string name="training_month_previous">上个月</string>
+    <string name="training_month_next">下个月</string>
+    <string name="training_month_today">今天</string>
+    <string name="training_month_title">%1$d年%2$d月</string>
+    <string name="training_month_key">按当前周计划排列　✓ 已完成</string>
+    <string name="training_month_preview">按当前周计划预览，仅本周显示实际记录</string>
+    <string name="training_month_empty">暂无训练计划</string>
+    <string name="training_month_failed">暂时无法加载训练安排</string>
+    <string name="training_month_retry">重新加载</string>
     <string name="training_in_progress">训练中</string>
     <string name="training_all_exercises">全部动作</string>
     <string name="training_current_exercise">当前动作</string>

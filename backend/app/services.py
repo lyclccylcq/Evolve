@@ -1,4 +1,5 @@
 """业务逻辑。HTTP 接口和 AI 工具调用共用这一层，保证两边行为一致。"""
+import calendar
 import hashlib
 import json
 import math
@@ -199,19 +200,38 @@ def update_program_day(day_index: int, day: dict) -> dict:
     return program
 
 
+def _day_activity(start: str, end: str) -> dict[str, dict]:
+    """实际训练和取消只属于指定日期，不能随周模板重复。"""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT date, title, status FROM session WHERE date BETWEEN ? AND ? AND status != 'cancelled' ORDER BY id",
+            (start, end),
+        ).fetchall()
+    activity: dict[str, dict] = {}
+    for r in rows:
+        day = activity.setdefault(r["date"], {"sessions": []})
+        day["sessions"].append({"title": r["title"], "status": r["status"]})
+    for override in overrides_between(start, end):
+        day = activity.setdefault(override["date"], {"sessions": []})
+        day.update(cancelled=True, cancel_reason=override["reason"])
+    return activity
+
+
+def month_activity(month: str) -> dict[str, dict]:
+    """只返回所选自然月有记录的日期。训练安排由当前周计划提供。"""
+    first = date.fromisoformat(clock.parse_day(f"{month}-01"))
+    last = first.replace(day=calendar.monthrange(first.year, first.month)[1])
+    return {
+        day: {"sessions": info["sessions"], "cancelled": info.get("cancelled", False)}
+        for day, info in _day_activity(first.isoformat(), last.isoformat()).items()
+    }
+
+
 def week_overview(program: dict) -> list[dict]:
     """本周一到周日：计划内容 + 那天实际的训练"""
     monday = clock.today() - timedelta(days=today_index())
     dates = [(monday + timedelta(days=i)).isoformat() for i in range(7)]
-    with connect() as conn:
-        rows = conn.execute(
-            "SELECT date, title, status FROM session WHERE date BETWEEN ? AND ? AND status != 'cancelled' ORDER BY id",
-            (dates[0], dates[-1]),
-        ).fetchall()
-    done: dict[str, list[dict]] = {}
-    for r in rows:
-        done.setdefault(r["date"], []).append({"title": r["title"], "status": r["status"]})
-    cancelled = {o["date"]: o for o in overrides_between(dates[0], dates[-1])}
+    activity = _day_activity(dates[0], dates[-1])
     return [
         {
             "index": i,
@@ -221,9 +241,10 @@ def week_overview(program: dict) -> list[dict]:
             "type": d.get("type", "strength"),
             "focus": d.get("focus", ""),
             "is_today": i == today_index(),
-            "sessions": done.get(dates[i], []),
-            "cancelled": dates[i] in cancelled,
-            "cancel_reason": cancelled[dates[i]]["reason"] if dates[i] in cancelled else "",
+            "sessions": [],
+            "cancelled": False,
+            "cancel_reason": "",
+            **activity.get(dates[i], {}),
         }
         for i, d in enumerate(program["days"])
     ]

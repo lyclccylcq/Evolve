@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0028",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "简化训练首页并增加整月训练安排，发布 1.25",
+  "objective": "打开训练页即可看清当天训练部位，在周日期栏最右侧一键查看整月的训练、休息和实际状态。 用户于 2026-12-14 授权合并并部署本批改动。",
+  "architecture": [
+    "Codex 直接在主线 d901950 的独立工作树实现和审查，保留桌面目录及其未提交工作。遵循小版本最小检查与用户实机验收约定。",
+    "Android Java/XML 沿用暖灰、炭色和橙色。训练名称只在展示层精简，保留周计划详情、训练中的动作、计时、补记和报告。",
+    "周栏和月历共享短标签与日期状态。月历为只读底部面板，可切换月份和选择日期，不改变训练日。按当前周模板显示安排，实际训练和取消按具体日期匹配。",
+    "认证的 program 接口按需接受自然月查询，复用已有用户隔离和日期逻辑。兼容没有月数据的旧服务端，不修改数据和教练生成逻辑。",
+    "复用已审 01d4036 的应用与后端检查，只递增 Android 版本到 1.25（28）并更新说明。正式包离线构建，与 1.24 比对签名、默认 HTTPS 地址及空内置口令。",
+    "核对 PR 和 main 的源码树及相关 CI。只发布变更的后端代码，备份后切换服务，验证成功再原子切换更新元数据，核对 HTTPS 下载摘要。"
+  ],
+  "non_goals": [
+    "不改变教练行为、训练数据、数据库结构、账号、依赖、网络配置或自动合并策略。不读取真实账号、训练或饮食记录，不将凭据送入模型、仓库或证据包，不启动模拟器。"
+  ],
+  "allowed_paths": [
+    "docs/ai/tasks/TASK-0028.json",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/ui/TodayFragment.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingCalendar.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingMonthSheet.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingDayView.java",
+    "app/src/main/res/layout/fragment_today.xml",
+    "app/src/main/res/layout/item_week_day.xml",
+    "app/src/main/res/layout/sheet_training_month.xml",
+    "app/src/main/res/drawable/bg_week_today.xml",
+    "app/src/main/res/drawable/bg_calendar_selected.xml",
+    "app/src/main/res/drawable/ic_calendar.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/com/example/evolve/ui/TrainingCalendarTest.java",
+    "backend/app/main.py",
+    "backend/app/services.py",
+    "backend/tests/test_day_lifecycle.py",
+    "app/build.gradle.kts",
+    "README.md",
+    "CHANGELOG.md",
+    "docs/api.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "训练页首要信息为简短训练名称或休息、无计划状态，去除标题下的说明与备注，跨日仍能区分今天和上一场。",
+      "verification": "标题和状态 JVM 用例，核查开始、训练中、完成、跨日、加练和未制定计划分支。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "周一到周日显示星期、日号、训练部位短标签，区分今天、完成、取消及休息，最右侧有独立月历按钮，仍可查阅周计划。",
+      "verification": "检查布局、日夜配色、无障碍标签及点击路径，用户在实机确认。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "月历覆盖整个自然月，支持翻月、回到今天与按日期查看完整名称，浏览不改变首页或训练数据。",
+      "verification": "JVM 覆盖月首对齐、闰年、跨年、旧服务端和真实日期匹配，审查生命周期与请求取消。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "月份只读查询限定到当前账号和一个自然月。保留原有周接口，训练和取消不复制到其他日期。",
+      "verification": "隔离后端日期与 API 回归、相关 Android 编译和 JVM 测试，差异及任务记录检查。"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "将已检查的源码合并到 main，部署月查询及同签名的 1.25（28）升级包，保留 1.24 的恢复能力。",
+      "verification": "校验源码树及 PR 和主线检查、服务状态、未登录请求、正式包签名、在线版本与完整下载摘要，实机另验。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "按当前周计划预览，不还原过往版本的周计划。旧服务端只能确认本周状态。实机显示与操作待用户验证。"
+  ],
+  "rollback": "保留 1.24 安装包和旧版元数据，部署失败时恢复元数据及本次变更的后端文件并重启核验。无数据回滚。已升级客户端可连接旧服务端，后续客户端修复需递增版本号。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}

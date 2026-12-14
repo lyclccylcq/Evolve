@@ -24,6 +24,9 @@ public interface Api {
     @GET("program")
     Call<Models.ProgramResponse> program();
 
+    @GET("program")
+    Call<Models.ProgramResponse> programMonth(@Query("month") String month);
+
     @GET("sessions")
     Call<List<Models.Session>> sessions(@Query("limit") int limit);
 
