@@ -28,7 +28,7 @@
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /api/today` · `POST /api/today/start` | 查看或开始当次训练；开始沿用周计划，不重新调用模型编排 |
-| `GET /api/program` | 当前周计划与本周实际训练 |
+| `GET /api/program` | 当前周计划与本周实际训练。可选参数 `month=YYYY-MM` 在有计划时增加 `month_activity`，按日期提供当月有训练或取消记录的条目，包含 `sessions`（标题和状态）与 `cancelled`。按当前周计划展示其余安排，不还原历史模板。 |
 | `POST /api/days/{day}/cancel` | 明确取消当天安排 |
 | `GET /api/sessions` · `GET/DELETE /api/sessions/{id}` | 查看或删除训练记录 |
 | `POST /api/sessions/{id}/finish` | 完成训练，保存实际表现并安排后台复盘 |

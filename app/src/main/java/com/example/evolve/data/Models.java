@@ -2,10 +2,9 @@ package com.example.evolve.data;
 
 import com.google.gson.annotations.SerializedName;
 
-import com.google.gson.annotations.SerializedName;
-
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** 与后端 JSON 对应的数据类。字段名由 Gson 自动转换成 snake_case。 */
 public final class Models {
@@ -55,8 +54,18 @@ public final class Models {
         }
     }
 
+    public static class DayActivity {
+        public boolean cancelled;
+        public List<SessionBrief> sessions = new ArrayList<>();
+
+        public boolean trained() {
+            for (SessionBrief s : sessions) if ("done".equals(s.status)) return true;
+            return false;
+        }
+    }
+
     /** 周计划里的一天，附带这天实际的训练 */
-    public static class PlanDay {
+    public static class PlanDay extends DayActivity {
         public int index;
         public String weekday;
         public String date;
@@ -65,9 +74,6 @@ public final class Models {
         public String type;
         public String focus;
         public boolean isToday;
-        /** 这一天的训练被取消了（只影响这一天，周计划不变） */
-        public boolean cancelled;
-        public List<SessionBrief> sessions = new ArrayList<>();
 
         public boolean isRest() {
             return "rest".equals(type);
@@ -75,11 +81,6 @@ public final class Models {
 
         public boolean isCardio() {
             return "cardio".equals(type);
-        }
-
-        public boolean trained() {
-            for (SessionBrief s : sessions) if ("done".equals(s.status)) return true;
-            return false;
         }
     }
 
@@ -127,6 +128,8 @@ public final class Models {
         public Program program;
         public Integer todayIndex;
         public List<PlanDay> week = new ArrayList<>();
+        /** 仅月历请求返回。空表表示本月没有记录，null 表示旧服务端只提供本周状态。 */
+        public Map<String, DayActivity> monthActivity;
     }
 
     public static class PlannedMeal {

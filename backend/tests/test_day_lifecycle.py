@@ -331,6 +331,25 @@ class BusinessDateTest(unittest.TestCase):
     def setUp(self):
         fresh_db()
 
+    def test_month_activity_uses_session_dates_and_respects_leap_day(self):
+        with clock.using(SYD, at(2024, 2, 28, 14)):
+            first = svc.create_session("背部", BENCH)
+            svc.finish_session(first["id"])
+            svc.create_session("加练", BENCH)
+        svc.cancel_day("2024-01-31")
+        svc.cancel_day("2024-02-01", "临时调整")
+        svc.cancel_day("2024-03-01")
+        self.assertEqual(svc.month_activity("2024-02"), {
+            "2024-02-01": {"cancelled": True, "sessions": []},
+            "2024-02-29": {"cancelled": False, "sessions": [
+                {"title": "背部", "status": "done"}, {"title": "加练", "status": "active"}]},
+        })
+        svc.cancel_day("2024-02-29")
+        self.assertEqual(svc.month_activity("2024-02")["2024-02-29"], {
+            "cancelled": True, "sessions": [{"title": "背部", "status": "done"}]})
+        svc.restore_day("2024-02-01")
+        self.assertNotIn("2024-02-01", svc.month_activity("2024-02"))
+
     def finished_at(self, instant):
         with clock.using(SYD, instant):
             s = svc.create_session("上肢", BENCH)
@@ -575,6 +594,28 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.client.post("/api/days/2026-02-30/cancel", headers=h).status_code, 400)
         self.assertEqual(self.client.delete(f"/api/days/{today}/cancel", headers=h).status_code, 200)
         self.assertFalse(self.get("/today", "bob", SYD).json()["cancelled"])
+
+    def test_program_month_is_optional_authenticated_and_scoped(self):
+        path = "/program?month=2026-12"
+        self.assertEqual(self.client.get("/api" + path).status_code, 401)
+        users = self.main.users
+        self.addCleanup(db.use, db.current_path())
+        with mock.patch.object(users, "USERS_DIR", TMP / "calendar-users"):
+            for user in ("alice", "bob"):
+                self.assertIsNone(self.get(path, user).json()["program"])
+                db.use(users.db_path(user))
+                make_program()
+            svc.cancel_day("2026-12-31", "不向月历发送原因")
+            svc.cancel_day("2027-01-01")
+            week = self.get("/program", "bob").json()
+            self.assertNotIn("month_activity", week)
+            month = self.get(path, "bob").json()
+            self.assertEqual(month.pop("month_activity"), {
+                "2026-12-31": {"sessions": [], "cancelled": True}})
+            self.assertEqual(month, week)
+            self.assertEqual(self.get(path, "alice").json()["month_activity"], {})
+            for bad in ("2026-13", "2026-1", "2026-12-01", "x", ""):
+                self.assertEqual(self.get("/program?month=" + bad, "bob").status_code, 400)
 
 
 if __name__ == "__main__":

@@ -194,11 +194,15 @@ def put_profile(patch: dict) -> dict:
 
 
 @api.get("/program")
-def get_program() -> dict:
+def get_program(month: str | None = None) -> dict:
+    """默认只读周计划。月历按 YYYY-MM 额外读取这个月的训练和取消状态。"""
     program = ai.ensure_weekly_program(svc.get_active_program())
     if not program:
         return {"program": None, "today_index": None, "week": []}
-    return {"program": program, "today_index": svc.today_index(), "week": svc.week_overview(program)}
+    result = {"program": program, "today_index": svc.today_index(), "week": svc.week_overview(program)}
+    if month is not None:
+        result["month_activity"] = svc.month_activity(month)
+    return result
 
 
 # ---------- 训练 ----------
