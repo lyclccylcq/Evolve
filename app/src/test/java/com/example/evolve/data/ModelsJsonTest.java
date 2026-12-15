@@ -13,6 +13,20 @@ import static org.junit.Assert.assertTrue;
 
 /** 新增的力量事实 / 下次目标字段能解析；旧服务器不带这些字段时照常可用 */
 public class ModelsJsonTest {
+    @Test public void venuePreviewAndStretchTimingAreOptionalAndSeparateFromThePlan() {
+        Models.PlanDetail data = GSON.fromJson("{\"equipment_conflicts\":[\"腿举机\"],"
+                + "\"equipment_suggestion\":{\"name\":\"下肢\"},\"stretch_minutes\":5,\"estimated_minutes\":36}",
+                Models.PlanDetail.class);
+        assertEquals("腿举机", data.equipmentConflicts.get(0));
+        assertEquals("下肢", data.equipmentSuggestion.name);
+        assertEquals(5, data.stretchMinutes);
+        assertEquals(36, data.estimatedMinutes);
+        assertTrue(GSON.fromJson("{}", Models.Today.class).equipmentConflicts.isEmpty());
+        assertEquals("{}", GSON.toJson(new Models.FinishRequest(null)));
+        assertEquals("{\"stretch_minutes\":4}", GSON.toJson(new Models.FinishRequest(null, 4)));
+        assertEquals(5, GSON.fromJson("{\"planned_stretch_minutes\":5}", Models.Session.class).plannedStretchMinutes);
+    }
+
     // 和 ApiClient 一样的命名规则
     private static final Gson GSON = new GsonBuilder()
             .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)

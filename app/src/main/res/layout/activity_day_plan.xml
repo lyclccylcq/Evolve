@@ -47,6 +47,9 @@
                 <TextView android:id="@+id/focus" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="8dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
 
+                <com.google.android.material.button.MaterialButton android:id="@+id/venue"
+                    style="@style/Widget.Evolve.Button.Soft" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginTop="12dp" android:visibility="gone" />
                 <TextView android:id="@+id/count" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="24dp" android:layout_marginBottom="10dp"
                     android:textAppearance="@style/TextAppearance.Evolve.Label" />
@@ -59,6 +62,10 @@
                     style="@style/Widget.Evolve.Button.Soft" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:layout_marginTop="12dp"
                     android:text="添加动作" app:icon="@drawable/ic_add" />
+                <TextView android:id="@+id/stretch" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginTop="14dp"
+                    android:textColor="@color/accent" android:textAppearance="@style/TextAppearance.Evolve.Label"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

@@ -45,6 +45,8 @@ public final class Models {
         /** AI 估算的消耗热量，训练完成后才有 */
         public Double calories;
         public int minutes;
+        public int stretchMinutes;
+        public int plannedStretchMinutes;
         /** 训练报告：none / pending / ready / failed */
         public String reportStatus;
         public List<SessionExercise> exercises = new ArrayList<>();
@@ -99,6 +101,8 @@ public final class Models {
         public PlanDay planDay;
         public List<PlanDay> week = new ArrayList<>();
         public List<String> planConflicts = new ArrayList<>();
+        public String planRevision;
+        public List<String> equipmentConflicts = new ArrayList<>();
         /** 服务器按设备时区算的今天 */
         public String date;
         public boolean cancelled;
@@ -130,6 +134,10 @@ public final class Models {
         public boolean custom;
         public boolean cancelled;
         public String sessionStatus;
+        public int stretchMinutes;
+        public int estimatedMinutes;
+        public List<String> equipmentConflicts = new ArrayList<>();
+        public ProgramDay equipmentSuggestion;
     }
 
     public static class PlanChange {
@@ -583,9 +591,15 @@ public final class Models {
 
     public static class FinishRequest {
         public final String notes;
+        public final Integer stretchMinutes;
 
         public FinishRequest(String notes) {
+            this(notes, null);
+        }
+
+        public FinishRequest(String notes, Integer stretchMinutes) {
             this.notes = notes;
+            this.stretchMinutes = stretchMinutes;
         }
     }
 

@@ -152,6 +152,7 @@ public final class DayPlanActivity extends AppCompatActivity {
         b.primary.setEnabled(ready);
         b.secondary.setEnabled(ready);
         b.add.setEnabled(ready);
+        b.venue.setEnabled(ready);
         b.details.setEnabled(ready);
         if (!ready) {
             b.retry.setVisibility(View.GONE);
@@ -211,9 +212,25 @@ public final class DayPlanActivity extends AppCompatActivity {
         b.scope.setText(empty ? "单日计划" : source + "  ·  " + DayPlanEditor.LABELS[DayPlanEditor.typeIndex(draft.type)]);
         b.name.setText(Format.isBlank(draft.name) ? "暂无安排" : draft.name);
         optional(b.focus, draft.focus);
+        boolean mismatch = !weekly() && !editing && !locked && saved.equipmentConflicts != null
+                && !saved.equipmentConflicts.isEmpty();
+        b.venue.setVisibility(mismatch ? View.VISIBLE : View.GONE);
+        if (mismatch) {
+            String names = android.text.TextUtils.join("、", saved.equipmentConflicts);
+            b.venue.setText("缺少器材 · " + names + "\n" +
+                    (saved.equipmentSuggestion == null ? "让教练换动作" : "查看替换方案"));
+            b.venue.setOnClickListener(v -> {
+                if (saved.equipmentSuggestion == null) coach();
+                else beginEdit(saved.equipmentSuggestion, true);
+            });
+        }
+        int stretch = editing ? DayPlanEditor.stretchMinutes(draft) : saved.stretchMinutes;
+        boolean completed = "done".equals(saved.sessionStatus);
+        optional(b.stretch, stretch > 0 && !completed ? "练后拉伸  ·  " + stretch + " 分钟" : "");
         b.details.setVisibility(editing ? View.VISIBLE : View.GONE);
         b.count.setText(empty ? "手动添加动作，或请教练为这一天安排训练。" :
-                rest ? "休息日，暂无动作" : "训练动作  ·  " + draft.exercises.size());
+                rest ? "休息日，暂无动作" : draft.exercises.size() + " 个动作" +
+                (!editing && !completed && saved.estimatedMinutes > 0 ? "  ·  共约 " + saved.estimatedMinutes + " 分钟" : ""));
         b.moves.removeAllViews();
         for (int i = 0; i < draft.exercises.size(); i++) renderMove(i);
         b.add.setVisibility(editing && !rest && draft.exercises.size() < DayPlanEditor.LIMIT ? View.VISIBLE : View.GONE);
@@ -329,6 +346,8 @@ public final class DayPlanActivity extends AppCompatActivity {
         if (weekly() || pending != null || !valid()) return;
         TextInputEditText input = new TextInputEditText(this);
         input.setHint("例如，只有 30 分钟，保留前两个动作");
+        if (saved.equipmentConflicts != null && !saved.equipmentConflicts.isEmpty())
+            input.setText("按现在的场地换掉缺器材的动作，尽量保留训练目标");
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1000)});
         input.setMinLines(2);

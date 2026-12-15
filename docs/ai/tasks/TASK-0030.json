@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0030",
+  "spec_version": 3,
+  "status": "READY",
+  "title": "两句训练小结、练后拉伸和场地适配，发布 1.27",
+  "objective": "完成训练后只看今天练得如何和一个下一步。周计划和单日训练都给练后拉伸留时间。更新场地、器材或训练表现后，教练能据此调整安排。",
+  "architecture": [
+    "从 1.26 主线独立开发，Claude 派工暂停，由 Codex 按用户要求直接实施。按小版本 minimal 执行关联后端、Android 和 JVM 检查。",
+    "训练报告正文只保留教练反馈和下一步，模型输出受长度和事实约束，保留详情和变更回执。计划独立预留练后时间，真实时长仅加入用户主动记录的分钟数。",
+    "单日和周安排按最新器材、场地备注、最近表现与时长约束复核。冲突可先看替换草稿，保留用户确认、自动采用开关及独立数据边界。",
+    "按授权在 PR 与主线检查通过后部署涉及组件并核验升级，旧版留存。"
+  ],
+  "non_goals": [
+    "不改既有训练和单日记录，不擅自放开自动改周计划，不对所有动作强制换项。禁用真实数据及模型进行开发验证，不运行模拟器。"
+  ],
+  "allowed_paths": [
+    "docs/ai/tasks/TASK-0030.json",
+    "docs/api.md",
+    "app/build.gradle.kts",
+    "backend/app/ai.py",
+    "backend/app/coach_review.py",
+    "backend/app/db.py",
+    "backend/app/main.py",
+    "backend/app/services.py",
+    "backend/app/plan_constraints.py",
+    "backend/app/equipment.py",
+    "backend/tests/test_coach_review.py",
+    "backend/tests/test_stable_training.py",
+    "backend/tests/test_day_plan.py",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/ui/DayPlanActivity.java",
+    "app/src/main/java/com/example/evolve/ui/TodayFragment.java",
+    "app/src/main/java/com/example/evolve/ui/ProfileFragment.java",
+    "app/src/main/java/com/example/evolve/ui/ReportActivity.java",
+    "app/src/main/java/com/example/evolve/ui/DayPlanEditor.java",
+    "app/src/main/res/layout/activity_report.xml",
+    "app/src/main/res/layout/fragment_profile.xml",
+    "app/src/main/res/layout/activity_day_plan.xml",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "app/src/test/java/com/example/evolve/ui/DayPlanEditorTest.java",
+    "app/src/main/java/com/example/evolve/data/Api.java"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "小结只有简短评价和一个下一步，保留依据与回执的独立入口。",
+      "verification": "模拟空记录、达标、压力、过长模板和加重建议，检查正文及详情。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "训练日预留拉伸，不在休息日或已有拉伸时重复加时。实际记录可选。",
+      "verification": "检查估时、时长约束、真实分钟和旧版兼容。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "更新器材及备注后周复核和单日教练按现状安排，已有计划可识别冲突并给出可行替代。",
+      "verification": "模拟器材变少、场地补充、不可用动作和并发变化，核对重量、开关和单日与周模板隔离。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "签名 1.27（30）与配套服务合并、部署及核验。",
+      "verification": "核对 PR、主线、签名、线上接口和下载，列出实机验收。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "非标准动作名和含糊场地备注可能需要用户补充。实际模型语气与手机效果待实机验收。"
+  ],
+  "rollback": "保留 1.26 安装包、更新入口和后端文件，失败恢复并核验。拉伸时长为兼容新增列，旧版忽略。",
+  "review_budget": {
+    "max_diff_bytes": 122000
+  }
+}

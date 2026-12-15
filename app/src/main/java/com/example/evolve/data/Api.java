@@ -19,7 +19,7 @@ public interface Api {
     Call<Models.Today> today();
 
     @POST("today/start")
-    Call<Models.Session> startToday();
+    Call<Models.Session> startToday(@Query("plan_revision") String planRevision);
 
     @GET("program")
     Call<Models.ProgramResponse> program();

@@ -161,6 +161,7 @@ public class ReportActivity extends AppCompatActivity {
             showDetails();
             reviewJobId = r.review == null ? 0 : r.review.id;
             b.reviewButton.setVisibility(reviewJobId > 0 ? View.VISIBLE : View.GONE);
+            b.reviewButton.setText(r.review != null && r.review.canApply ? "有调整建议 · 去看看" : "看计划建议");
         } else if ("pending".equals(r.status)) {
             if (foreground) handler.postDelayed(poll, POLL_MS);
         }
@@ -168,7 +169,7 @@ public class ReportActivity extends AppCompatActivity {
 
     private void showDetails() {
         b.detailsText.setVisibility(detailsExpanded ? View.VISIBLE : View.GONE);
-        b.detailsButton.setText(detailsExpanded ? "收起详细记录与依据" : "展开详细记录与依据");
+        b.detailsButton.setText(detailsExpanded ? "收起记录" : "看训练记录");
     }
 
     private void showState(String status) {

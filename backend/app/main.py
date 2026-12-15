@@ -260,13 +260,15 @@ def suggest_day_plan(day: str, body: DaySuggestion) -> dict:
 
 @api.get("/today")
 def get_today() -> dict:
-    """训练页按日期取有效安排，器材复核入口只针对每周固定模板。"""
+    """分别检查今天的实际安排和每周模板，不把两者的建议混在一起。"""
     program = ai.ensure_weekly_program(svc.get_active_program())
     week = svc.week_overview(program)
     scheduled = week[svc.today_index()]
     plan_day = scheduled if scheduled["type"] != "unplanned" else None
     day = svc.today()
     override = svc.day_override(day)
+    gear = svc.current_equipment()
+    current = svc.get_day_plan(day)
     return {
         "session": svc.get_current_session(),
         "has_program": program is not None,
@@ -276,21 +278,23 @@ def get_today() -> dict:
         # 今天的训练被取消了（只影响今天，周计划不变）；点「开始训练」会恢复今天
         "cancelled": override is not None,
         "cancel_reason": override["reason"] if override else "",
-        "plan_conflicts": coach_review.rules.conflicts(program, svc.get_equipment_ids()),
+        "plan_conflicts": coach_review.rules.conflicts(program, gear),
+        "equipment_conflicts": current["equipment_conflicts"],
+        "plan_revision": current["revision"],
         # 兼容 1.5 及以前的 App
         "next_day": {"index": plan_day["index"], "name": plan_day["name"]} if plan_day else None,
     }
 
 
 @api.post("/today/start")
-def start_today() -> dict:
+def start_today(plan_revision: str | None = None) -> dict:
     """开始一次新的训练。已经有进行中的训练时直接返回它：一次训练必须点「完成」才算结束，不按日期切换（跨过午夜也是同一次）。
     今天被取消过的，点开始就是明确要练：只清掉今天的取消标记"""
     existing = svc.get_active_session()
     if existing:
         return existing
     was_cancelled = svc.is_cancelled(svc.today())
-    session = ai.plan_today()  # 建训练时在同一个事务里清掉今天的取消标记；失败时标记保留
+    session = ai.plan_today(plan_revision) if plan_revision else ai.plan_today()
     return session | {"day_restored": was_cancelled}
 
 
@@ -310,8 +314,8 @@ def restore_day(day: str) -> dict:
     return svc.restore_day(_check_day(day))
 
 
-def _finish(session_id: int, notes: str | None, background: BackgroundTasks) -> dict:
-    svc.finish_session(session_id, notes)
+def _finish(session_id: int, notes: str | None, background: BackgroundTasks, stretch_minutes=None) -> dict:
+    svc.finish_session(session_id, notes, stretch_minutes)
     # 每组表现、力量数据、本周汇总和下次目标只按实际记录同步，不依赖 AI；失败也不影响已经保存的训练
     review.after_change(session_id)
     coach_review.enqueue_report(session_id)
@@ -353,11 +357,12 @@ def get_session(session_id: int) -> dict:
 
 class FinishBody(BaseModel):
     notes: str | None = None
+    stretch_minutes: int | None = Field(default=None, strict=True, ge=0, le=120)
 
 
 @api.post("/sessions/{session_id}/finish")
 def finish_session(session_id: int, background: BackgroundTasks, body: FinishBody | None = None) -> dict:
-    return _finish(session_id, body.notes if body else None, background)
+    return _finish(session_id, body.notes if body else None, background, body.stretch_minutes if body else None)
 
 
 @api.delete("/sessions/{session_id}")
@@ -418,6 +423,11 @@ def _report_view(session_id: int) -> dict:
     if report.get("coach_job_id"):
         try:
             report["review"] = coach_review.view(report["coach_job_id"])["latest"]
+            if report["status"] == "ready" and report["content"].startswith("**本次情况**"):
+                # Older briefs can be condensed on read without a paid call or changing the stored record.
+                original = report["content"]
+                report["content"] = coach_review.short_feedback(svc.get_session(session_id), report["review"], [])
+                report["details"] = original + "\n\n" + (report.get("details") or "")
         except svc.NotFound:
             report["status"] = "outdated"
     elif report["status"] == "pending" and report["created_at"] < _minutes_ago(5):
