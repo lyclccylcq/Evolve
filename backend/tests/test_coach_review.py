@@ -66,8 +66,10 @@ class CombinedReviewTests(unittest.TestCase):
         self.assertEqual(report['status'], 'ready')
         self.assertEqual(len(script.calls), 1)
         self.assertEqual(script.calls[0]['tool_choice']['name'], 'review_training')
-        self.assertEqual(report['content'].count('**'), 6)
-        self.assertLess(len(report['content']), 250)
+        self.assertEqual(report['content'], '杠铃卧推每组都练到了目标。\n下次也试着让最后一组跟第一组一样稳。')
+        self.assertNotIn('**', report['content'])
+        self.assertLessEqual(len(report['content']), 64)
+        self.assertIn('保持当前计划', report['details'])
         self.assertIn('记录了 3 组', report['details'])
         self.assertIn('60kg×8', report['details'])
         self.assertEqual(template_hash(), before)
@@ -176,7 +178,8 @@ class CombinedReviewTests(unittest.TestCase):
         cr.act(latest_id, 'undo')
         self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 60)
         self.assertEqual(cr.view(job_id)['latest']['decision'], 'undone')
-        self.assertIn('已撤销', svc.get_report(session['id'])['content'])
+        self.assertIn('已撤销', svc.get_report(session['id'])['details'])
+        self.assertNotIn('已撤销', svc.get_report(session['id'])['content'])
 
     def test_declared_big_change_and_unsupported_reduction_stay_pending(self):
         cr.set_policy(True, True)
@@ -194,6 +197,49 @@ class CombinedReviewTests(unittest.TestCase):
         with db.connect() as conn:
             snap = json.loads(conn.execute('SELECT snapshot FROM coach_job WHERE id=?', (out['latest']['id'],)).fetchone()[0])
         self.assertNotIn('barbell', snap['equipment'])
+        self.assertEqual(snap['last_equipment_edit']['removed'], ['barbell'])
+        self.assertFalse(snap['last_equipment_edit']['added'])
+
+    def test_keep_with_unusable_gear_offers_a_real_week_without_touching_a_date(self):
+        svc.save_day_plan('2026-10-30', self.program['days'][3])
+        svc.update_profile({'equipment': '回家了，只有哑铃和弹力带'})
+        job = cr.view()['latest']
+        self.assertEqual(job['trigger'], 'equipment')
+        result, script = self.run_job(job['id'], reply('keep'))
+        payload = json.loads(script.calls[0]['input'][1]['content'])
+        self.assertIn('dumbbell', payload['equipment'])
+        self.assertNotIn('barbell', payload['equipment'])
+        self.assertTrue(payload['equipment_conflicts'])
+        self.assertEqual(result['decision'], 'confirmation_required')
+        self.assertEqual(svc.get_active_program(), self.program)
+        self.assertIn('哑铃地板卧推', result['reason'])
+        cr.act(job['id'], 'apply')
+        self.assertFalse(cr.view()['conflicts'])
+        self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 0)
+        self.assertEqual(svc.get_day_plan('2026-10-30')['day']['type'], 'rest')
+
+    def test_short_feedback_keeps_one_observation_and_one_tip(self):
+        session, job_id = self.train()
+        self.run_job(job_id, reply(summary='**本次情况**\n卧推最后一组也做满了。多余的第二句。',
+                                   attention='下次放慢一点。还有一点。', reason='长篇依据' * 50))
+        self.assertEqual(svc.get_report(session['id'])['content'], '卧推最后一组也做满了。\n下次放慢一点。')
+        snap = json.loads(self.row(job_id)['snapshot'])['session']
+        text = cr.short_feedback(snap, {'summary': '总体来说' * 40, 'attention': '下次加重到90kg。'}, [])
+        self.assertEqual(len(text.splitlines()), 2)
+        self.assertLessEqual(len(text), 64)
+        self.assertNotIn('总体', text)
+        self.assertNotIn('90', text)
+        snap['exercises'][0]['sets'] = []
+        self.assertIn('没记组次', cr.short_feedback(snap, {}, []))
+
+    def test_explicitly_empty_and_unspecified_gear_are_distinct(self):
+        svc.set_equipment([])
+        self.assertEqual(svc.current_equipment(), [])
+        self.assertTrue(cr.view()['conflicts'])
+        svc.reset('profile')
+        self.assertIsNone(svc.current_equipment())
+        self.assertEqual(svc.equipment_change(), {})
+        self.assertFalse(cr.view()['conflicts'])
 
     def test_available_equivalent_replacement_applies_without_transferring_weight(self):
         days = copy.deepcopy(self.program['days'])
@@ -292,7 +338,8 @@ class CombinedReviewTests(unittest.TestCase):
         report = svc.get_report(session['id'])
         self.assertEqual((report['status'], report['coach_job_id']), ('ready', job_id))
         self.assertEqual(cr.view()['latest']['id'], job_id)
-        self.assertIn('保持当前计划', report['content'])
+        self.assertIn('保持当前计划', report['details'])
+        self.assertNotIn('计划复核', report['content'])
 
     def test_reverting_to_inflight_report_restores_its_pointer_before_result_arrives(self):
         session, job_id = self.train()
@@ -475,7 +522,8 @@ class CombinedReviewTests(unittest.TestCase):
         content = svc.get_report(session['id'])['content']
         self.assertNotIn('已修改周计划', content)
         self.assertNotIn('已更新目标重量', content)
-        self.assertIn('保持当前计划', content)
+        self.assertIn('保持当前计划', svc.get_report(session['id'])['details'])
+        self.assertNotIn('已更新目标重量', svc.get_report(session['id'])['details'])
 
     def test_missing_personal_api_fails_once_without_provider_or_auto_quota(self):
         session, job_id = self.train()
@@ -666,6 +714,31 @@ class ReviewApiTests(unittest.TestCase):
         undone = self.call('POST', f'/coach/review/{job_id}/undo')
         self.assertEqual(undone.status_code, 200)
         self.assertEqual(undone.json()['latest']['decision'], 'undone')
+
+    def test_venue_change_after_home_load_prevents_stale_start_and_keeps_user_choice(self):
+        before = self.call('GET', '/today').json()
+        self.call('PUT', '/equipment', json={'ids': ['dumbbell']})
+        stale = self.call('POST', '/today/start', params={'plan_revision': before['plan_revision']})
+        self.assertEqual(stale.status_code, 409)
+        today = self.call('GET', '/today').json()
+        self.assertIsNone(today['session'])
+        self.assertIn('杠铃卧推', today['equipment_conflicts'])
+        response = self.call('POST', '/today/start', params={'plan_revision': today['plan_revision']})
+        self.assertEqual(response.status_code, 200)
+        session = response.json()
+        self.assertEqual(session['planned_stretch_minutes'], 5)
+        url = f"/sessions/{session['id']}/finish"
+        for invalid in [-1, 121, True, 1.5]:
+            self.assertEqual(self.call('POST', url, json={'stretch_minutes': invalid}).status_code, 422)
+        with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(ai, '_complete', Script(reply())):
+            done = self.call('POST', url, json={'stretch_minutes': 4}).json()
+        self.assertEqual((done['minutes'], done['stretch_minutes']), (4, 4))
+        with db.connect() as conn:
+            conn.execute("UPDATE session_report SET content='**本次情况** 很长的旧简报'")
+        report = self.call('GET', f"/sessions/{session['id']}/report").json()
+        self.assertIn('没记组次', report['content'])
+        self.assertIn('很长的旧简报', report['details'])
+        self.assertIn('很长的旧简报', svc.get_report(session['id'])['content'])
 
     def test_today_shows_equipment_conflicts_before_any_training_start(self):
         self.call('PUT', '/equipment', json={'ids': []})

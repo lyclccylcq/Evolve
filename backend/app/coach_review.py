@@ -96,7 +96,7 @@ def set_policy(enabled: bool, auto_apply: bool):
 
 
 def _session(conn, row):
-    result = {k: row[k] for k in ('id', 'date', 'title', 'status', 'notes', 'finished_at')}
+    result = {k: row[k] for k in ('id', 'date', 'title', 'status', 'notes', 'finished_at', 'stretch_minutes')}
     result['revision'] = facts._revision_of(conn, row['id'])
     result['exercises'] = []
     for ex in conn.execute('SELECT * FROM session_exercise WHERE session_id=? ORDER BY position,id', (row['id'],)):
@@ -131,9 +131,12 @@ def capture(conn, source_id=0, feedback=None):
                 (f'session-{source_id}', session['date'], svc.today()))][::-1]
         else:
             feedback = []
-    return {'program': program, 'profile': json.loads(person['data']) if person else {},
+    profile = json.loads(person['data']) if person else {}
+    gear = svc.current_equipment(conn, profile)
+    return {'program': program, 'profile': profile,
             'body_weight': [dict(r) for r in conn.execute('SELECT date,weight FROM body_weight ORDER BY date DESC LIMIT 14')],
-            'equipment': sorted(r['id'] for r in conn.execute('SELECT id FROM equipment_owned')),
+            'equipment': gear or [], 'equipment_known': gear is not None,
+            'last_equipment_edit': svc.equipment_change(conn),
             'strength': [dict(r) for r in conn.execute('SELECT exercise,weight,reps,source,date FROM strength ORDER BY exercise')],
             'recent': recent, 'session': session, 'feedback': feedback,
             'next_targets': [dict(r) for r in conn.execute("SELECT exercise,template_sig,weight,previous_weight,sources FROM next_target WHERE status='active' ORDER BY id")],
@@ -256,7 +259,7 @@ def view(job_id=None):
         row = _row(conn, job_id) if job_id else conn.execute("SELECT * FROM coach_job WHERE status!='superseded' ORDER BY updated_at DESC,id DESC LIMIT 1").fetchone()
         week = (clock.today().toordinal() - clock.today().weekday())
         return policy(conn) | {'latest': job_view(conn, row) if row else None,
-                               'conflicts': rules.conflicts(state['program'], state['equipment']),
+                               'conflicts': rules.conflicts(state['program'], state['equipment'] if state['equipment_known'] else None),
                                'next_review_date': date.fromordinal(week + 7).isoformat()}
 
 
@@ -285,9 +288,16 @@ def weekly_tick():
         return job_id
 
 
-PROMPT = """你是 Evolve 的训练后复评教练。只调用 review_training 返回结构化分析，不能直接修改数据。
-summary 与 attention 各用一两句中文，默认简报总长约 150 字，只讲最重要的事实与注意事项。
+PROMPT = """你是陪用户练完的教练。只调用 review_training，不能直接修改数据。
+用户只看两句，像刚放下哑铃时当面说话。不要称呼、标题、清单、口号、套话或计划审批说明。
+summary 一句话，最多 32 个字。只挑今天最值得说的一件事，结合实际组次、反馈或同动作上次表现，说练得怎么样。
+attention 一句话，最多 28 个字。接着给一个下次可以直接做的小建议。别报新重量，别重复第一句，不要罗列。
+比如有记录支持时可以说「卧推最后一组也做满了。」「下次试试把杠铃放慢一点。」不要照抄示例。
+没记录不等于没做。不能从数字推断动作标准、疼痛或疲劳。没有 session 时只说本次计划变化。
 依据本次目标/实际、RPE、用户当日反馈、近期记录、资料、当前器材和周计划判断是否需要调整。
+当前器材和最新场地备注优先于老计划、旧聊天、力量记录。last_equipment_edit 只说明上次勾选变化，removed 已不可用。逐项核对冲突，能替换就给出可用的同类动作。
+场地、器材、可用时间或近期表现改变时，具体说哪项受影响。器材有新增也要考虑是否能更贴合目标。
+如果保留，在 reason 里用一句话讲清原因。场地信息矛盾先问清缺什么，不猜。每个训练日留 5 分钟给练后拉伸，系统另计，不写进动作。
 保持就 decision=keep；资料不足就 insufficient，并说明缺什么；每次复评不必改变计划。
 需要调整时返回完整 7 天 plan（周一到周日），在现有目标/可用天数/单次时长内修改，保留不受影响的安排。
 只从可用动作目录选择新增或替换的动作，使用正确 catalog_id 和名称；旧的未改动作无法映射时 catalog_id 可为空字符串。
@@ -298,11 +308,42 @@ keep/insufficient 的 plan 必须为 null；adjust/confirm 必须提供完整候
 """
 
 
+def _venue_plan(snapshot):
+    """An incomplete swap must never hide remaining conflicts or partially update a week."""
+    program = snapshot['program']
+    gear = snapshot['equipment']
+    if not snapshot.get('equipment_known') or not rules.conflicts(program, gear):
+        return None
+    plan = {k: copy.deepcopy(program[k]) for k in ('name', 'description', 'days')}
+    swaps = []
+    for i, day in enumerate(plan['days']):
+        if rules.missing(day, gear):
+            fitted = rules.adapt_day(day, gear, snapshot['strength'])
+            if not fitted:
+                return None
+            for old, new in zip(day['exercises'], fitted['exercises']):
+                if old['name'] != new['name']:
+                    swaps.append(f"{old['name']}换成{new['name']}")
+            plan['days'][i] = day = fitted
+        day.setdefault('focus', '')
+        for ex in day['exercises']:
+            ex.update(rules.normalized(ex), catalog_id=rules.resolve(ex) or '')
+    try:
+        candidate = rules.Plan.model_validate(plan)
+        rules.validate(snapshot, candidate)
+    except ValueError:
+        return None
+    return candidate, '按现在能用的器材，建议把' + '，'.join(dict.fromkeys(swaps)) + '。'
+
+
 def analyze(snapshot):
     from . import ai
     tool = {'type': 'function', 'name': 'review_training', 'description': '训练简报与未来计划复核',
             'parameters': rules.Analysis.model_json_schema(), 'strict': True}
     payload = snapshot | {'available_exercises': rules.catalog_for_model(snapshot['equipment']),
+                          'equipment_conflicts': rules.conflicts(snapshot['program'], snapshot['equipment'])
+                          if snapshot['equipment_known'] else [],
+                          'stretch_minutes': rules.STRETCH_MINUTES,
                           'review_date': svc.today(), 'user_timezone': clock.zone().key}
     resp = ai._complete([{'role': 'system', 'content': PROMPT},
                          {'role': 'user', 'content': dumps(payload)}], tools=[tool],
@@ -317,6 +358,14 @@ def analyze(snapshot):
     for field in ('summary', 'attention', 'reason'):
         clean, _ = ai.read_only_reply(getattr(parsed, field))
         setattr(parsed, field, clean or '请查看实际记录及计划复核结果。')
+    if payload['equipment_conflicts'] and (not parsed.plan or rules.conflicts(parsed.plan.model_dump(), snapshot['equipment'])):
+        replacement = _venue_plan(snapshot)
+        if replacement:
+            parsed.plan, parsed.reason = replacement
+            # A local fallback is always a proposal, even with auto-apply enabled.
+            parsed.decision = 'confirm'
+        elif parsed.plan:
+            parsed.plan, parsed.decision = None, 'insufficient'
     return parsed
 
 
@@ -362,6 +411,59 @@ LABELS = {'kept': '保持当前计划', 'adjusted': '已调整下次安排', 'co
           'insufficient': '信息不足，暂时保持', 'discarded': '已忽略本次建议', 'undone': '已撤销本次调整'}
 
 
+def _fallback(session):
+    """A concrete observation and one next step, even for sparse workout logs."""
+    recorded = [e for e in session['exercises'] if e['sets']]
+    if not recorded:
+        return '今天没记组次，还看不出练得怎么样。', '下次先把第一组记下来。'
+    main = [e for e in recorded if e['kind'] == 'strength']
+    ex = next((e for e in main if len(e['sets']) < e['target_sets']), (main or recorded)[0])
+    name = ex['name'] if len(ex['name']) <= 12 else '这个动作'
+    sets = ex['sets']
+    if ex['kind'] in ('cardio', 'warmup'):
+        minutes = sum(s['reps'] for s in sets)
+        return f'{name}今天记了{minutes}分钟。', '下次结束时，顺手记一下累不累。'
+    if len(sets) < ex['target_sets']:
+        return f'{name}计划{ex["target_sets"]}组，今天记了{len(sets)}组。', '下次先把这几组做稳。'
+    if any((s.get('rpe') or 0) >= 9 for s in sets):
+        return f'{name}有一组练得挺吃力。', '下次组间多歇一会儿。'
+    if ex['kind'] == 'strength' and len(sets) > 1 and sets[-1]['reps'] < sets[0]['reps']:
+        return f'{name}最后一组比开头少了{sets[0]["reps"] - sets[-1]["reps"]}次。', '下次第一组留点力。'
+    reps = re.fullmatch(r'(\d+)(?:[-~–至]\d+)?(?:次)?', str(ex['target_reps']).strip())
+    if reps and ex['kind'] == 'strength':
+        goal = int(reps[1])
+        if all(s['reps'] >= goal and s['weight'] >= ex['target_weight'] for s in sets):
+            return f'{name}每组都练到了目标。', '下次也试着让最后一组跟第一组一样稳。'
+        if any(s['reps'] < goal for s in sets):
+            return f'{name}有组没做到{goal}次。', '下次先把次数做够，再考虑加重量。'
+    return f'{name}计划的{ex["target_sets"]}组都做完了。', '下次记一下最后一组还剩多少力。'
+
+
+def _line(text, limit, fallback):
+    # Ignore boilerplate and overlong sentences instead of cutting off half a thought.
+    line = re.sub(r'[\*#>]', '', text).strip()
+    line = re.sub(r'^(?:本次情况|需要注意|一句话总结|训练总结|下一步|建议|总结|评价)\s*[：:]?\s*', '', line)
+    line = re.split(r'[。！？!?\n；;]', line, 1)[0].strip(' ，,')
+    if (not 4 <= len(line) <= limit or re.search(
+            r'复核|复评|已核对|整体|总体|综上|表现出色|再接再厉|继续加油|值得肯定|核心建议|注意.*完成情况|'
+            r'闭环|执行力|完成度|保持当前计划|查看实际记录|结构化|[：:]|[①②]|^\d+[、.]', line)):
+        return fallback
+    return line + '。'
+
+
+def short_feedback(session, result, adopted):
+    observation, suggestion = _fallback(session)
+    if not any(e['sets'] for e in session['exercises']):
+        return observation + '\n' + suggestion
+    first = _line(result['summary'], 32, observation)
+    tip = _line(result['attention'], 28, suggestion)
+    if tip == first or re.search(r'\d\s*(?:kg|公斤|千克)|加重|增加重量|[一二三]是|其次|另外|同时', tip, re.I):
+        tip = suggestion
+    if adopted and len(adopted[0]) <= 24:
+        tip = adopted[0] + '，先试一组。'
+    return first + '\n' + tip
+
+
 def _write_report(conn, job, result):
     if job['kind'] != 'report':
         return
@@ -374,18 +476,15 @@ def _write_report(conn, job, result):
     for target in conn.execute("SELECT exercise,weight,sources FROM next_target WHERE status='active'"):
         if any(s['session_id'] == job['source_id'] for s in json.loads(target['sources'])):
             adopted.append(f"{target['exercise']}下次 {target['weight']:g}kg")
-    def brief(text, limit):
-        return text[:limit] + ('…' if len(text) > limit else '')
-    outcome = LABELS[result['decision']] + '。' + brief(result['reason'], 80)
-    if adopted:
-        outcome += '\n按既有规则采用：' + '；'.join(adopted[:2]) + (f'等 {len(adopted)} 项' if len(adopted) > 2 else '') + '。'
-    text = f"**本次情况**\n{brief(result['summary'], 80)}\n\n**需要注意**\n{brief(result['attention'], 60)}\n\n**计划复核**\n{outcome}"
     session = snapshot['session']
+    text = short_feedback(session, result, adopted)
     details = []
     for ex in session['exercises']:
         actual = '、'.join(f"{s['weight']:g}kg×{s['reps']}" + (f" RPE{s['rpe']:g}" if s['rpe'] is not None else '') for s in ex['sets']) or '未记录'
         details.append(f"- {ex['name']}：记录了 {len(ex['sets'])} 组；目标 {ex['target_sets']}×{ex['target_reps']} @ {ex['target_weight']:g}kg；实际 {actual}")
-    details += ['\n**计划复核依据**', result['reason'], *result['changes']]
+    if session.get('stretch_minutes'):
+        details.append(f"- 练后拉伸 {session['stretch_minutes']} 分钟")
+    details += ['\n**计划复核依据**', LABELS[result['decision']], result['reason'], *result['changes']]
     if adopted:
         details += ['\n**按既有规则采用的下次目标**', *adopted]
     conn.execute("INSERT INTO session_report(session_id,status,content,revision,details,coach_job_id,generated_date) VALUES (?,'ready',?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET status='ready',content=excluded.content,revision=excluded.revision,details=excluded.details,coach_job_id=excluded.coach_job_id,generated_date=excluded.generated_date",
@@ -434,7 +533,7 @@ def _complete(job, token, analysis):
                             reason = '同一组训练依据已经采用过调整，进一步修改请确认。' + reason
                 else:
                     reason = '复核后没有需要改变的安排。' + reason
-            if rules.conflicts(snapshot['program'], snapshot['equipment']) and decision in ('kept', 'insufficient'):
+            if snapshot.get('equipment_known') and rules.conflicts(snapshot['program'], snapshot['equipment']) and decision in ('kept', 'insufficient'):
                 decision = 'insufficient'
                 reason = '发现器材冲突，请先查看并处理：' + '；'.join(rules.conflicts(snapshot['program'], snapshot['equipment']))
             result = {'summary': analysis.summary, 'attention': analysis.attention, 'decision': decision,

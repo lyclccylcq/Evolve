@@ -10,6 +10,26 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class DayPlanEditorTest {
+    @Test public void stretchIsSeparateFromTheWarmupAndOptionalInHistory() {
+        Models.ProgramDay day = new Models.ProgramDay();
+        day.type = "strength";
+        assertEquals(0, DayPlanEditor.stretchMinutes(day));
+        day.exercises.add(movement("动态拉伸"));
+        assertEquals(5, DayPlanEditor.stretchMinutes(day));
+        day.exercises.add(movement("练后拉伸"));
+        assertEquals(0, DayPlanEditor.stretchMinutes(day));
+        assertNull(DayPlanEditor.loggedStretch(" "));
+        assertEquals(Integer.valueOf(4), DayPlanEditor.loggedStretch(" 4 "));
+        for (String invalid : new String[]{"121", "-1", "0.5", "9999999999"}) {
+            try {
+                DayPlanEditor.loggedStretch(invalid);
+                fail(invalid);
+            } catch (IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains("分钟"));
+            }
+        }
+    }
+
     private final Gson gson = new GsonBuilder()
             .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create();
 

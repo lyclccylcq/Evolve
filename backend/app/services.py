@@ -8,7 +8,7 @@ import time
 from datetime import date, timedelta, timezone
 from typing import Any
 
-from . import clock, plan_constraints
+from . import clock, equipment, plan_constraints
 from .db import connect
 
 
@@ -71,7 +71,7 @@ def update_profile(patch: dict) -> dict:
                 (today(), weight),
             )
         from . import coach_review
-        coach_review.queue_plan(conn, "profile")
+        coach_review.queue_plan(conn, "equipment" if "equipment" in patch else "profile")
     return profile
 
 
@@ -193,7 +193,13 @@ def program_slot(program: dict | None, day_index: int) -> dict:
         raise ValueError("星期超出范围")
     raw = program["days"][day_index]
     content = json.dumps(["weekly", program["id"], day_index, raw], sort_keys=True).encode()
-    return {"index": day_index, "day": _template_day(raw), "revision": hashlib.sha256(content).hexdigest()}
+    plan = _template_day(raw)
+    return {"index": day_index, "day": plan, "revision": hashlib.sha256(content).hexdigest(), **plan_timing(plan)}
+
+
+def plan_timing(day: dict) -> dict:
+    return {"stretch_minutes": plan_constraints.stretch_minutes(day),
+            "estimated_minutes": math.ceil(plan_constraints.estimated_minutes(day))}
 
 
 def update_program_day(day_index: int, day: dict, revision: str | None = None) -> dict:
@@ -279,8 +285,24 @@ def _read_day_plan(conn, day: str) -> dict:
             plan = _empty_day()
     result = {"date": day, "day": plan, "custom": bool(row), "cancelled": bool(cancelled),
               "session_status": session["status"] if session else None}
-    content = json.dumps(result, sort_keys=True).encode()
-    return {**result, "revision": hashlib.sha256(content).hexdigest()}
+    profile = conn.execute("SELECT data FROM profile WHERE id=1").fetchone()
+    person = json.loads(profile["data"]) if profile else {}
+    gear = current_equipment(conn, person)
+    # A venue edit while a draft is open also invalidates its equipment assumptions.
+    content = json.dumps([result, gear, person.get("equipment"), person.get("session_minutes")], sort_keys=True).encode()
+    conflicts = [] if session else plan_constraints.missing(plan, gear)
+    replacement = None
+    if conflicts:
+        strength = [dict(r) for r in conn.execute("SELECT exercise,weight FROM strength")]
+        replacement = plan_constraints.adapt_day(plan, gear, strength)
+        if replacement:
+            try:
+                plan_constraints.check_coach_day(replacement, gear, person)
+            except ValueError:
+                # A like-for-like swap alone cannot solve a shorter time budget.
+                replacement = None
+    return {**result, "revision": hashlib.sha256(content).hexdigest(), **plan_timing(plan),
+            "equipment_conflicts": conflicts, "equipment_suggestion": replacement}
 
 
 def get_day_plan(day: str) -> dict:
@@ -469,6 +491,7 @@ def get_session(session_id: int) -> dict:
             ]
     session["exercises"] = exercises
     session["minutes"] = session_minutes(session)
+    session["planned_stretch_minutes"] = plan_constraints.stretch_minutes(session)
     report = get_report(session_id)
     session["report_status"] = report["status"] if report else "none"
     return session
@@ -486,7 +509,7 @@ def session_minutes(session: dict) -> int:
     span = 0.0
     if len(times) > 1:
         span = (times[-1] - times[0]).total_seconds() / 60 + 3
-    return round(max(span, len(sets) * 2.5) + timed) if (sets or timed) else 0
+    return round(max(span, len(sets) * 2.5) + timed) + (session.get("stretch_minutes") or 0)
 
 
 # 完成后多久内训练页仍显示这次训练（方便补记、看报告）
@@ -789,7 +812,9 @@ def delete_set(set_id: int) -> dict:
     return get_session(row["session_id"])
 
 
-def finish_session(session_id: int, notes: str | None = None) -> dict:
+def finish_session(session_id: int, notes: str | None = None, stretch_minutes: int | None = None) -> dict:
+    if stretch_minutes is not None and (type(stretch_minutes) is not int or not 0 <= stretch_minutes <= 120):
+        raise ValueError("拉伸时间请填写 0 到 120 分钟")
     with connect() as conn:
         # 和取消那天互斥：取消了的训练不能再标记完成（App 里可能还留着旧的 id）
         _write_lock(conn)
@@ -797,8 +822,9 @@ def finish_session(session_id: int, notes: str | None = None) -> dict:
             raise NotFound(f"训练 {session_id} 不存在")
         _require_open(conn, session_id)
         conn.execute(
-            "UPDATE session SET status = 'done', finished_at = ?, notes = COALESCE(?, notes) WHERE id = ?",
-            (clock.stamp(), notes, session_id),
+            "UPDATE session SET status = 'done', finished_at = ?, notes = COALESCE(?, notes), "
+            "stretch_minutes = COALESCE(?, stretch_minutes) WHERE id = ?",
+            (clock.stamp(), notes, stretch_minutes, session_id),
         )
         from . import coach_review
         coach_review.queue_report(conn, session_id)
@@ -1002,13 +1028,41 @@ def get_equipment_ids() -> list[str]:
         return [r["id"] for r in conn.execute("SELECT id FROM equipment_owned")]
 
 
+def current_equipment(conn=None, profile=None) -> list[str] | None:
+    if conn is None:
+        with connect() as opened:
+            opened.execute("BEGIN")
+            row = opened.execute("SELECT data FROM profile WHERE id=1").fetchone()
+            return current_equipment(opened, json.loads(row["data"]) if row else {})
+    ids = [r["id"] for r in conn.execute("SELECT id FROM equipment_owned")]
+    configured = conn.execute("SELECT 1 FROM app_setting WHERE key='equipment_configured'").fetchone()
+    return equipment.current(ids, profile.get("equipment", ""), bool(configured))
+
+
+def equipment_change(conn=None):
+    """Last inventory edit, kept separately from the list of currently usable items."""
+    if conn is None:
+        with connect() as opened:
+            return equipment_change(opened)
+    row = conn.execute("SELECT value FROM app_setting WHERE key='equipment_change'").fetchone()
+    return json.loads(row["value"]) if row else {}
+
+
 def set_equipment(ids: list[str]) -> list[str]:
     from .equipment import BY_ID
     unknown = [i for i in ids if i not in BY_ID]
     if unknown:
         raise ValueError(f"未知的器材 {unknown}")
     with connect() as conn:
+        _write_lock(conn)
+        before = {r["id"] for r in conn.execute("SELECT id FROM equipment_owned")}
+        after = set(ids)
+        if before != after:
+            change = {"date": today(), "added": sorted(after - before), "removed": sorted(before - after)}
+            conn.execute("INSERT INTO app_setting(key,value) VALUES ('equipment_change',?) "
+                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(change),))
         conn.execute("DELETE FROM equipment_owned")
+        conn.execute("INSERT OR IGNORE INTO app_setting(key,value) VALUES ('equipment_configured','1')")
         conn.executemany("INSERT OR IGNORE INTO equipment_owned (id) VALUES (?)", [(i,) for i in ids])
         from . import coach_review
         coach_review.queue_plan(conn, "equipment")
@@ -1043,7 +1097,8 @@ RESET_SCOPES = {
     "chat": ["DELETE FROM chat_message"],
     "plans": ["DELETE FROM program", "DELETE FROM day_plan", "DELETE FROM diet_plan", "DELETE FROM next_target"],
     "strength": ["DELETE FROM strength"],
-    "profile": ["DELETE FROM profile", "DELETE FROM body_weight", "DELETE FROM equipment_owned"],
+    "profile": ["DELETE FROM profile", "DELETE FROM body_weight", "DELETE FROM equipment_owned",
+                "DELETE FROM app_setting WHERE key IN ('equipment_configured', 'equipment_change')"],
 }
 
 

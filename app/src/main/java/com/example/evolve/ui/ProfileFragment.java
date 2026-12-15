@@ -57,6 +57,13 @@ public class ProfileFragment extends Fragment {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable saveEquipment = this::saveEquipment;
     private boolean equipmentDirty;
+    private boolean savingEquipment;
+    private boolean savingNote;
+    private boolean reviewing;
+    private boolean reviewAfterSave;
+    private boolean profileLoaded;
+    private int profileGeneration;
+    private int equipmentGeneration;
     private String account;
 
     @Override
@@ -103,6 +110,8 @@ public class ProfileFragment extends Fragment {
             renderGearSummary(selected.size());
             // 连续点选时合并成一次保存
             equipmentDirty = true;
+            equipmentGeneration++;
+            updateVenueButton();
             handler.removeCallbacks(saveEquipment);
             handler.postDelayed(saveEquipment, 600);
         });
@@ -110,6 +119,31 @@ public class ProfileFragment extends Fragment {
         grid.setSpanSizeLookup(equipmentAdapter.spanSizeLookup());
         b.gearList.setLayoutManager(grid);
         b.gearList.setAdapter(equipmentAdapter);
+        updateVenueButton();
+        b.venueReview.setOnClickListener(v -> {
+            if (equipmentDirty) {
+                saveEquipment();
+                return;
+            }
+            String note = b.gearNoteInput.getText() == null ? "" : b.gearNoteInput.getText().toString().trim();
+            if (!note.equals(profile.getOrDefault("equipment", ""))) {
+                reviewAfterSave = true;
+                b.gearNoteSave.performClick();
+                return;
+            }
+            reviewing = true;
+            updateVenueButton();
+            api().requestCoachReview().enqueue(new ApiCallback<Models.CoachReviewState>(this) {
+                @Override public void onFinally() {
+                    reviewing = false;
+                    updateVenueButton();
+                }
+                @Override public void onSuccess(Models.CoachReviewState state) {
+                    if (state.latest != null && !isHidden() && !equipmentDirty && !savingEquipment)
+                        startActivity(PlanReviewActivity.intent(requireContext(), state.latest.id));
+                }
+            });
+        });
         b.gearNoteSave.setOnClickListener(v -> {
             Map<String, String> patch = new HashMap<>();
             patch.put("equipment", b.gearNoteInput.getText() == null ? "" : b.gearNoteInput.getText().toString().trim());
@@ -132,6 +166,7 @@ public class ProfileFragment extends Fragment {
     @Override
     public void onHiddenChanged(boolean hidden) {
         if (!hidden && b != null) refresh();
+        if (hidden && b != null && equipmentDirty) saveEquipment();
     }
 
     @Override
@@ -139,6 +174,9 @@ public class ProfileFragment extends Fragment {
         // 离开页面前把还没保存的器材选择存掉
         handler.removeCallbacks(saveEquipment);
         if (equipmentDirty && account.equals(ApiClient.accountKey(requireContext()))) saveEquipment();
+        savingEquipment = savingNote = reviewing = reviewAfterSave = profileLoaded = false;
+        equipmentGeneration++;
+        profileGeneration++;
         b = null;
         super.onDestroyView();
     }
@@ -156,6 +194,7 @@ public class ProfileFragment extends Fragment {
     private void refresh() {
         if (!ApiClient.isConfigured(requireContext())) return;
         b.swipe.setRefreshing(true);
+        int profileRequest = profileGeneration;
         api().profile().enqueue(new ApiCallback<Map<String, String>>(this) {
             @Override
             public void onFinally() {
@@ -164,15 +203,20 @@ public class ProfileFragment extends Fragment {
 
             @Override
             public void onSuccess(Map<String, String> body) {
+                if (profileRequest != profileGeneration || savingNote) return;
+                profileLoaded = true;
+                updateVenueButton();
                 profile = body == null ? new HashMap<>() : body;
                 renderProfile();
             }
         });
         api().strength().enqueue(strengthListCallback());
+        if (savingEquipment || equipmentDirty) return;
+        int requestGeneration = ++equipmentGeneration;
         api().equipment().enqueue(new ApiCallback<Models.Equipment>(this) {
             @Override
             public void onSuccess(Models.Equipment equipment) {
-                renderEquipment(equipment);
+                if (requestGeneration == equipmentGeneration) renderEquipment(equipment);
             }
         });
     }
@@ -244,12 +288,35 @@ public class ProfileFragment extends Fragment {
     }
 
     private void saveProfile(Map<String, String> patch) {
+        profileGeneration++;
+        boolean venue = patch.containsKey("equipment");
+        if (venue) {
+            savingNote = true;
+            updateVenueButton();
+        }
         api().updateProfile(patch).enqueue(new ApiCallback<Map<String, String>>(this) {
+            @Override public void onFinally() {
+                if (venue) {
+                    savingNote = false;
+                    updateVenueButton();
+                }
+            }
             @Override
             public void onSuccess(Map<String, String> body) {
+                profileLoaded = true;
+                updateVenueButton();
                 profile = body == null ? new HashMap<>() : body;
                 renderProfile();
-                Toast.makeText(requireContext(), "已保存", Toast.LENGTH_SHORT).show();
+                if (venue && reviewAfterSave) {
+                    reviewAfterSave = false;
+                    if (!isHidden() && isResumed()) b.venueReview.performClick();
+                    return;
+                }
+                Toast.makeText(requireContext(), venue ? "场地已保存，可以查看周计划建议了" : "已保存", Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onError(String error) {
+                if (venue) reviewAfterSave = false;
+                super.onError(error);
             }
         });
     }
@@ -316,15 +383,36 @@ public class ProfileFragment extends Fragment {
                 : "已选 " + count + " 种器材。点卡片选择或取消，会自动保存。");
     }
 
+    private void updateVenueButton() {
+        if (b == null) return;
+        b.venueReview.setEnabled(profileLoaded && !savingEquipment && !savingNote && !reviewing);
+        b.gearNoteSave.setEnabled(profileLoaded && !savingNote);
+        b.gearNoteInput.setEnabled(profileLoaded && !savingNote);
+        b.venueReview.setText(savingEquipment || savingNote ? "正在保存…" : equipmentDirty ? "保存当前器材"
+                : reviewing ? "正在检查…" : "按现在的器材重看周计划");
+    }
+
     private void saveEquipment() {
-        if (!isAdded()) return;
+        handler.removeCallbacks(saveEquipment);
+        if (!isAdded() || savingEquipment || !equipmentDirty) return;
         equipmentDirty = false;
         if (!account.equals(ApiClient.accountKey(requireContext()))) return;
+        savingEquipment = true;
+        updateVenueButton();
         api().setEquipment(new Models.EquipmentRequest(new ArrayList<>(equipmentAdapter.selected())))
                 .enqueue(new ApiCallback<Models.Equipment>(this) {
+                    @Override public void onFinally() {
+                        savingEquipment = false;
+                        updateVenueButton();
+                    }
                     @Override
                     public void onSuccess(Models.Equipment body) {
-                        // 已经在本地更新过，不需要重新渲染
+                        if (equipmentDirty) saveEquipment();
+                    }
+                    @Override public void onError(String error) {
+                        equipmentDirty = true;
+                        updateVenueButton();
+                        super.onError(error);
                     }
                 });
     }

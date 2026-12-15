@@ -16,6 +16,26 @@ final class DayPlanEditor {
 
     private DayPlanEditor() {}
 
+    static int stretchMinutes(Models.ProgramDay day) {
+        if (day == null || "rest".equals(day.type) || "unplanned".equals(day.type)
+                || day.exercises == null || day.exercises.isEmpty()) return 0;
+        for (Models.ProgramExercise move : day.exercises) {
+            String name = move.name;
+            if (name != null && !name.contains("动态") && !name.contains("热身")
+                    && (name.contains("拉伸") || name.contains("放松") || name.contains("冷身") || name.contains("收操")))
+                return 0;
+        }
+        return 5;
+    }
+
+    static Integer loggedStretch(String text) {
+        String value = text.trim();
+        if (value.isEmpty()) return null;
+        if (!value.matches("[0-9]{1,3}") || Integer.parseInt(value) > 120)
+            throw new IllegalArgumentException("请填 0 到 120 分钟");
+        return Integer.parseInt(value);
+    }
+
     static boolean matches(Models.PlanDetail data, String date, int weekday) {
         if (data == null || data.day == null || data.day.exercises == null || Format.isBlank(data.revision)) return false;
         if (date != null) return weekday == -1 && data.index == null && date.equals(data.date);

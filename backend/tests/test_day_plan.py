@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import (TMP, TOKENS, WEEK, Script, ai, clock, db, fc, fresh_db, make_program, plan,
                      resp, svc, table_counts, write_users_file)
-from app import agent_execution as agent
+from app import agent_execution as agent, plan_constraints as rules
 
 FRIDAY = "2026-10-30"
 NEXT = "2026-11-06"
@@ -26,6 +26,70 @@ def action(day=FRIDAY, value=BACK):
 
 
 class DailyPlanTest(unittest.TestCase):
+    def test_venue_preview_and_save_are_scoped_to_the_selected_day(self):
+        svc.set_equipment(['barbell', 'flat_bench'])
+        before = svc.get_day_plan(FRIDAY)
+        svc.set_strength('哑铃卧推', 12.5, 8)
+        svc.set_equipment(['adjustable_dumbbell', 'adjustable_bench'])
+        current = svc.get_day_plan(FRIDAY)
+        self.assertEqual(current['equipment_conflicts'], ['杠铃卧推'])
+        proposed = current['equipment_suggestion']
+        move = proposed['exercises'][0]
+        self.assertEqual((move['name'], move['weight']), ('哑铃卧推', 12.5))
+        with self.assertRaises(svc.Conflict):
+            svc.save_day_plan(FRIDAY, proposed, before['revision'])
+        svc.save_day_plan(FRIDAY, proposed, current['revision'])
+        self.assertFalse(svc.get_day_plan(FRIDAY)['equipment_conflicts'])
+        self.assertEqual(svc.get_day_plan(NEXT)['equipment_conflicts'], ['杠铃卧推'])
+        self.assertEqual(svc.get_active_program(), self.program)
+        self.assertEqual(ai.plan_today()['exercises'][0]['name'], '哑铃卧推')
+
+    def test_venue_preview_skips_impossible_time_and_does_not_assume_missing_gear(self):
+        svc.update_profile({'equipment': '回家后只能徒手'})
+        preview = svc.get_day_plan(FRIDAY)
+        self.assertEqual(preview['equipment_suggestion']['exercises'][0]['name'], '俯卧撑')
+        self.assertEqual(preview['equipment_suggestion']['exercises'][0]['weight'], 0)
+        svc.update_profile({'session_minutes': '8'})
+        short = svc.get_day_plan(FRIDAY)
+        self.assertIsNone(short['equipment_suggestion'])
+        self.assertEqual(short['equipment_conflicts'], ['杠铃卧推'])
+        self.assertNotEqual(short['revision'], preview['revision'])
+
+    def test_stretch_is_planned_once_and_only_logged_time_counts(self):
+        self.assertEqual(svc.get_day_plan(FRIDAY)['stretch_minutes'], 5)
+        self.assertEqual(svc.program_slot(self.program, 1)['estimated_minutes'], 36)
+        self.assertEqual(svc.program_slot(self.program, 3)['stretch_minutes'], 0)
+        self.assertEqual(rules.stretch_minutes({'exercises': [{'name': '练后拉伸'}]}), 0)
+        self.assertEqual(rules.stretch_minutes({'exercises': [{'name': '动态拉伸'}]}), 5)
+        with self.assertRaises(ValueError):
+            rules.check_coach_day(WEEK[1], ['elliptical'], {'session_minutes': '35'})
+        active = ai.plan_today()
+        self.assertEqual(active['minutes'], 0)
+        logged = svc.log_set(active['exercises'][0]['id'], 60, 8, 7)
+        with self.assertRaises(ValueError):
+            svc.finish_session(active['id'], stretch_minutes=-1)
+        done = svc.finish_session(active['id'], stretch_minutes=6)
+        self.assertEqual(done['minutes'], logged['minutes'] + 6)
+        self.assertEqual(len(done['exercises']), 1)
+        self.assertEqual(svc.finish_session(active['id'])['minutes'], done['minutes'])
+
+    def test_daily_coach_uses_current_venue_strength_and_history_and_checks_writes(self):
+        svc.set_equipment(['dumbbell', 'barbell', 'flat_bench'])
+        svc.update_profile({'equipment': '家里没有杠铃', 'goal': '测试目标'})
+        svc.set_strength('哑铃划船', 12.5, 8)
+        current = svc.get_day_plan(FRIDAY)
+        script = Script(resp(fc('suggest_day_plan', WEEK[0], 'bad')))
+        with mock.patch.object(ai, '_complete', script), self.assertRaisesRegex(ValueError, '杠铃卧推'):
+            ai.suggest_day_plan(current, '按现在的器材安排')
+        context = script.calls[0]['input'][1]['content']
+        for phrase in ('家里没有杠铃', '测试目标', '哑铃划船', '近期训练'):
+            self.assertIn(phrase, context)
+        with self.assertRaisesRegex(ValueError, '杠铃卧推'):
+            ai._run('set_day_plan', {'date': FRIDAY, 'day': WEEK[0]})
+        self.assertFalse(svc.get_day_plan(FRIDAY)['custom'])
+        self.assertTrue(rules.unavailable({'name': '史密斯机上斜卧推'}, ['dumbbell']))
+        self.assertFalse(rules.unavailable({'name': '徒手深蹲'}, []))
+
     def setUp(self):
         fresh_db()
         self.program = make_program()

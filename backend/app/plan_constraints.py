@@ -1,5 +1,6 @@
 """Structured coach proposals and deterministic future-plan constraints."""
 import re
+from copy import deepcopy
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -8,8 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 # Stable identifiers, aliases, kinds, movement patterns and equipment alternatives.
 # Unknown movements remain readable; newly changed movements need a known mapping.
 CATALOG = {
-    "barbell_bench": ("杠铃卧推", ["平板杠铃卧推"], "strength", "horizontal_push", [["barbell", "flat_bench"]]),
-    "dumbbell_bench": ("哑铃卧推", ["平板哑铃卧推"], "strength", "horizontal_push", [["dumbbell", "flat_bench"], ["adjustable_dumbbell", "flat_bench"]]),
+    "barbell_bench": ("杠铃卧推", ["平板杠铃卧推"], "strength", "horizontal_push", [["barbell", "flat_bench"], ["barbell", "adjustable_bench"]]),
+    "dumbbell_bench": ("哑铃卧推", ["平板哑铃卧推"], "strength", "horizontal_push", [[d, b] for d in ("dumbbell", "adjustable_dumbbell") for b in ("flat_bench", "adjustable_bench")]),
+    "floor_press": ("哑铃地板卧推", ["哑铃地板推"], "strength", "horizontal_push", [["dumbbell"], ["adjustable_dumbbell"]]),
     "chest_press": ("器械推胸", ["坐姿推胸", "坐姿推胸机", "器械推胸机"], "strength", "horizontal_push", [["chest_press"]]),
     "pushup": ("俯卧撑", ["标准俯卧撑"], "strength", "horizontal_push", [[]]),
     "barbell_row": ("杠铃划船", ["俯身杠铃划船"], "strength", "horizontal_pull", [["barbell"]]),
@@ -17,7 +19,13 @@ CATALOG = {
     "cable_row": ("坐姿划船", ["坐姿绳索划船", "坐姿划船机"], "strength", "horizontal_pull", [["cable_row"]]),
     "machine_row": ("器械划船", [], "strength", "horizontal_pull", [["machine_row"]]),
     "pullup": ("引体向上", [], "strength", "vertical_pull", [["pullup_bar"]]),
-    "lat_pulldown": ("高位下拉", [], "strength", "vertical_pull", [["lat_pulldown"]]),
+    "lat_pulldown": ("高位下拉", ["宽握高位下拉", "窄握高位下拉", "坐姿高位下拉"], "strength", "vertical_pull", [["lat_pulldown"]]),
+    "band_row": ("弹力带划船", [], "strength", "horizontal_pull", [["resistance_band"]]),
+    "band_pulldown": ("弹力带下拉", ["弹力带高位下拉"], "strength", "vertical_pull", [["resistance_band"]]),
+    "band_curl": ("弹力带弯举", [], "strength", "elbow_flexion", [["resistance_band"]]),
+    "band_extension": ("弹力带臂屈伸", [], "strength", "elbow_extension", [["resistance_band"]]),
+    "dumbbell_extension": ("哑铃臂屈伸", ["哑铃颈后臂屈伸"], "strength", "elbow_extension", [["dumbbell"], ["adjustable_dumbbell"]]),
+    "band_press": ("弹力带推肩", [], "strength", "vertical_push", [["resistance_band"]]),
     "assisted_pullup": ("辅助引体向上", [], "strength", "vertical_pull", [["assisted_pullup"]]),
     "dumbbell_press": ("哑铃推肩", ["哑铃肩推"], "strength", "vertical_push", [["dumbbell"], ["adjustable_dumbbell"]]),
     "shoulder_press": ("器械推肩", ["坐姿推肩"], "strength", "vertical_push", [["shoulder_press"]]),
@@ -28,20 +36,24 @@ CATALOG = {
     "deadlift": ("杠铃硬拉", ["硬拉"], "strength", "hinge", [["barbell"]]),
     "romanian_deadlift": ("罗马尼亚硬拉", ["杠铃罗马尼亚硬拉"], "strength", "hinge", [["barbell"]]),
     "dumbbell_deadlift": ("哑铃罗马尼亚硬拉", [], "strength", "hinge", [["dumbbell"], ["adjustable_dumbbell"]]),
-    "leg_curl": ("腿弯举", ["器械腿弯举"], "strength", "knee_flexion", [["leg_curl"]]),
-    "leg_extension": ("腿屈伸", [], "strength", "knee_extension", [["leg_extension"]]),
+    "leg_curl": ("腿弯举", ["器械腿弯举", "坐姿腿弯举", "俯卧腿弯举"], "strength", "knee_flexion", [["leg_curl"]]),
+    "leg_extension": ("腿屈伸", ["坐姿腿屈伸"], "strength", "knee_extension", [["leg_extension"]]),
     "dumbbell_curl": ("哑铃弯举", [], "strength", "elbow_flexion", [["dumbbell"], ["adjustable_dumbbell"]]),
     "barbell_curl": ("杠铃弯举", [], "strength", "elbow_flexion", [["barbell"], ["ez_bar"]]),
-    "tricep_pushdown": ("绳索下压", ["肱三头肌下压"], "strength", "elbow_extension", [["single_cable"], ["cable_crossover"]]),
+    "tricep_pushdown": ("绳索下压", ["肱三头肌下压", "绳索臂屈伸", "龙门架绳索下压"], "strength", "elbow_extension", [["single_cable"], ["cable_crossover"]]),
     "plank": ("平板支撑", [], "core", "core", [[]]),
     "crunch": ("卷腹", [], "core", "core", [[]]),
-    "elliptical": ("椭圆机", ["椭圆机慢速", "椭圆机热身"], "cardio", "cardio", [["elliptical"]]),
+    "elliptical": ("椭圆机", ["椭圆机慢速", "椭圆机热身", "椭圆机慢速 + 动态拉伸"], "cardio", "cardio", [["elliptical"]]),
     "treadmill": ("跑步机", ["跑步机快走", "跑步机慢跑"], "cardio", "cardio", [["treadmill"]]),
     "bike": ("动感单车", ["固定单车"], "cardio", "cardio", [["spin_bike"]]),
     "rowing": ("划船机", [], "cardio", "cardio", [["rowing_machine"]]),
     "walk": ("快走", ["步行"], "cardio", "cardio", [[]]),
     "march": ("原地踏步", [], "warmup", "warmup", [[]]),
     "dynamic_warmup": ("动态热身", ["动态拉伸"], "warmup", "warmup", [[]]),
+    "smith_squat": ("史密斯深蹲", ["史密斯机深蹲"], "strength", "squat", [["smith_machine"]]),
+    "smith_bench": ("史密斯卧推", ["史密斯机卧推"], "strength", "horizontal_push", [["smith_machine", "flat_bench"], ["smith_machine", "adjustable_bench"]]),
+    "hack_squat": ("哈克深蹲", ["哈克深蹲机"], "strength", "squat", [["hack_squat"]]),
+    "stairs": ("爬楼机", ["登阶机"], "cardio", "cardio", [["stair_climber"]]),
 }
 
 
@@ -106,13 +118,71 @@ def normalized(ex: dict) -> dict:
             "notes": ex.get("notes") or ""}
 
 
-def conflicts(program: dict | None, gear: list[str]) -> list[str]:
-    if not program:
+# Extra words in old, free-form names must not turn a known machine into a free movement.
+_GEAR_NAMES = {
+    "史密斯": ["smith_machine"], "龙门架": ["cable_crossover"], "哑铃": ["dumbbell", "adjustable_dumbbell"],
+    "杠铃": ["barbell"], "壶铃": ["kettlebell"], "弹力带": ["resistance_band"], "蝴蝶机": ["pec_deck"],
+    "绳索": ["single_cable", "cable_crossover"], "高位下拉": ["lat_pulldown"], "椭圆机": ["elliptical"],
+    "跑步机": ["treadmill"], "倒蹬机": ["leg_press"], "腿举机": ["leg_press"], "坐姿推胸": ["chest_press"],
+    "哈克深蹲": ["hack_squat"], "腿屈伸": ["leg_extension"], "腿弯举机": ["leg_curl"],
+    "划船机": ["rowing_machine"], "动感单车": ["spin_bike"], "爬楼机": ["stair_climber"],
+}
+
+
+def unavailable(ex: dict, gear: list[str] | None) -> bool:
+    if gear is None:
+        return False
+    key = resolve(ex)
+    if key:
+        return not available(key, gear)
+    return any(name in ex['name'] and not set(options).intersection(gear)
+               for name, options in _GEAR_NAMES.items())
+
+
+def missing(day, gear):
+    return list(dict.fromkeys(ex['name'] for ex in day.get('exercises', []) if unavailable(ex, gear)))
+
+
+def adapt_day(day, gear, strength):
+    """Only suggest a complete, like-for-like replacement. Never move load between exercises."""
+    if not missing(day, gear):
+        return None
+    result = deepcopy(day)
+    used = {resolve(ex) for ex in day['exercises']}
+    for i, ex in enumerate(day['exercises']):
+        if not unavailable(ex, gear):
+            continue
+        key = resolve(ex)
+        if ex.get('kind') == 'warmup':
+            pattern = 'warmup'
+        elif key:
+            pattern = CATALOG[key][3]
+        else:
+            return None
+        options = [k for k, row in CATALOG.items() if row[3] == pattern
+                   and row[2] == ex.get('kind', 'strength') and k not in used and available(k, gear)]
+        if not options:
+            return None
+
+        def known(k):
+            name, aliases = CATALOG[k][:2]
+            return next((s['weight'] for s in strength if s['exercise'] in [name, *aliases]), 0)
+
+        new = max(options, key=lambda k: (bool(known(k)), CATALOG[k][4] != [[]]))
+        used.add(new)
+        name, _, kind, _, required = CATALOG[new]
+        weighted = kind == 'strength' and required != [[]] and not new.startswith('band_') and new != 'pullup'
+        weight = known(new) if weighted else 0
+        result['exercises'][i] = {**normalized(ex), 'name': name, 'weight': weight,
+                                   'notes': '按现场器材选重量' if not weight and weighted else ''}
+    return result
+
+
+def conflicts(program: dict | None, gear: list[str] | None) -> list[str]:
+    if not program or gear is None:
         return []
-    return list(dict.fromkeys(f"周{'一二三四五六日'[i]}：{ex['name']}的所需器材当前不可用"
-                             for i, day in enumerate(program["days"])
-                             for ex in day.get("exercises", [])
-                             if resolve(ex) and not available(resolve(ex), gear)))
+    return [f"周{'一二三四五六日'[i]} · {name}缺少器材" for i, day in enumerate(program["days"])
+            for name in missing(day, gear)]
 
 
 def catalog_for_model(gear: list[str]) -> list[dict]:
@@ -131,17 +201,41 @@ def _number(value) -> float | None:
     return number * (60 if '小时' in str(value) else 1)
 
 
+STRETCH_MINUTES = 5
+
+
+def stretch_minutes(day: dict) -> int:
+    if day.get('type') in ('rest', 'unplanned') or not day.get('exercises'):
+        return 0
+    if any(re.search('拉伸|放松|冷身|收操', ex['name']) and '动态' not in ex['name']
+           and '热身' not in ex['name'] for ex in day['exercises']):
+        return 0
+    return STRETCH_MINUTES
+
+
 def estimated_minutes(day: dict) -> float:
     """Deterministic planning estimate, not a promise of actual workout duration."""
     seconds = 0.0
-    for ex in day["exercises"]:
+    for item in day.get("exercises", []):
+        ex = normalized(item)
         nums = re.findall(r"\d+(?:\.\d+)?", ex["reps"])
         count = max(map(float, nums), default=0)
-        scale = 60 if "分钟" in ex["reps"] or "minute" in ex["reps"].lower() else 1
+        scale = 60 if re.search(r'分钟|min', ex["reps"], re.I) else 1
+        if ex['kind'] in ('warmup', 'cardio') and ex['reps'].isdigit():
+            scale = 60
         if "秒" not in ex["reps"] and "sec" not in ex["reps"].lower() and scale == 1:
             scale = 3
         seconds += count * scale * ex["sets"] + max(0, ex["sets"] - 1) * ex["rest_sec"] + 30
-    return seconds / 60
+    return seconds / 60 + stretch_minutes(day)
+
+
+def check_coach_day(day, gear, profile):
+    missing_names = missing(day, gear)
+    if missing_names:
+        raise ValueError('当前场地缺少器材，请换掉' + '、'.join(missing_names))
+    minutes = _number(profile.get('session_minutes'))
+    if minutes and minutes > 0 and day.get('type') != 'rest' and estimated_minutes(day) > minutes:
+        raise ValueError('算上练后拉伸，这次安排超过了可用时间，请缩短训练')
 
 
 def describe(day: dict) -> str:
@@ -189,9 +283,9 @@ def validate(snapshot: dict, proposed: Plan) -> tuple[dict, list[str]]:
                 row = CATALOG[key]
                 if ex["kind"] != row[2] and not (ex["kind"] == "warmup" and row[2] == "cardio"):
                     raise ValueError("动作类型与目录不一致")
-                if not available(key, snapshot["equipment"]):
-                    raise ValueError("候选计划仍使用不可用器材")
                 ex["catalog_id"] = key
+            if unavailable(ex, snapshot["equipment"]):
+                raise ValueError("候选计划仍使用不可用器材")
             if ex["kind"] in ("cardio", "warmup") and ex["weight"]:
                 raise ValueError("热身和有氧不应携带力量重量")
         old_ex = [normalized(x) for x in old_day["exercises"]]

@@ -34,7 +34,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="训练简报"
+                android:text="训练小结"
                 android:textAppearance="@style/TextAppearance.Evolve.Display" />
         </LinearLayout>
     </LinearLayout>
@@ -73,7 +73,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp"
-                    android:text="教练正在复核训练与计划…"
+                    android:text="教练在看刚才的训练…"
                     android:textAppearance="@style/TextAppearance.Evolve.Title" />
 
                 <TextView
@@ -81,7 +81,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:gravity="center"
-                    android:text="训练记录已保存。复核结果就绪后会显示，可以稍后回来查看。"
+                    android:text="训练已保存，稍后再来看也行。"
                     android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
             </LinearLayout>
 
@@ -98,7 +98,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="训练复评暂未完成"
+                    android:text="小结没生成，再试一次？"
                     android:textAppearance="@style/TextAppearance.Evolve.Title" />
 
                 <com.google.android.material.button.MaterialButton
@@ -135,7 +135,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="展开详细记录与依据"
+                        android:text="看训练记录"
                         android:visibility="gone" />
                     <TextView
                         android:id="@+id/details_text"
@@ -151,7 +151,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="查看计划复核"
+                        android:text="看计划建议"
                         android:visibility="gone" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -181,7 +181,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="和教练聊聊这份报告"
+            android:text="问教练"
             app:icon="@drawable/ic_sparkle" />
     </LinearLayout>
 </LinearLayout>

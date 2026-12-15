@@ -248,6 +248,7 @@ MIGRATIONS = {
     "session": {
         "calories": "REAL",       # AI 估算的消耗热量
         "finished_at": "TEXT",
+        "stretch_minutes": "INTEGER NOT NULL DEFAULT 0",
     },
     "session_exercise": {
         # warmup 热身 | strength 力量 | core 核心 | cardio 有氧

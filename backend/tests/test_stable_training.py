@@ -226,8 +226,10 @@ class FactsTest(Base):
         self.assertEqual((report["status"], report["revision"]), ("ready", review.data_revision(s["id"])))
         self.assertIn("杠铃卧推：记录了 3 组", report["details"])
         self.assertIn("60kg×8", report["details"])
-        self.assertIn("保持当前计划", content)
-        self.assertIn("需要两次按同样安排完成的训练", content)
+        self.assertIn("保持当前计划", report["details"])
+        self.assertIn("需要两次按同样安排完成的训练", report["details"])
+        self.assertNotIn("65kg", content)
+        self.assertNotIn("保持当前计划", content)
         self.assertNotIn("已调整下次安排", content)
         self.assertEqual(targets(), [])  # 报告里的 65kg 不会变成目标
 

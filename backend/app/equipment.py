@@ -1,4 +1,5 @@
 """器材目录。id 同时是 App 里图标的文件名（eq_<id>.xml）。"""
+import re
 
 CATEGORIES: list[tuple[str, list[tuple[str, str]]]] = [
     ("自由重量", [
@@ -68,6 +69,33 @@ CATEGORIES: list[tuple[str, list[tuple[str, str]]]] = [
 
 BY_ID: dict[str, str] = {i: name for _, items in CATEGORIES for i, name in items}
 CATEGORY_OF: dict[str, str] = {i: cat for cat, items in CATEGORIES for i, _ in items}
+
+
+def current(selected: list[str], note: str, configured: bool) -> list[str] | None:
+    """None means unspecified. Only explicit restrictions in a venue note narrow the list."""
+    gear = set(selected) if selected or configured else None
+    names = {**{v: k for k, v in BY_ID.items()}, "单杠": "pullup_bar", "训练凳": "adjustable_bench",
+             "腿举机": "leg_press", "史密斯": "smith_machine", "单车": "spin_bike"}
+    for clause in re.split(r'[。；;，,\n]', str(note or "")):
+        if re.search(r'纯徒手|只能徒手|无器[材械]|没(?:有)?任何器[材械]', clause):
+            gear = set()
+            continue
+        match = re.search(r'(只有|仅有|只能用|没有|缺少|不能用)(.+)', clause)
+        if not match:
+            continue
+        text = match[2]
+        items = set()
+        for name in sorted(names, key=len, reverse=True):
+            if name in text:
+                items.add(names[name])
+                text = text.replace(name, "")
+        if 'dumbbell' in items and gear and 'adjustable_dumbbell' in gear:
+            items.add('adjustable_dumbbell')
+        if match[1] in ('只有', '仅有', '只能用') and (items or '徒手' in text):
+            gear = items if gear is None else gear & items
+        elif gear is not None:
+            gear -= items
+    return sorted(gear) if gear is not None else None
 
 PRESETS: list[tuple[str, list[str]]] = [
     ("商业健身房", [i for i in BY_ID if i not in ("adjustable_dumbbell", "yoga_mat")]),
