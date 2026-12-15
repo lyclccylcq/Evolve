@@ -49,8 +49,7 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
 
-class Exercise(StrictModel):
-    catalog_id: str = Field(max_length=64)
+class PlannedExercise(StrictModel):
     name: str = Field(min_length=1, max_length=120)
     kind: Literal["warmup", "strength", "core", "cardio"]
     sets: int = Field(ge=1, le=20)
@@ -60,11 +59,19 @@ class Exercise(StrictModel):
     notes: str = Field(max_length=500)
 
 
+class Exercise(PlannedExercise):
+    catalog_id: str = Field(max_length=64)
+
+
 class Day(StrictModel):
     name: str = Field(min_length=1, max_length=100)
     type: Literal["strength", "cardio", "rest"]
     focus: str = Field(max_length=500)
     exercises: list[Exercise] = Field(max_length=14)
+
+
+class SingleDay(Day):
+    exercises: list[PlannedExercise] = Field(max_length=14)
 
 
 class Plan(StrictModel):

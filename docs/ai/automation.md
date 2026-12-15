@@ -165,7 +165,11 @@ PAUSED_ENVIRONMENT 的恢复先检查保留的实现和证据，直接重跑宿�
 
 CI 以 verification-plan 选择相关的 workflow-tools、backend 和 android，verification 汇总选中结果。普通触发只用 minimal，大版本须手动 major。推送后才会运行；未设置服务器分支保护，不能声称它已有强制门禁。CI 不调用真实模型。
 
-当前 `completion_policy.merge_authorized=false`。只有本次任务获得真实发布或合并授权后，GPT 才执行相应操作；不得复制 Closure 的授权记录。获得持续合并授权时，先如实更新策略与依据，再启动新 run，因为旧 run 配置已冻结。
+2026-12-15 起，用户授权 Codex 在完成受托的 Evolve 修改后默认发布、合并并部署。当前由 Codex 直接执行，依据 `AGENTS.md` 的默认交付约定及配置中的 `codex_delivery`。用户指定只改本地、只开 PR 或暂停发布时按当次指示执行。
+
+提交前核对测试范围、改动文件和回退条件。客户端发布需增版、签名并核对证书。发起 PR 后等待项目和安全检查，核对合并预览及实际文件树。合并至 `main` 并通过主线检查后，备份上一版，仅部署变更的组件。核实服务和接口后再发布 APK、切换更新元数据并校验完整下载。仅文档变动合并后无需重启服务或发布空版本。
+
+下方命令属于暂停的 Claude 派工流程。`completion_policy.merge_authorized=false` 继续限制该调度器及其旧 run。默认交付也不替其他项目、第三方 PR 或 Dependabot 更新授权。
 
 ```sh
 python3 scripts/ai_dispatch.py publish --run <RUN_DIR>

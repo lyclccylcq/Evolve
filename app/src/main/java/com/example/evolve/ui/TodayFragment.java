@@ -95,7 +95,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         });
         b.swipe.setOnRefreshListener(this::refresh);
         b.startButton.setOnClickListener(v -> {
-            if (today != null && (!today.hasProgram || today.planDay == null)) {
+            if (today != null && today.planDay == null) {
                 ((MainActivity) requireActivity()).selectTab(MainActivity.TAB_COACH);
             } else {
                 start();
@@ -113,7 +113,6 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         });
         b.finishButton.setOnClickListener(v -> confirmFinish());
         b.programButton.setOnClickListener(v -> showProgram());
-        b.weekStrip.setOnClickListener(v -> showProgram());
         b.monthButton.setOnClickListener(v -> showMonth());
         b.activeMonthButton.setOnClickListener(v -> showMonth());
         b.restSkip.setOnClickListener(v -> WorkoutTimer.get().skipRest(requireContext()));
@@ -290,7 +289,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         b.startButton.setVisibility(View.GONE);
         b.nextButton.setVisibility(View.GONE);
         if (active) return;
-        if (!today.hasProgram || plan == null) {
+        if (plan == null) {
             b.startButton.setText("找教练制定计划");
             b.startButton.setVisibility(View.VISIBLE);
         } else if (completed || plan.isRest() || plan.cancelled) {
@@ -305,18 +304,16 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
 
     private void renderWeek(boolean active, String date) {
         b.weekStrip.removeAllViews();
-        boolean hasWeek = today.hasProgram && TrainingCalendar.hasWeek(today.week);
+        boolean hasWeek = TrainingCalendar.hasWeek(today.week);
         b.weekCard.setVisibility(hasWeek && !active ? View.VISIBLE : View.GONE);
         b.activeMonthButton.setVisibility(hasWeek && active ? View.VISIBLE : View.GONE);
         if (!hasWeek || active) return;
-        StringBuilder description = new StringBuilder(getString(R.string.training_view_week));
         for (Models.PlanDay plan : today.week) {
             TrainingCalendar.Day day = new TrainingCalendar.Day(plan);
             TrainingDayView cell = new TrainingDayView(b.weekStrip, day, date.equals(day.date), true);
-            description.append("，").append(cell.root().getContentDescription());
-            cell.root().setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            cell.root().setFocusable(true);
+            cell.root().setOnClickListener(v -> startActivity(DayPlanActivity.forDate(requireContext(), day.date)));
         }
-        b.weekStrip.setContentDescription(description);
     }
 
     private void showMonth() {
@@ -578,8 +575,6 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
                             .append(" · ").append(day.name);
                     sb.setSpan(new StyleSpan(Typeface.BOLD), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     if (info != null && info.isToday) sb.append("   ← 今天");
-                    if (info != null && info.trained()) sb.append("   ✓");
-                    else if (info != null && info.cancelled) sb.append("   已取消");
                     sb.append('\n');
                     if (!Format.isBlank(day.focus)) sb.append(day.focus).append('\n');
                     for (Models.ProgramExercise e : day.exercises) {
@@ -589,11 +584,22 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
                     }
                     sb.append('\n');
                 }
-                new MaterialAlertDialogBuilder(requireContext())
+                MaterialAlertDialogBuilder weekly = new MaterialAlertDialogBuilder(requireContext())
                         .setTitle(res.program.name)
                         .setMessage(sb)
-                        .setPositiveButton("好", null)
-                        .show();
+                        .setNegativeButton("关闭", null);
+                if (res.program.days.size() == 7) {
+                    weekly.setPositiveButton("修改周计划", (dialog, which) -> {
+                        String[] names = new String[7];
+                        for (int i = 0; i < 7; i++) {
+                            names[i] = "每周" + TrainingCalendar.WEEK[i] + "  ·  " + res.program.days.get(i).name;
+                        }
+                        new MaterialAlertDialogBuilder(requireContext()).setTitle("选择每周固定安排")
+                                .setItems(names, (picker, i) -> startActivity(DayPlanActivity.forWeekday(requireContext(), i)))
+                                .show();
+                    });
+                }
+                weekly.show();
             }
         });
     }

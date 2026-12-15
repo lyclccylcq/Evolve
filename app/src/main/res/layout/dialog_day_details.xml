@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingHorizontal="22dp" android:paddingVertical="10dp">
+        <Spinner android:id="@+id/type" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:spinnerMode="dropdown" android:contentDescription="选择类型" />
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Evolve.TextInput"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:hint="计划名称">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/name"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:inputType="text" android:maxLength="100" android:maxLines="1" />
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Evolve.TextInput"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:hint="训练重点（选填）">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/focus"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:inputType="textMultiLine" android:maxLength="500" android:maxLines="4" />
+        </com.google.android.material.textfield.TextInputLayout>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

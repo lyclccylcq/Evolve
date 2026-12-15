@@ -20,7 +20,7 @@ from . import clock, services as svc
 
 log = logging.getLogger("evolve.agent")
 
-READ_ONLY_TOOLS = {"get_exercise_history", "get_meals"}
+READ_ONLY_TOOLS = {"get_exercise_history", "get_meals", "get_day_plan"}
 # 改周计划模板（长期生效），只有用户明确要求长期修改时才允许
 LONG_TERM_TOOLS = {"set_program", "update_program_day"}
 MODES = ("read_only", "clarify", "mutate")
@@ -39,6 +39,7 @@ TOOL_LABELS = {
     "update_profile": "更新资料",
     "set_program": "制定周计划",
     "update_program_day": "修改周计划的一天",
+    "set_day_plan": "修改单日计划",
     "set_today_session": "安排今天的训练",
     "add_session_exercise": "添加动作",
     "update_session_exercise": "修改动作",
@@ -65,6 +66,8 @@ PLAN_PROMPT = f"""先不要调用任何修改数据的工具。判断用户这�
   log_meal 的 meal_id、set_today_session 的 session_id。服务端执行时换成前一步核对过的新记录 id。
 规则：
 - 用户告诉你做完了什么（例如「卧推 60kg 做了 8 个」「椭圆机做完了 30 分钟」）就是要记录：用 mutate 列出 log_set 等步骤。
+- 只改一个日期（含今天尚未开始的计划、明天、本周五或下周一），用 set_day_plan，写完整的 date 和 day，保留未要求改变的动作细节。
+  不要同时改周模板或创建训练。日期不明确时先澄清。
 - 用户说某一天不练了、取消某天的训练：用 cancel_day 并在 args 里填 date，不要改周计划；恢复某天用 restore_day。
 - set_program / update_program_day 会改以后每周的模板，只有用户明确说以后都这样、长期调整计划时才列入，并把 long_term 设为 true。
 - 同一个目标的多次修改按顺序执行，前面一步没成功后面的不会执行。
@@ -168,7 +171,7 @@ def _target_key(action_id: int, tool: str, args: dict) -> str:
         return f"exercise:{args.get('exercise_id')}"
     if tool in ("update_meal", "delete_meal"):
         return f"meal:{args.get('meal_id')}"
-    if tool in ("cancel_day", "restore_day"):
+    if tool in ("set_day_plan", "cancel_day", "restore_day"):
         return f"day:{args.get('date')}"
     if tool == "set_strength":
         return f"strength:{str(args.get('exercise', '')).strip()}"
@@ -299,6 +302,9 @@ def parse_plan(arguments: str | None, schemas: dict[str, dict], exists=None) -> 
         target = ", ".join(f"{k}=第{v}步新建的" for k, v in refs.items()) or _identity(args) or tool
         actions[n] = Action(n, tool, args, str(item.get("summary") or "")[:120],
                             target=target, date=args.get("date"), refs=refs)
+    selected = {a.tool for a in actions.values()}
+    if "set_day_plan" in selected and selected & (LONG_TERM_TOOLS | {"set_today_session"}):
+        return Plan("clarify", "单日计划和其他安排请分开调整。这次没有修改。", [], ["unclear_action"])
     if unclear:
         # 有一步的字段、目标、日期或数值不明确，整个计划都不执行，先问清楚，避免只做了一半
         return Plan("clarify", "要改的内容还不够明确（哪个动作 / 哪条记录 / 哪一天、改哪个字段、改成多少）。"
@@ -343,6 +349,8 @@ def _scope(tool: str, args: dict) -> tuple:
         return ("meal_day", args.get("date") or svc.today())
     if tool in ("update_meal", "delete_meal"):
         return ("meal", args.get("meal_id"))
+    if tool == "set_day_plan":
+        return ("day_plan", args["date"])
     if tool in ("cancel_day", "restore_day"):
         return ("day", args.get("date"))
     raise ValueError(f"没有 {tool} 的快照范围")
@@ -370,6 +378,8 @@ def _snapshot(scope: tuple):
             return svc.meals_between(scope[1], scope[1])
         if kind == "meal":
             return svc.get_meal(scope[1])
+        if kind == "day_plan":
+            return svc.get_day_plan(scope[1])
         if kind == "day":
             return svc.day_override(scope[1]), svc.sessions_on(scope[1])
     except svc.NotFound:
@@ -475,6 +485,12 @@ def _verify(tool: str, args: dict, result, before, expect, produced: dict) -> st
             elif after.get(k) != v:
                 return f"{k} 没有保存"
         return ""
+    if tool == "set_day_plan":
+        actual = svc.get_day_plan(args["date"])
+        if actual["session_status"] or actual["cancelled"] != before["cancelled"]:
+            return "当天训练状态已变化，请核对"
+        expected = svc.normalize_day_plan(args["day"])
+        return "" if actual["custom"] and _same(actual["day"], expected) else "单日计划与要求不一致"
     if tool == "set_program":
         p = svc.get_active_program()
         if not p or (before and p["id"] == before["id"]):
@@ -703,7 +719,10 @@ class Executor:
         except Exception:
             expect = None
         try:
-            result = self.run_tool(name, copy.deepcopy(args))
+            values = copy.deepcopy(args)
+            if name == "set_day_plan" and before:
+                values["revision"] = before["revision"]
+            result = self.run_tool(name, values)
         except Exception as e:
             # 服务层报错：再看一眼数据有没有变（部分写入），变了或看不了就不能再重试
             try:

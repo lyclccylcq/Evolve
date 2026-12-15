@@ -29,9 +29,18 @@
       "major"
     ]
   },
+  "codex_delivery": {
+    "effective_date": "2026-12-15",
+    "scope": "user-requested Evolve changes handled directly by Codex",
+    "publish": true,
+    "merge_after_checks": true,
+    "base_branch": "main",
+    "deploy_after_main_checks": true,
+    "required_workflows": ["Evolve checks", "Security checks"]
+  },
   "completion_policy": {
     "merge_authorized": false,
-    "authorization_note": "Evolve workflow setup requested on 2026-10-29; no standing authorization for remote publication, merging or production deployment. Follow actual task authorization.",
+    "authorization_note": "This policy covers the paused Claude dispatcher. Direct Codex delivery follows codex_delivery and AGENTS.md for user-requested Evolve changes as of 2026-12-15.",
     "merge_method": "merge",
     "required_checks": [
       "verification"

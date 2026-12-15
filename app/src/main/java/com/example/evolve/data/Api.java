@@ -27,6 +27,21 @@ public interface Api {
     @GET("program")
     Call<Models.ProgramResponse> programMonth(@Query("month") String month);
 
+    @GET("days/{date}/plan")
+    Call<Models.PlanDetail> dayPlan(@Path("date") String date);
+
+    @PUT("days/{date}/plan")
+    Call<Models.PlanDetail> saveDayPlan(@Path("date") String date, @Body Models.PlanChange change);
+
+    @POST("days/{date}/plan/suggestion")
+    Call<Models.ProgramDay> suggestDayPlan(@Path("date") String date, @Body Models.DaySuggestion request);
+
+    @GET("program/days/{index}")
+    Call<Models.PlanDetail> weeklySlot(@Path("index") int index);
+
+    @PUT("program/days/{index}")
+    Call<Models.PlanDetail> saveWeeklySlot(@Path("index") int index, @Body Models.PlanChange change);
+
     @GET("sessions")
     Call<List<Models.Session>> sessions(@Query("limit") int limit);
 

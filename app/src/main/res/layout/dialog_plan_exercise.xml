@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingHorizontal="22dp" android:paddingVertical="10dp">
+        <Spinner android:id="@+id/type" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:spinnerMode="dropdown" android:contentDescription="选择类型" />
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Evolve.TextInput"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:hint="动作名称">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/name"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:inputType="text" android:maxLength="120" android:maxLines="1" />
+        </com.google.android.material.textfield.TextInputLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:baselineAligned="false">
+            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Evolve.TextInput"
+                android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:layout_marginEnd="4dp" android:layout_marginTop="12dp" android:hint="组数">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/sets"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:inputType="number" android:maxLength="2" android:maxLines="1" />
+            </com.google.android.material.textfield.TextInputLayout>
+            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Evolve.TextInput"
+                android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:layout_marginEnd="4dp" android:layout_marginTop="12dp" android:hint="次数或时长">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/reps"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:inputType="text" android:maxLength="80" android:maxLines="1" />
+            </com.google.android.material.textfield.TextInputLayout>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:baselineAligned="false">
+            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Evolve.TextInput"
+                android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:layout_marginEnd="4dp" android:layout_marginTop="12dp" android:hint="重量 (kg)">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/weight"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:inputType="numberDecimal" android:maxLength="10" android:maxLines="1" />
+            </com.google.android.material.textfield.TextInputLayout>
+            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Evolve.TextInput"
+                android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:layout_marginEnd="4dp" android:layout_marginTop="12dp" android:hint="休息 (秒)">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/rest"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:inputType="number" android:maxLength="3" android:maxLines="1" />
+            </com.google.android.material.textfield.TextInputLayout>
+        </LinearLayout>
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Evolve.TextInput"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:hint="动作提示（选填）">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/notes"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:inputType="textMultiLine" android:maxLength="500" android:maxLines="4" />
+        </com.google.android.material.textfield.TextInputLayout>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

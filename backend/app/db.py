@@ -170,7 +170,13 @@ CREATE TABLE IF NOT EXISTS body_weight (
     weight REAL NOT NULL
 );
 
--- 某一天的临时安排（目前只有取消训练），和周计划模板无关；恢复时删掉这一行
+-- 单日处方和取消标记互相独立。取消后恢复训练仍沿用原先编辑的动作。
+CREATE TABLE IF NOT EXISTS day_plan (
+    date TEXT PRIMARY KEY,
+    plan TEXT NOT NULL,
+    updated_ns INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS day_override (
     date       TEXT PRIMARY KEY,
     status     TEXT NOT NULL DEFAULT 'cancelled',

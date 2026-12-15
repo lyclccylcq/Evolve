@@ -4,10 +4,11 @@ import hashlib
 import json
 import math
 import re
+import time
 from datetime import date, timedelta, timezone
 from typing import Any
 
-from . import clock
+from . import clock, plan_constraints
 from .db import connect
 
 
@@ -93,9 +94,11 @@ def weight_history(limit: int = 10) -> list[dict]:
 
 def get_active_program() -> dict | None:
     with connect() as conn:
-        row = conn.execute(
-            "SELECT * FROM program WHERE active = 1 ORDER BY id DESC LIMIT 1"
-        ).fetchone()
+        return _active_program(conn)
+
+
+def _active_program(conn) -> dict | None:
+    row = conn.execute("SELECT * FROM program WHERE active = 1 ORDER BY id DESC LIMIT 1").fetchone()
     if not row:
         return None
     program = dict(row)
@@ -180,19 +183,35 @@ def set_program(name: str, description: str, days: list[dict]) -> dict:
     return get_active_program()
 
 
-def update_program_day(day_index: int, day: dict) -> dict:
-    program = get_active_program()
+def program_slot(program: dict | None, day_index: int) -> dict:
+    """每周固定安排只从 program 读取，不查询任何具体日期的记录。"""
     if not program:
         raise NotFound("还没有训练规划")
-    if not 0 <= day_index < len(program["days"]):
-        raise ValueError(f"day_index 超出范围 (0..{len(program['days']) - 1})")
-    day.setdefault("exercises", [])
-    if is_weekly(program):
-        day.setdefault("type", program["days"][day_index].get("type", "strength"))
-        _check_day(day)
-    program["days"][day_index] = day
-    program["days"] = _clean_days(program["days"])
+    if not is_weekly(program):
+        raise Conflict("旧版循环计划请先由教练制定一周计划")
+    if not 0 <= day_index < 7:
+        raise ValueError("星期超出范围")
+    raw = program["days"][day_index]
+    content = json.dumps(["weekly", program["id"], day_index, raw], sort_keys=True).encode()
+    return {"index": day_index, "day": _template_day(raw), "revision": hashlib.sha256(content).hexdigest()}
+
+
+def update_program_day(day_index: int, day: dict, revision: str | None = None) -> dict:
     with connect() as conn:
+        _write_lock(conn)
+        program = _active_program(conn)
+        if not program:
+            raise NotFound("还没有训练规划")
+        if revision is not None and program_slot(program, day_index)["revision"] != revision:
+            raise Conflict("周计划已更新，请重新打开后再修改")
+        if not 0 <= day_index < len(program["days"]):
+            raise ValueError(f"day_index 超出范围 (0..{len(program['days']) - 1})")
+        day.setdefault("exercises", [])
+        if is_weekly(program):
+            day.setdefault("type", program["days"][day_index].get("type", "strength"))
+            _check_day(day)
+        program["days"][day_index] = day
+        program["days"] = _clean_days(program["days"])
         conn.execute(
             "UPDATE program SET days = ? WHERE id = ?",
             (json.dumps(program["days"], ensure_ascii=False), program["id"]),
@@ -200,14 +219,112 @@ def update_program_day(day_index: int, day: dict) -> dict:
     return program
 
 
-def _day_activity(start: str, end: str) -> dict[str, dict]:
+def normalize_day_plan(plan: dict) -> dict:
+    """手工和教练共用同一份校验。教练可以省略组间休息和动作提示。"""
+    try:
+        if not isinstance(plan["exercises"], list):
+            raise ValueError()
+        moves = []
+        for ex in plan["exercises"]:
+            rest = 0 if ex["kind"] in TIMED_KINDS else 90
+            moves.append({"rest_sec": rest, "notes": "", **ex})
+        result = plan_constraints.SingleDay.model_validate({**plan, "exercises": moves}).model_dump()
+    except (TypeError, KeyError, ValueError):
+        raise ValueError("请检查训练名称和动作处方，每天最多 14 个动作，组数 1–20，重量 0–1000 kg，休息 0–600 秒") from None
+    _check_day(result)
+    if result["type"] == "rest" and result["exercises"]:
+        raise ValueError("休息日不能安排动作")
+    return result
+
+
+def _template_day(day: dict) -> dict:
+    """补齐旧周模板的缺省字段，只传可编辑的动作处方。"""
+    exercises = []
+    for ex in day.get("exercises", []):
+        sets, reps, weight, rest, notes, kind = _targets(ex)
+        exercises.append(dict(name=ex["name"], kind=kind, sets=sets, reps=reps,
+                              weight=weight, rest_sec=rest, notes=notes))
+    return dict(name=day["name"], type=day["type"], focus=day.get("focus") or "", exercises=exercises)
+
+
+def _empty_day() -> dict:
+    return {"type": "unplanned", "name": "", "focus": "", "exercises": []}
+
+
+def _read_day_plan(conn, day: str) -> dict:
+    row = conn.execute("SELECT plan FROM day_plan WHERE date = ?", (day,)).fetchone()
+    cancelled = conn.execute("SELECT 1 FROM day_override WHERE date = ?", (day,)).fetchone()
+    session = conn.execute(
+        "SELECT id,title,status,notes FROM session WHERE date = ? AND status != 'cancelled' ORDER BY id LIMIT 1",
+        (day,)).fetchone()
+    if session:
+        # 主训练开始后看当时实际采用的动作目标，不能让新模板改写过去，也不返回任何组记录。
+        moves = [dict(ex) for ex in conn.execute(
+            "SELECT name,kind,target_sets AS sets,target_reps AS reps,target_weight AS weight,rest_sec,notes "
+            "FROM session_exercise WHERE session_id = ? ORDER BY position,id", (session["id"],))]
+        kind = "strength" if any(e["kind"] == "strength" for e in moves) else "cardio"
+        plan = dict(name=session["title"], type=kind, focus=session["notes"], exercises=moves)
+    elif row:
+        plan = json.loads(row["plan"])
+    else:
+        from .training_review import prescribe, weekly_view
+        program = weekly_view(_active_program(conn))
+        if program:
+            template = program["days"][date.fromisoformat(day).weekday()]
+            if day == today() and template.get("exercises"):
+                # 编辑今天时，初始重量应与点「开始」实际采用的下次目标一致。
+                template = {**template, "exercises": prescribe(program, template)}
+            plan = _template_day(template)
+        else:
+            plan = _empty_day()
+    result = {"date": day, "day": plan, "custom": bool(row), "cancelled": bool(cancelled),
+              "session_status": session["status"] if session else None}
+    content = json.dumps(result, sort_keys=True).encode()
+    return {**result, "revision": hashlib.sha256(content).hexdigest()}
+
+
+def get_day_plan(day: str) -> dict:
+    with connect() as conn:
+        conn.execute("BEGIN")
+        return _read_day_plan(conn, clock.parse_day(day))
+
+
+def check_day_edit(current: dict, revision: str | None) -> None:
+    if current["session_status"]:
+        raise Conflict("当天训练已开始，不能覆盖已安排的训练记录")
+    if revision is not None and current["revision"] != revision:
+        raise Conflict("计划已更新，请重新打开这一天后再修改")
+
+
+def save_day_plan(day: str, plan: dict, revision: str | None = None, *, request_ns: int | None = None) -> dict:
+    """只写入所选日期，不更新周模板、取消状态或训练会话。"""
+    day = clock.parse_day(day)
+    value = normalize_day_plan(plan)
+    with connect() as conn:
+        _write_lock(conn)
+        check_day_edit(_read_day_plan(conn, day), revision)
+        # 普通教练对话只有在模型返回后才知道目标日期。防止覆盖生成期间手动保存的新内容。
+        if request_ns is not None and conn.execute(
+                "SELECT 1 FROM day_plan WHERE date=? AND updated_ns>?", (day, request_ns)).fetchone():
+            raise Conflict("教练生成期间这一天已被修改，请查看新计划后再调整")
+        conn.execute("INSERT INTO day_plan(date,plan,updated_ns) VALUES (?,?,?) "
+                     "ON CONFLICT(date) DO UPDATE SET plan=excluded.plan, updated_ns=excluded.updated_ns "
+                     "WHERE plan != excluded.plan",
+                     (day, json.dumps(value, ensure_ascii=False, sort_keys=True), time.time_ns()))
+        return _read_day_plan(conn, day)
+
+
+def _day_activity(start: str, end: str, *, include_plans: bool = True) -> dict[str, dict]:
     """实际训练和取消只属于指定日期，不能随周模板重复。"""
     with connect() as conn:
         rows = conn.execute(
             "SELECT date, title, status FROM session WHERE date BETWEEN ? AND ? AND status != 'cancelled' ORDER BY id",
             (start, end),
         ).fetchall()
-    activity: dict[str, dict] = {}
+        activity = {}
+        if include_plans:
+            for row in conn.execute("SELECT date,plan FROM day_plan WHERE date BETWEEN ? AND ?", (start, end)):
+                activity[row["date"]] = {"sessions": [], "plan": json.loads(row["plan"])}
     for r in rows:
         day = activity.setdefault(r["date"], {"sessions": []})
         day["sessions"].append({"title": r["title"], "status": r["status"]})
@@ -218,22 +335,29 @@ def _day_activity(start: str, end: str) -> dict[str, dict]:
 
 
 def month_activity(month: str) -> dict[str, dict]:
-    """只返回所选自然月有记录的日期。训练安排由当前周计划提供。"""
+    """仅返回稀疏的状态及单日调整摘要，省略动作、训练重点和取消原因。"""
     first = date.fromisoformat(clock.parse_day(f"{month}-01"))
     last = first.replace(day=calendar.monthrange(first.year, first.month)[1])
     return {
-        day: {"sessions": info["sessions"], "cancelled": info.get("cancelled", False)}
+        day: {"sessions": info["sessions"], "cancelled": info.get("cancelled", False),
+              **({"plan": {k: info["plan"][k] for k in ("name", "type")}} if "plan" in info else {})}
         for day, info in _day_activity(first.isoformat(), last.isoformat()).items()
     }
 
 
-def week_overview(program: dict) -> list[dict]:
+def week_overview(program: dict | None, *, include_exercises: bool = False,
+                  include_plans: bool = True) -> list[dict]:
     """本周一到周日：计划内容 + 那天实际的训练"""
     monday = clock.today() - timedelta(days=today_index())
     dates = [(monday + timedelta(days=i)).isoformat() for i in range(7)]
-    activity = _day_activity(dates[0], dates[-1])
-    return [
-        {
+    activity = _day_activity(dates[0], dates[-1], include_plans=include_plans)
+    week = []
+    for i in range(7):
+        template = program["days"][i] if program else _empty_day()
+        info = activity.get(dates[i], {})
+        custom = info.pop("plan", None)
+        d = custom or template
+        week.append({
             "index": i,
             "weekday": WEEKDAY_NAMES[i],
             "date": dates[i],
@@ -244,10 +368,11 @@ def week_overview(program: dict) -> list[dict]:
             "sessions": [],
             "cancelled": False,
             "cancel_reason": "",
-            **activity.get(dates[i], {}),
-        }
-        for i, d in enumerate(program["days"])
-    ]
+            **({"custom": True} if custom else {}),
+            **({"exercises": d["exercises"]} if include_exercises else {}),
+            **info,
+        })
+    return week
 
 
 # ---------- 按日期取消 / 恢复训练 ----------
@@ -399,10 +524,15 @@ def create_session(
     day_index: int | None = None,
     notes: str = "",
     restore: bool = False,
+    plan_revision: str | None = None,
 ) -> dict:
     """新建今天的训练。restore=True 表示用户明确要练今天：在同一个事务里清掉今天的取消标记，
     建训练失败时取消标记保持不变"""
     with connect() as conn:
+        if plan_revision is not None:
+            _write_lock(conn)
+            if _read_day_plan(conn, today())["revision"] != plan_revision:
+                raise Conflict("今天的计划有变化，请刷新后重新开始")
         cur = conn.execute(
             "INSERT INTO session (date, title, program_id, day_index, notes) VALUES (?, ?, ?, ?, ?)",
             (today(), title, program_id, day_index, notes),
@@ -521,7 +651,7 @@ def _targets(ex: dict) -> tuple:
         int(ex.get("sets") or (1 if kind in TIMED_KINDS else 3)),
         str(ex.get("reps") or ""),
         float(ex.get("weight") or 0),
-        int(ex.get("rest_sec") or (0 if kind in TIMED_KINDS else 90)),
+        int(ex["rest_sec"] if ex.get("rest_sec") not in (None, "") else (0 if kind in TIMED_KINDS else 90)),
         ex.get("notes") or "",
         kind,
     )
@@ -911,7 +1041,7 @@ RESET_SCOPES = {
                  "DELETE FROM weekly_review", "DELETE FROM next_target"],
     "meals": ["DELETE FROM meal_log"],
     "chat": ["DELETE FROM chat_message"],
-    "plans": ["DELETE FROM program", "DELETE FROM diet_plan", "DELETE FROM next_target"],
+    "plans": ["DELETE FROM program", "DELETE FROM day_plan", "DELETE FROM diet_plan", "DELETE FROM next_target"],
     "strength": ["DELETE FROM strength"],
     "profile": ["DELETE FROM profile", "DELETE FROM body_weight", "DELETE FROM equipment_owned"],
 }

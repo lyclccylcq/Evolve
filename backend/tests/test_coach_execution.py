@@ -169,7 +169,8 @@ class ChatFlowTest(Base):
         before = table_counts()
         script = Script(
             plan("read_only"),
-            calls(fc("delete_meal", {"meal_id": meal["id"]}, "c1"), fc("get_meals", {"start": TODAY}, "c2")),
+            calls(fc("delete_meal", {"meal_id": meal["id"]}, "c1"), fc("get_meals", {"start": TODAY}, "c2"),
+                  fc("get_day_plan", {"date": TODAY}, "c3")),
             say("已经帮你删掉了"),
             plan("read_only", call_id="plan-2"),
         )
@@ -178,7 +179,8 @@ class ChatFlowTest(Base):
         self.assertFalse(out["changed"])
         self.assertEqual(out["execution_status"], "read_only")
         self.assertEqual(out["reply"], ai.NO_CHANGE_REPLY)
-        self.assertEqual([t["name"] for t in script.calls[1]["tools"]], ["get_exercise_history", "get_meals"])
+        self.assertEqual([t["name"] for t in script.calls[1]["tools"]],
+                         ["get_day_plan", "get_exercise_history", "get_meals"])
 
     def test_bad_arguments_and_unknown_tool_are_rejected(self):
         script = Script(plan("read_only"), calls(fc("get_meals", "{bad json", "c1"), fc("drop_everything", {}, "c2")),

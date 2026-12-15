@@ -11,6 +11,8 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.fragment.app.FragmentManager;
 
 import com.example.evolve.R;
@@ -28,7 +30,7 @@ import java.util.List;
 
 import retrofit2.Call;
 
-/** 只读月历。选中日期只在面板内生效，关闭时不改训练页的会话或计时。 */
+/** 选日打开对应的单日详情，返回后保留月份和选中位置。 */
 public final class TrainingMonthSheet extends BottomSheetDialogFragment {
     private static final String TAG = "training_month";
     private SheetTrainingMonthBinding b;
@@ -36,6 +38,10 @@ public final class TrainingMonthSheet extends BottomSheetDialogFragment {
     private String selected;
     private TrainingDayView selectedCell;
     private Call<Models.ProgramResponse> request;
+    private final ActivityResultLauncher<android.content.Intent> detail = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (b != null && result.getResultCode() == android.app.Activity.RESULT_OK) load(selected);
+            });
 
     static void open(FragmentManager manager, String today) {
         if (manager.isStateSaved() || manager.findFragmentByTag(TAG) != null) return;
@@ -107,7 +113,7 @@ public final class TrainingMonthSheet extends BottomSheetDialogFragment {
             }
 
             @Override public void onSuccess(Models.ProgramResponse result) {
-                if (result != null && result.program == null) {
+                if (result != null && result.program == null && !TrainingCalendar.hasWeek(result.week)) {
                     message(R.string.training_month_empty, false);
                 } else if (result == null || !TrainingCalendar.hasWeek(result.week)) {
                     message(R.string.training_month_failed, true);
@@ -159,7 +165,10 @@ public final class TrainingMonthSheet extends BottomSheetDialogFragment {
                 TrainingCalendar.Day day = days.get(index);
                 TrainingDayView cell = new TrainingDayView(row, day, today.equals(day.date), false);
                 cell.root().setFocusable(true);
-                cell.root().setOnClickListener(v -> select(cell, day));
+                cell.root().setOnClickListener(v -> {
+                    select(cell, day);
+                    detail.launch(DayPlanActivity.forDate(requireContext(), day.date));
+                });
                 if (selected.equals(day.date)) select(cell, day);
             }
         }
