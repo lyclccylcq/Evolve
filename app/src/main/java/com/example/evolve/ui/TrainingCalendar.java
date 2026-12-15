@@ -28,7 +28,7 @@ final class TrainingCalendar {
             return title(session.title, "训练");
         }
         Models.PlanDay plan = today.planDay;
-        if (!today.hasProgram || plan == null) return "暂无训练计划";
+        if (plan == null) return "暂无训练计划";
         return new Day(plan).title;
     }
 
@@ -91,7 +91,8 @@ final class TrainingCalendar {
             }
             completed = activity != null && activity.trained();
             boolean cancelled = activity != null && activity.cancelled;
-            muted = actual == null && (cancelled || plan.isRest());
+            boolean empty = "unplanned".equals(plan.type);
+            muted = actual == null && (cancelled || plan.isRest() || empty);
             String fallback = plan.isRest() ? "休息" : plan.isCardio() ? "有氧" : "力量";
             String planned = Format.isBlank(plan.name) ? fallback : plan.name;
             if (actual != null) {
@@ -99,11 +100,15 @@ final class TrainingCalendar {
                 title = TrainingCalendar.title(Format.isBlank(actual.title) ? planned : actual.title, fallback);
                 label = TrainingCalendar.label(title);
                 status = "active".equals(actual.status) ? "训练中" : "已完成";
+            } else if (empty && !cancelled) {
+                name = title = "暂无安排";
+                label = "—";
+                status = "可添加计划";
             } else {
                 name = planned;
                 title = cancelled ? "训练已取消" : plan.isRest() ? "休息" : TrainingCalendar.title(name, fallback);
                 label = cancelled ? "取消" : plan.isCardio() ? "有氧" : TrainingCalendar.label(title);
-                status = cancelled ? "已取消" : plan.isRest() ? "休息日" : "周计划";
+                status = cancelled ? "已取消" : plan.custom ? "单日安排" : plan.isRest() ? "休息日" : "周计划";
             }
         }
     }
@@ -125,7 +130,22 @@ final class TrainingCalendar {
         int count = date.getActualMaximum(Calendar.DAY_OF_MONTH);
         List<Day> days = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            Models.PlanDay plan = source.week.get(column(date));
+            int weekday = column(date);
+            String iso = Format.isoDate(date);
+            Models.PlanDay plan = source.week.get(weekday);
+            Models.DayActivity activity = source.monthActivity == null ? null : source.monthActivity.get(iso);
+            Models.ProgramDay custom = activity == null ? null : activity.plan;
+            // 新服务端的 week 仅有模板，兼容混有本周单日安排的响应。
+            if (custom != null || (plan.custom && !iso.equals(plan.date))) {
+                Models.ProgramDay actual = custom;
+                if (actual == null && source.program != null && source.program.days.size() == 7) {
+                    actual = source.program.days.get(weekday);
+                }
+                plan = new Models.PlanDay();
+                plan.name = actual == null ? "" : actual.name;
+                plan.type = actual == null ? "unplanned" : actual.type;
+                plan.custom = custom != null;
+            }
             days.add(new Day(date, plan, source.monthActivity));
             date.add(Calendar.DAY_OF_MONTH, 1);
         }

@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0029",
+  "spec_version": 5,
+  "status": "READY",
+  "title": "按日期查看、手动编排和由教练调整单日计划，发布 1.26",
+  "objective": "训练页点周栏或月历日期打开当天完整计划。手动或通过教练只调整该日期，训练时采用该计划，同一星期几的其他日期继续使用周模板。 同时将用户交给 Codex 的 Evolve 修改默认交付到主线和正式环境。",
+  "architecture": [
+    "基于 1.25 主线 70df69f 在独立工作树由 Codex 直接实现。按项目小版本规则运行关联 Android 构建与 JVM、隔离后端冒烟、单日及教练回归，交用户实机验收。",
+    "单日和周计划使用独立的读写接口。日期安排保存在账号内的 day_plan 表中，周计划通过 program 按星期修改。空白日期默认沿用周模板，没有周模板也能单独安排。已有的单日安排不随周计划变化。写入前校验对应版本和会话状态。",
+    "Android 训练日期进入单日详情，周计划入口独立编辑每周固定安排。复用动作编辑控件并明确标注保存范围。教练按所选日期生成待确认草稿，也可在文字聊天中直接按日期修改并回读校验。",
+    "2026-12-15 用户授权合并和部署，并要求后续修改默认合并部署。更新 Codex 交付规则，保持暂停的 Claude 调度器、Dependabot 等无自动合并权限。独立工作树核对范围和测试，PR 与主线检查通过后，验证正式签名和上版备份，更新配套服务并原子发布安装包，复核公开下载。"
+  ],
+  "non_goals": [
+    "单日操作不写周计划，不改计时、已开始或已完成的训练及复核策略。不读取真实用户数据，不调用真实模型，不运行模拟器。发布权限只针对用户委托的 Evolve 修改，第三方 PR、自动依赖更新及其他项目不在范围内。"
+  ],
+  "allowed_paths": [
+    "docs/ai/tasks/TASK-0029.json",
+    "docs/api.md",
+    "backend/app/db.py",
+    "backend/app/services.py",
+    "backend/app/ai.py",
+    "backend/app/agent_execution.py",
+    "backend/app/main.py",
+    "backend/app/plan_constraints.py",
+    "backend/tests/test_coach_execution.py",
+    "backend/tests/test_day_plan.py",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingCalendar.java",
+    "app/src/main/java/com/example/evolve/ui/TodayFragment.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingMonthSheet.java",
+    "app/src/main/java/com/example/evolve/ui/DayPlanActivity.java",
+    "app/src/main/java/com/example/evolve/ui/DayPlanEditor.java",
+    "app/src/main/res/layout/fragment_today.xml",
+    "app/src/main/res/layout/activity_day_plan.xml",
+    "app/src/main/res/layout/item_plan_exercise.xml",
+    "app/src/main/res/layout/dialog_plan_exercise.xml",
+    "app/src/main/res/layout/dialog_day_details.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/com/example/evolve/ui/TrainingCalendarTest.java",
+    "app/src/test/java/com/example/evolve/ui/DayPlanEditorTest.java",
+    "AGENTS.md",
+    "docs/ai/automation.md",
+    "docs/verification/testing-policy.md",
+    "scripts/ai_dispatch_config.json",
+    "app/build.gradle.kts",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "周栏、跨月月历按具体日期查看动作处方，训练记录和休息、取消标识明确。",
+      "verification": "月历和 JSON 用例，实机检查入口和返回刷新。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "单日修改只影响指定日期，日历、首页与启动训练一致。每周固定安排从独立接口和按钮修改，双向验证互不覆盖。",
+      "verification": "隔离 API 覆盖同星期几、跨月、日期校验、冲突、账号隔离与开始训练。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "教练可单独调整指定日期，保留长期模板和现有会话。",
+      "verification": "模拟模型结果，验证草稿、写入、回读失败、跨日期与模板隔离。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "无效输入、旧数据和过期编辑不得破坏记录，支持清理计划数据。",
+      "verification": "测试字段、旧模板、取消恢复、会话保护、数据重置及草稿编辑。"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "持久记录用户委托修改默认合并并部署的流程。合并本次受审代码，部署六个后端文件和签名 APK 1.26（29）。",
+      "verification": "检查策略、版本号、证书、代码树和 CI，校验服务、认证、单日及周接口、升级信息和完整下载内容，保留 1.25 回退文件。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "缺少历史记录的日期只能使用当前模板或指定日调整，真实模型输出与实机显示需用户验证。"
+  ],
+  "rollback": "保留 1.25 服务端文件、APK 和更新元数据。异常时恢复旧版文件及更新入口并重启核验。单日表独立新增，旧版会忽略，不删除记录。",
+  "review_budget": {
+    "max_diff_bytes": 155000
+  }
+}

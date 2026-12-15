@@ -56,6 +56,8 @@ public final class Models {
 
     public static class DayActivity {
         public boolean cancelled;
+        /** 只属于月历中这个具体日期的安排摘要。 */
+        public ProgramDay plan;
         public List<SessionBrief> sessions = new ArrayList<>();
 
         public boolean trained() {
@@ -66,6 +68,7 @@ public final class Models {
 
     /** 周计划里的一天，附带这天实际的训练 */
     public static class PlanDay extends DayActivity {
+        public boolean custom;
         public int index;
         public String weekday;
         public String date;
@@ -104,6 +107,8 @@ public final class Models {
 
     public static class ProgramExercise {
         public String name;
+        public String kind;
+        public int restSec;
         public int sets;
         public String reps;
         public double weight;
@@ -115,6 +120,36 @@ public final class Models {
         public String type;
         public String focus;
         public List<ProgramExercise> exercises = new ArrayList<>();
+    }
+
+    public static class PlanDetail {
+        public String date;
+        public Integer index;
+        public String revision;
+        public ProgramDay day;
+        public boolean custom;
+        public boolean cancelled;
+        public String sessionStatus;
+    }
+
+    public static class PlanChange {
+        public final String revision;
+        public final ProgramDay day;
+
+        public PlanChange(String revision, ProgramDay day) {
+            this.revision = revision;
+            this.day = day;
+        }
+    }
+
+    public static class DaySuggestion {
+        public final String revision;
+        public final String message;
+
+        public DaySuggestion(String revision, String message) {
+            this.revision = revision;
+            this.message = message;
+        }
     }
 
     public static class Program {

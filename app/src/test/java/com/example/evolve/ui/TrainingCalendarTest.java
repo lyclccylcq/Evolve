@@ -131,6 +131,51 @@ public class TrainingCalendarTest {
         assertEquals("周计划", TrainingCalendar.month("2026-12-14", response).get(13).status);
     }
 
+    @Test public void noWeeklyProgramStillAllowsAnIndependentEntry() {
+        Models.ProgramResponse response = week();
+        for (Models.PlanDay item : response.week) {
+            item.name = "";
+            item.type = "unplanned";
+        }
+        response.monthActivity = JSON.fromJson("{\"month_activity\":{"
+                + "\"2026-12-14\":{\"plan\":{\"name\":\"腿部训练\",\"type\":\"strength\"}}}}",
+                Models.ProgramResponse.class).monthActivity;
+        List<TrainingCalendar.Day> days = TrainingCalendar.month("2026-12-14", response);
+        assertEquals("腿部", days.get(13).label);
+        assertEquals("—", days.get(20).label);
+        Models.Today today = new Models.Today();
+        today.planDay = response.week.get(0);
+        today.planDay.type = "strength";
+        today.planDay.name = "腿部训练";
+        today.planDay.custom = true;
+        assertEquals("腿部", TrainingCalendar.headline(today, today.planDay.date));
+    }
+
+    @Test public void customMondayNeverReplacesOtherMondaysOrTemplate() {
+        Models.ProgramResponse response = week();
+        response.program = new Models.Program();
+        for (Models.PlanDay day : response.week) {
+            Models.ProgramDay template = new Models.ProgramDay();
+            template.type = day.type;
+            template.name = day.name;
+            response.program.days.add(template);
+        }
+        response.week.get(0).custom = true;
+        response.week.get(0).name = "背部";
+        response.monthActivity = JSON.fromJson("{\"month_activity\":{"
+                + "\"2026-12-14\":{\"plan\":{\"name\":\"背部\",\"type\":\"strength\"}},"
+                + "\"2026-12-28\":{\"plan\":{\"name\":\"休息\",\"type\":\"rest\"}}}}",
+                Models.ProgramResponse.class).monthActivity;
+        List<TrainingCalendar.Day> days = TrainingCalendar.month("2026-12-14", response);
+        assertEquals("上肢", days.get(6).label);
+        assertEquals("背部", days.get(13).label);
+        assertEquals("单日安排", days.get(13).status);
+        assertEquals("上肢", days.get(20).label);
+        assertEquals("休息", days.get(27).label);
+        assertEquals("上肢", TrainingCalendar.month("2027-01-01", response).get(3).label);
+        assertEquals("上肢（胸+三头）", response.program.days.get(0).name);
+    }
+
     @Test public void incompleteWeeksAreNotShownAsValidSchedules() {
         Models.ProgramResponse response = week();
         assertTrue(TrainingCalendar.hasWeek(response.week));

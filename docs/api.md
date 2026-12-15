@@ -27,8 +27,11 @@
 
 | 方法与路径 | 说明 |
 | --- | --- |
-| `GET /api/today` · `POST /api/today/start` | 查看或开始当次训练；开始沿用周计划，不重新调用模型编排 |
-| `GET /api/program` | 当前周计划与本周实际训练。可选参数 `month=YYYY-MM` 在有计划时增加 `month_activity`，按日期提供当月有训练或取消记录的条目，包含 `sessions`（标题和状态）与 `cancelled`。按当前周计划展示其余安排，不还原历史模板。 |
+| `GET /api/today` · `POST /api/today/start` | 查看或开始今天的训练。优先使用单日处方，没有单独安排时沿用周计划。休息日加练和已完成后加练沿用原规则。 |
+| `GET /api/program` | `program.days` 和 `week` 的处方均来自周模板。带 `month=YYYY-MM` 时，`month_activity` 按日期返回有记录的 `sessions`、`cancelled` 和可选的单日摘要 `plan`（仅名称、类型）。不还原历史模板。 |
+| `GET/PUT /api/program/days/{index}` | 读取或修改每周固定安排。周一为 0，周日为 6。只写周模板，已有单日安排不变。 |
+| `GET/PUT /api/days/{day}/plan` | 读取或修改指定日期（YYYY-MM-DD）的单日计划。只写当前账号该日期，取消状态独立。未安排时默认沿用周模板，无模板则 GET 返回 `type=unplanned`，可直接创建单日安排。已有训练时返回第一场未取消训练的目标及 `session_status`，禁止覆盖。 |
+| `POST /api/days/{day}/plan/suggestion` | 发送 `revision` 和 `message`，教练生成一份单日草稿。确认后由客户端调用单日 PUT 保存。 |
 | `POST /api/days/{day}/cancel` | 明确取消当天安排 |
 | `GET /api/sessions` · `GET/DELETE /api/sessions/{id}` | 查看或删除训练记录 |
 | `POST /api/sessions/{id}/finish` | 完成训练，保存实际表现并安排后台复盘 |
@@ -48,6 +51,8 @@
 | `GET /api/stats` · `GET /api/stats/activity` | 按日／周／月／年统计与近一年打卡 |
 | `GET /api/stats/diet` | 摄入、营养素与热量缺口 |
 | `DELETE /api/data/{scope}` | 删除指定类别的数据；不等同于退出账号 |
+
+单日和周计划分别 GET 获取各自的 `revision` 与 `day`，PUT 提交同一范围的 `revision` 与修改后的完整 `day`。版本过期或当天已有训练时返回 409。每个 `day` 包含 `name`、`type`、`focus` 和有序的 `exercises`。在文字对话中，教练使用 `set_day_plan(date, day)` 单独调整日期，只有明确要求每周变更才使用 `update_program_day(day_index, day)`。两种写入不能混在同一批执行。
 
 `thread` 常用值为 `coach` 或 `session-{id}`。统计接口的 `period` 可取 `day`、`week`、`month`、`year`，`offset` 为相对周期。这里只登记接口分组，不替代完整请求及返回结构。
 

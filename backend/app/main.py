@@ -195,27 +195,76 @@ def put_profile(patch: dict) -> dict:
 
 @api.get("/program")
 def get_program(month: str | None = None) -> dict:
-    """默认只读周计划。月历按 YYYY-MM 额外读取这个月的训练和取消状态。"""
+    """周接口只展示模板和训练状态。单日调整只出现在对应的月历日期和训练页。"""
     program = ai.ensure_weekly_program(svc.get_active_program())
-    if not program:
+    if not program and month is None:
         return {"program": None, "today_index": None, "week": []}
-    result = {"program": program, "today_index": svc.today_index(), "week": svc.week_overview(program)}
+    result = {"program": program, "today_index": svc.today_index() if program else None,
+              "week": svc.week_overview(program, include_plans=False)}
     if month is not None:
         result["month_activity"] = svc.month_activity(month)
     return result
+
+
+class PlanRevision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    revision: str = Field(pattern="^[0-9a-f]{64}$")
+
+
+class DayPlanBody(PlanRevision):
+    day: dict
+
+
+class DaySuggestion(PlanRevision):
+    message: str = Field(min_length=1, max_length=1000)
+
+
+@api.get("/program/days/{index}")
+def get_weekly_slot(index: int) -> dict:
+    return svc.program_slot(svc.get_active_program(), index)
+
+
+@api.put("/program/days/{index}")
+def put_weekly_slot(index: int, body: DayPlanBody) -> dict:
+    program = svc.update_program_day(index, svc.normalize_day_plan(body.day), body.revision)
+    review.invalidate_stale_targets()
+    return svc.program_slot(program, index)
+
+
+@api.get("/days/{day}/plan")
+def get_day_plan(day: str) -> dict:
+    return svc.get_day_plan(day)
+
+
+@api.put("/days/{day}/plan")
+def put_day_plan(day: str, body: DayPlanBody) -> dict:
+    return svc.save_day_plan(day, body.day, body.revision)
+
+
+@api.post("/days/{day}/plan/suggestion")
+def suggest_day_plan(day: str, body: DaySuggestion) -> dict:
+    current = svc.get_day_plan(day)
+    svc.check_day_edit(current, body.revision)
+    try:
+        proposal = ai.suggest_day_plan(current, body.message)
+    except (ai.QuotaExceeded, ai_config.AIConfigError):
+        raise
+    except Exception as e:
+        logging.warning("day suggestion failed (%s)", type(e).__name__)
+        raise HTTPException(502, "教练未能生成有效的单日安排，请换个说法重试") from None
+    svc.check_day_edit(svc.get_day_plan(day), body.revision)
+    return proposal
 
 
 # ---------- 训练 ----------
 
 @api.get("/today")
 def get_today() -> dict:
-    """训练页：进行中（或刚完成）的这次训练 + 周计划里今天安排了什么"""
+    """训练页按日期取有效安排，器材复核入口只针对每周固定模板。"""
     program = ai.ensure_weekly_program(svc.get_active_program())
-    plan_day = None
-    week = []
-    if program:
-        week = svc.week_overview(program)
-        plan_day = week[svc.today_index()]
+    week = svc.week_overview(program)
+    scheduled = week[svc.today_index()]
+    plan_day = scheduled if scheduled["type"] != "unplanned" else None
     day = svc.today()
     override = svc.day_override(day)
     return {

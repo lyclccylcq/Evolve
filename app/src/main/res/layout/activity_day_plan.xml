@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bg" android:orientation="vertical">
+
+    <LinearLayout style="@style/Evolve.Header">
+        <com.google.android.material.button.MaterialButton android:id="@+id/back"
+            style="@style/Widget.Evolve.IconButton" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:contentDescription="返回" app:icon="@drawable/ic_arrow_back" />
+        <TextView android:id="@+id/heading" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:textAppearance="@style/TextAppearance.Evolve.Title" />
+    </LinearLayout>
+
+    <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/loading"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp" android:indeterminate="true" />
+
+    <androidx.core.widget.NestedScrollView android:id="@+id/scroll"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingHorizontal="20dp" android:paddingVertical="16dp">
+
+            <TextView android:id="@+id/message" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:visibility="gone" android:accessibilityLiveRegion="polite"
+                android:background="@drawable/bg_training_record" android:padding="14dp"
+                android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/retry"
+                style="@style/Widget.Evolve.Button.Text" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:text="重新加载" android:visibility="gone" />
+
+            <LinearLayout android:id="@+id/content" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:gravity="center_vertical" android:minHeight="40dp">
+                    <TextView android:id="@+id/scope" android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:textAppearance="@style/TextAppearance.Evolve.Label"
+                        android:textColor="@color/accent" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/details"
+                        style="@style/Widget.Evolve.Button.Text" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="编辑名称和类型" />
+                </LinearLayout>
+                <TextView android:id="@+id/name" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textAppearance="@style/TextAppearance.Evolve.Display" />
+                <TextView android:id="@+id/focus" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+
+                <TextView android:id="@+id/count" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp" android:layout_marginBottom="10dp"
+                    android:textAppearance="@style/TextAppearance.Evolve.Label" />
+                <com.google.android.material.card.MaterialCardView style="@style/Widget.Evolve.Card"
+                    android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <LinearLayout android:id="@+id/moves" android:layout_width="match_parent"
+                        android:layout_height="wrap_content" android:orientation="vertical" />
+                </com.google.android.material.card.MaterialCardView>
+                <com.google.android.material.button.MaterialButton android:id="@+id/add"
+                    style="@style/Widget.Evolve.Button.Soft" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                    android:text="添加动作" app:icon="@drawable/ic_add" />
+            </LinearLayout>
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+    <LinearLayout android:id="@+id/actions" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingHorizontal="20dp" android:paddingBottom="16dp" android:visibility="gone">
+        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center" android:paddingVertical="10dp" android:accessibilityLiveRegion="polite"
+            android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+            <com.google.android.material.button.MaterialButton android:id="@+id/secondary"
+                style="@style/Widget.Evolve.Button.Soft" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:layout_marginEnd="10dp" android:paddingHorizontal="8dp" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/primary"
+                style="@style/Widget.Evolve.Button" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1.35" android:paddingHorizontal="10dp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
