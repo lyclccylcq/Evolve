@@ -81,7 +81,7 @@ final class LogSetSheet {
             }
         }
 
-        int repsStep = timed ? 5 : Kinds.isSeconds(ex) ? 5 : 1;
+        int repsStep = (timed && !"stretch".equals(ex.kind)) || Kinds.isSeconds(ex) ? 5 : 1;
         b.repsMinus.setOnClickListener(v -> step(b.repsInput, -repsStep, false));
         b.repsPlus.setOnClickListener(v -> step(b.repsInput, repsStep, false));
 

@@ -150,6 +150,13 @@ public class ReportActivity extends AppCompatActivity {
     private void render(Models.Report r) {
         handler.removeCallbacks(poll);
         showState(r.status);
+        if ("failed".equals(r.status) && r.content != null && !r.content.isEmpty()) {
+            b.contentCard.setVisibility(View.VISIBLE);
+            b.contentText.setText(r.content);
+            b.detailsButton.setVisibility(View.GONE);
+            b.detailsText.setVisibility(View.GONE);
+            b.reviewButton.setVisibility(View.GONE);
+        }
         if ("ready".equals(r.status)) {
             b.contentText.setText(Markdown.render(r.content,
                     (int) b.contentText.getPaint().measureText(Markdown.BULLET_PREFIX)));

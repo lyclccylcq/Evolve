@@ -16,7 +16,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 
-from . import clock, services as svc
+from . import clock, plan_constraints, services as svc
 
 log = logging.getLogger("evolve.agent")
 
@@ -445,9 +445,10 @@ def _expectation(tool: str, args: dict, before):
         # 新安排里和已记录动作同名的（同名的按顺序一一对应），用新目标、保留原来的组；其余没记录的动作都去掉。
         # 执行前记录过的每一组都必须还在
         logged = [e for e in active["exercises"] if e["sets"]] if active else []
-        kept, matched = svc.match_logged(logged, args["exercises"])
+        moves = plan_constraints.planned_moves(args)
+        kept, matched = svc.match_logged(logged, moves)
         rows = _session_rows({"exercises": kept})
-        for ex, row in zip(args["exercises"], matched):
+        for ex, row in zip(moves, matched):
             rows.append((ex["name"], _want_targets(ex), _session_rows({"exercises": [row]})[0][2] if row else []))
         return {"active": active, "logged": bool(logged), "program_id": program["id"] if program else None,
                 "rows": rows}

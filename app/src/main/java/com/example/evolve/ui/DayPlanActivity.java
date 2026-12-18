@@ -224,9 +224,7 @@ public final class DayPlanActivity extends AppCompatActivity {
                 else beginEdit(saved.equipmentSuggestion, true);
             });
         }
-        int stretch = editing ? DayPlanEditor.stretchMinutes(draft) : saved.stretchMinutes;
         boolean completed = "done".equals(saved.sessionStatus);
-        optional(b.stretch, stretch > 0 && !completed ? "练后拉伸  ·  " + stretch + " 分钟" : "");
         b.details.setVisibility(editing ? View.VISIBLE : View.GONE);
         b.count.setText(empty ? "手动添加动作，或请教练为这一天安排训练。" :
                 rest ? "休息日，暂无动作" : draft.exercises.size() + " 个动作" +
@@ -260,12 +258,19 @@ public final class DayPlanActivity extends AppCompatActivity {
         row.more.setOnClickListener(v -> {
             if (pending != null) return;
             PopupMenu options = new PopupMenu(this, v);
-            options.getMenu().add(0, 1, 0, "上移").setEnabled(index > 0);
-            options.getMenu().add(0, 2, 1, "下移").setEnabled(index + 1 < draft.exercises.size());
+            boolean stretch = DayPlanEditor.stretch(ex);
+            options.getMenu().add(0, 1, 0, "上移").setEnabled(index > 0
+                    && stretch == DayPlanEditor.stretch(draft.exercises.get(index - 1)));
+            options.getMenu().add(0, 2, 1, "下移").setEnabled(index + 1 < draft.exercises.size()
+                    && stretch == DayPlanEditor.stretch(draft.exercises.get(index + 1)));
             options.getMenu().add(0, 3, 2, "移除动作");
             options.setOnMenuItemClickListener(item -> {
                 if (pending != null) return false;
-                if (item.getItemId() == 3) draft.exercises.remove(index);
+                if (item.getItemId() == 3) {
+                    draft.exercises.remove(index);
+                    if (stretch && draft.exercises.stream().noneMatch(DayPlanEditor::stretch))
+                        toast("保存时会按训练部位重新安排拉伸");
+                }
                 else DayPlanEditor.move(draft, index, index + (item.getItemId() == 1 ? -1 : 1));
                 render();
                 return true;
@@ -324,6 +329,15 @@ public final class DayPlanActivity extends AppCompatActivity {
         form.weight.setText(ex == null ? "0" : java.math.BigDecimal.valueOf(ex.weight).stripTrailingZeros().toPlainString());
         form.rest.setText(ex == null ? (cardio ? "0" : "90") : String.valueOf(ex.restSec));
         form.notes.setText(ex == null ? "" : ex.notes);
+        form.type.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View v, int pos, long id) {
+                boolean stretch = "stretch".equals(Kinds.ORDER[pos]);
+                form.setsField.setVisibility(stretch ? View.GONE : View.VISIBLE);
+                form.loadFields.setVisibility(stretch ? View.GONE : View.VISIBLE);
+                form.repsField.setHint(stretch ? "拉伸时长（分钟）" : "次数或时长");
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
         AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(index < 0 ? "添加动作" : "编辑动作").setView(form.getRoot())
                 .setNegativeButton("取消", null).setPositiveButton("完成", null).show();
@@ -332,8 +346,7 @@ public final class DayPlanActivity extends AppCompatActivity {
                 Models.ProgramExercise edited = DayPlanEditor.exercise(text(form.name), form.type.getSelectedItemPosition(),
                         text(form.sets), text(form.reps), text(form.weight), text(form.rest), text(form.notes));
                 if (cardio && "strength".equals(edited.kind)) { toast("有氧日不能添加力量动作"); return; }
-                if (index < 0) draft.exercises.add(edited);
-                else draft.exercises.set(index, edited);
+                DayPlanEditor.put(draft, index, edited);
                 dialog.dismiss();
                 render();
             } catch (IllegalArgumentException bad) {

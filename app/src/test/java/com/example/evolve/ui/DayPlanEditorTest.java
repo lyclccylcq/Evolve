@@ -10,19 +10,21 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class DayPlanEditorTest {
-    @Test public void stretchIsSeparateFromTheWarmupAndOptionalInHistory() {
+    @Test public void stretchesUseMinutesAndStayLastWhenEditing() {
         Models.ProgramDay day = new Models.ProgramDay();
-        day.type = "strength";
-        assertEquals(0, DayPlanEditor.stretchMinutes(day));
-        day.exercises.add(movement("动态拉伸"));
-        assertEquals(5, DayPlanEditor.stretchMinutes(day));
-        day.exercises.add(movement("练后拉伸"));
-        assertEquals(0, DayPlanEditor.stretchMinutes(day));
-        assertNull(DayPlanEditor.loggedStretch(" "));
-        assertEquals(Integer.valueOf(4), DayPlanEditor.loggedStretch(" 4 "));
-        for (String invalid : new String[]{"121", "-1", "0.5", "9999999999"}) {
+        Models.ProgramExercise stretch = DayPlanEditor.exercise("拉伸胸肌", 4, "", "2", "", "", "换边");
+        DayPlanEditor.put(day, -1, stretch);
+        DayPlanEditor.put(day, -1, movement("卧推"));
+        assertSame(stretch, day.exercises.get(1));
+        assertEquals("2分钟", DayPlanEditor.target(stretch));
+        assertEquals(1, stretch.sets);
+        assertEquals(0, stretch.weight, 0);
+        assertEquals(0, stretch.restSec);
+        assertEquals("换边", stretch.notes);
+        assertEquals("1分钟", DayPlanEditor.exercise("拉伸", 4, "", "1 分钟", "", "", "").reps);
+        for (String invalid : new String[]{"0", "121", "-1", "0.5", "9999999999", "30秒"}) {
             try {
-                DayPlanEditor.loggedStretch(invalid);
+                DayPlanEditor.exercise("拉伸", 4, "", invalid, "", "", "");
                 fail(invalid);
             } catch (IllegalArgumentException expected) {
                 assertTrue(expected.getMessage().contains("分钟"));

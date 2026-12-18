@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0031",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "把拉伸编入计划，训练结束给简短教练点评，发布 1.28",
+  "objective": "训练日末尾可逐项查看、编辑和计时拉伸，点评说明今天练得怎样，给出一个有依据的小建议。",
+  "architecture": [
+    "从 1.27 主线独立开发，Claude 派工暂停，由 Codex 直接实施。小版本按 minimal 执行关联后端、Android 和 JVM 检查。",
+    "拉伸作为计时动作纳入日计划、周计划展示和新训练。兼容旧计划与已记录的分钟数，避免重复和虚增训练量。",
+    "教练根据目标、实际表现与可比历史点评，过滤流水账，模型不可用时仍给有依据的短反馈。",
+    "按授权经 PR 和主线检查后合并部署，核验签名、备份、回退与下载。"
+  ],
+  "non_goals": [
+    "不回写既有训练记录，不改变单日与周计划的独立边界。开发不使用真实用户数据或真实模型，不启动模拟器。"
+  ],
+  "allowed_paths": [
+    "docs/ai/tasks/TASK-0031.json",
+    "docs/api.md",
+    "app/build.gradle.kts",
+    "backend/app/ai.py",
+    "backend/app/services.py",
+    "backend/app/plan_constraints.py",
+    "backend/app/agent_execution.py",
+    "backend/app/main.py",
+    "backend/app/coach_review.py",
+    "backend/app/stats.py",
+    "backend/app/muscles.py",
+    "backend/app/leaderboard.py",
+    "backend/app/training_review.py",
+    "backend/tests/test_day_plan.py",
+    "backend/tests/test_coach_review.py",
+    "backend/tests/test_stable_training.py",
+    "backend/tests/test_coach_execution.py",
+    "backend/tests/test_day_lifecycle.py",
+    "backend/tests/test_leaderboard.py",
+    "backend/tests/test_stats.py",
+    "backend/tests/test_training_review.py",
+    "app/src/main/java/com/example/evolve/data/Kinds.java",
+    "app/src/main/java/com/example/evolve/data/Stats.java",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/ui/DayPlanActivity.java",
+    "app/src/main/java/com/example/evolve/ui/DayPlanEditor.java",
+    "app/src/main/java/com/example/evolve/ui/TodayFragment.java",
+    "app/src/main/java/com/example/evolve/ui/ExerciseAdapter.java",
+    "app/src/main/java/com/example/evolve/ui/LogSetSheet.java",
+    "app/src/main/java/com/example/evolve/ui/ReportActivity.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingPresentation.java",
+    "app/src/main/java/com/example/evolve/ui/StatsFragment.java",
+    "app/src/main/java/com/example/evolve/ui/WorkoutTimer.java",
+    "app/src/main/res/layout/activity_day_plan.xml",
+    "app/src/main/res/layout/activity_report.xml",
+    "app/src/main/res/layout/dialog_plan_exercise.xml",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "app/src/test/java/com/example/evolve/ui/TrainingPresentationTest.java",
+    "app/src/test/java/com/example/evolve/ui/DayPlanEditorTest.java"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "拉伸有具体动作、时长和做法，能编辑、开始、记录并计入训练时长。",
+      "verification": "覆盖力量、有氧、休息、重复拉伸、旧记录和组数统计。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "训练后只给简短判断和一个小建议，有数据依据。",
+      "verification": "验证负荷、掉次数、可比历史、信息不足、模型复述或失败时的表现。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "保留计划边界和执行校验。",
+      "verification": "检查单日与周计划隔离、计时、进度和教练写入。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "签名 1.28（31）与配套服务合并部署。",
+      "verification": "核对 PR、主线、签名、线上接口和下载，列出实机验收。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "非标准动作名可能采用通用拉伸，实机交互与真实模型语气待验收。"
+  ],
+  "rollback": "备份 1.27 安装包、更新入口和服务文件，失败恢复并复验。不删除数据。",
+  "review_budget": {
+    "max_diff_bytes": 145000
+  }
+}

@@ -15,6 +15,7 @@
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:baselineAligned="false">
             <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Evolve.TextInput"
+                android:id="@+id/sets_field"
                 android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:layout_marginEnd="4dp" android:layout_marginTop="12dp" android:hint="组数">
                 <com.google.android.material.textfield.TextInputEditText android:id="@+id/sets"
@@ -22,6 +23,7 @@
                     android:inputType="number" android:maxLength="2" android:maxLines="1" />
             </com.google.android.material.textfield.TextInputLayout>
             <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Evolve.TextInput"
+                android:id="@+id/reps_field"
                 android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:layout_marginEnd="4dp" android:layout_marginTop="12dp" android:hint="次数或时长">
                 <com.google.android.material.textfield.TextInputEditText android:id="@+id/reps"
@@ -30,6 +32,7 @@
             </com.google.android.material.textfield.TextInputLayout>
         </LinearLayout>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:id="@+id/load_fields"
             android:orientation="horizontal" android:baselineAligned="false">
             <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Evolve.TextInput"
                 android:layout_width="0dp" android:layout_height="wrap_content"

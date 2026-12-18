@@ -384,6 +384,12 @@ class EffectTrackingTest(Base):
 class WholeSessionTest(Base):
     """整体重排今天的训练：比对完整的最终训练，包括多出来的动作和已经记录的组"""
 
+    def bench_workout(self):
+        moves = svc.get_active_session()["exercises"]
+        self.assertEqual([(ex["name"], ex["kind"], ex["sets"]) for ex in moves[-3:]],
+                         [(name, "stretch", []) for name in ("扶墙拉伸胸肌", "横臂拉伸肩后侧", "过顶拉伸肱三头肌")])
+        return moves[:-3]
+
     def run_executor(self, args, run):
         planned = agent.parse_plan(json.dumps({"mode": "mutate", "actions": [act("set_today_session", args)]}),
                                    ai.MUTATING_SCHEMAS)
@@ -394,7 +400,7 @@ class WholeSessionTest(Base):
         args = {"title": "只练卧推", "day_index": 4, "exercises": [BENCH]}
         action = self.run_executor(args, ai._run_tool)
         self.assertEqual(action.status, "verified", action.detail)
-        self.assertEqual([e["name"] for e in svc.get_active_session()["exercises"]], ["杠铃卧推"])
+        self.assertEqual([e["name"] for e in self.bench_workout()], ["杠铃卧推"])
 
     def test_omitted_deletion_of_b_fails(self):
         args = {"title": "只练卧推", "day_index": 4, "exercises": [BENCH]}
@@ -429,7 +435,7 @@ class WholeSessionTest(Base):
         args = {"title": "上肢", "day_index": 4, "exercises": [BENCH]}
         action = self.run_executor(args, ai._run_tool)
         self.assertEqual(action.status, "verified", action.detail)
-        names = [(e["name"], len(e["sets"])) for e in svc.get_active_session()["exercises"]]
+        names = [(e["name"], len(e["sets"])) for e in self.bench_workout()]
         self.assertEqual(names, [("深蹲", 1), ("杠铃卧推", 0)])
 
     def test_duplicate_named_logged_exercises_keep_all_sets(self):
@@ -441,7 +447,7 @@ class WholeSessionTest(Base):
         action = self.run_executor(args, ai._run_tool)
         self.assertEqual(action.status, "verified", action.detail)
         rows = [(e["id"], e["target_weight"], [s["reps"] for s in e["sets"]])
-                for e in svc.get_active_session()["exercises"]]
+                for e in self.bench_workout()]
         self.assertEqual(rows, [(self.ex_id, 62.5, [8]), (dup, 60, [10])])
 
     def test_duplicate_named_logged_exercise_lost_fails(self):

@@ -284,7 +284,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         }
         b.sectionLabel.setText(previous ? "上次动作" : "今日动作");
         b.finishButton.setVisibility(active ? View.VISIBLE : View.GONE);
-        b.chatButton.setText(active ? "问教练" : "查看小结");
+        b.chatButton.setText(active ? "问教练" : "教练点评");
         renderProgress(s);
         renderExercises(s);
     }
@@ -325,10 +325,10 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     }
 
     private void renderProgress(Models.Session s) {
-        int done = Stats.doneSets(s);
-        int target = Stats.targetSets(s);
+        int done = (int) s.exercises.stream().filter(TrainingPresentation::complete).count();
+        int target = s.exercises.size();
         b.progressBlock.setVisibility(View.VISIBLE);
-        b.progressText.setText("已完成 " + done + " / " + target + " 组");
+        b.progressText.setText("已完成 " + done + " / " + target + " 个动作");
         b.volumeText.setText("容量 " + Format.volume(Stats.volume(s)));
         b.progressBar.setProgressCompat(target == 0 ? 0 : done * 100 / target, true);
     }
@@ -506,8 +506,8 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         promptedFinishFor = s.id;
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle("动作都练完了")
-                .setMessage(s.plannedStretchMinutes > 0 ? "还留了 " + s.plannedStretchMinutes + " 分钟做拉伸。" : "今天就练到这儿？")
-                .setNegativeButton(s.plannedStretchMinutes > 0 ? "先去拉伸" : "再练一会", null)
+                .setMessage("今天就练到这儿？")
+                .setNegativeButton("再练一会", null)
                 .setPositiveButton("结束训练", (d, which) -> confirmFinish())
                 .show();
     }
@@ -555,45 +555,31 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         LinearLayout wrap = new LinearLayout(requireContext());
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(pad, pad / 3, pad, 0);
-        TextInputLayout stretch = new TextInputLayout(requireContext());
-        TextInputEditText minutes = new TextInputEditText(stretch.getContext());
-        minutes.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        stretch.setHint("实际拉伸几分钟？（可选）");
-        stretch.addView(minutes);
-        if (s.plannedStretchMinutes > 0) wrap.addView(stretch);
         wrap.addView(layout);
 
-        int done = Stats.doneSets(s);
-        int target = Stats.targetSets(s);
-        androidx.appcompat.app.AlertDialog confirm = new MaterialAlertDialogBuilder(requireContext())
+        long pending = s.exercises.stream().filter(ex -> !TrainingPresentation.complete(ex)).count();
+        new MaterialAlertDialogBuilder(requireContext())
                 .setTitle("完成本次训练？")
-                .setMessage((done < target ? "还有 " + (target - done) + " 组没做。" : "")
-                        + (s.plannedStretchMinutes > 0 ? "预留拉伸 " + s.plannedStretchMinutes + " 分钟，没填不计时。\n" : "")
-                        + "完成后生成小结，清空本次对话。")
+                .setMessage((pending > 0 ? "还有 " + pending + " 个动作没记完。\n" : "")
+                        + "完成后查看教练点评，本次对话会清空。")
                 .setView(wrap)
                 .setNegativeButton("继续练", null)
-                .setPositiveButton("完成", null).show();
-        confirm.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            Integer actual;
-            try {
-                actual = DayPlanEditor.loggedStretch(minutes.getText() == null ? "" : minutes.getText().toString());
-            } catch (IllegalArgumentException e) {
-                stretch.setError(e.getMessage());
-                return;
-            }
-            confirm.dismiss();
-            WorkoutTimer.get().skipRest(requireContext());
-            WorkoutTimer.get().cancelStopwatch(requireContext());
-            String text = notes.getText() == null ? "" : notes.getText().toString().trim();
-            api().finishSession(s.id, new Models.FinishRequest(text.isEmpty() ? null : text, actual))
-                    .enqueue(new ApiCallback<Models.Session>(this) {
-                        @Override
-                        public void onSuccess(Models.Session body) {
-                            refresh();
-                            startActivity(ReportActivity.intent(requireContext(), body.id));
-                        }
-                    });
-        });
+                .setPositiveButton("完成", (dialog, which) -> finishSession(s, notes))
+                .show();
+    }
+
+    private void finishSession(Models.Session s, TextInputEditText notes) {
+        WorkoutTimer.get().skipRest(requireContext());
+        WorkoutTimer.get().cancelStopwatch(requireContext());
+        String text = notes.getText() == null ? "" : notes.getText().toString().trim();
+        api().finishSession(s.id, new Models.FinishRequest(text.isEmpty() ? null : text, null))
+                .enqueue(new ApiCallback<Models.Session>(this) {
+                    @Override
+                    public void onSuccess(Models.Session body) {
+                        refresh();
+                        startActivity(ReportActivity.intent(requireContext(), body.id));
+                    }
+                });
     }
 
     /** 一周计划：周一到周日，今天标出来 */
@@ -616,12 +602,9 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
                     sb.append('\n');
                     if (!Format.isBlank(day.focus)) sb.append(day.focus).append('\n');
                     for (Models.ProgramExercise e : day.exercises) {
-                        sb.append("  ").append(e.name).append("  ").append(String.valueOf(e.sets)).append(" × ").append(e.reps);
-                        if (e.weight > 0) sb.append(" · ").append(Format.weight(e.weight));
+                        sb.append("  ").append(e.name).append("  ").append(DayPlanEditor.target(e));
                         sb.append('\n');
                     }
-                    int stretch = DayPlanEditor.stretchMinutes(day);
-                    if (stretch > 0) sb.append("  练后拉伸  ").append(String.valueOf(stretch)).append(" 分钟\n");
                     sb.append('\n');
                 }
                 MaterialAlertDialogBuilder weekly = new MaterialAlertDialogBuilder(requireContext())

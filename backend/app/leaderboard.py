@@ -37,12 +37,14 @@ def _totals(path: Path, start: str, end: str) -> dict | None:
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             if not {"session", "session_exercise", "set_log"} <= tables:
                 return None  # 尚未建立训练表的旧账号
+            has_kind = any(r["name"] == "kind" for r in conn.execute("PRAGMA table_info(session_exercise)"))
             row = conn.execute(
                 "SELECT COUNT(*) AS sets, COUNT(DISTINCT s.id) AS sessions, "
                 "COALESCE(SUM(l.weight * l.reps), 0) AS volume "
                 "FROM set_log l JOIN session_exercise e ON e.id = l.exercise_id "
                 "JOIN session s ON s.id = e.session_id "
-                "WHERE s.date BETWEEN ? AND ? AND s.status != 'cancelled'",
+                "WHERE s.date BETWEEN ? AND ? AND s.status != 'cancelled'"
+                + (" AND e.kind != 'stretch'" if has_kind else ""),
                 (start, end),
             ).fetchone()
             return dict(row) if row["sets"] else None

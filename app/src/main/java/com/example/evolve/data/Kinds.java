@@ -1,9 +1,9 @@
 package com.example.evolve.data;
 
-/** 动作类型：一次训练按「热身 → 力量 → 核心 → 有氧」的顺序进行。 */
+/** 动作类型：一次训练按「热身 → 力量 → 核心 → 有氧 → 拉伸」的顺序进行。 */
 public final class Kinds {
-    public static final String[] ORDER = {"warmup", "strength", "core", "cardio"};
-    public static final String[] LABELS = {"热身", "力量训练", "核心", "有氧"};
+    public static final String[] ORDER = {"warmup", "strength", "core", "cardio", "stretch"};
+    public static final String[] LABELS = {"热身", "力量训练", "核心", "有氧", "练后拉伸"};
 
     private Kinds() {}
 
@@ -14,9 +14,9 @@ public final class Kinds {
         return 1; // 未知类型按力量处理
     }
 
-    /** 热身和有氧按时长记录：每条记录的 reps 是分钟 */
+    /** 计时动作每条记录的 reps 是分钟 */
     public static boolean isTimed(Models.SessionExercise ex) {
-        return "warmup".equals(ex.kind) || "cardio".equals(ex.kind);
+        return "warmup".equals(ex.kind) || "cardio".equals(ex.kind) || "stretch".equals(ex.kind);
     }
 
     /** 平板支撑这类按秒计的动作 */

@@ -7,6 +7,20 @@ import java.util.Collections;
 import static org.junit.Assert.*;
 
 public class TrainingPresentationTest {
+    @Test public void stretchFollowsCardioButNeverInflatesWorkingSets() {
+        Models.Session s = new Models.Session();
+        Models.SessionExercise stretch = ex(4, "stretch", 1, 0), cardio = ex(3, "cardio", 1, 1);
+        stretch.targetReps = "2分钟";
+        s.exercises = Arrays.asList(stretch, cardio);
+        assertSame(stretch, TrainingPresentation.afterRecording(s.exercises, 3));
+        assertFalse(TrainingPresentation.complete(stretch));
+        assertEquals("2 分钟", TrainingPresentation.targetSummary(stretch));
+        stretch.sets.add(new Models.SetLog());
+        assertTrue(TrainingPresentation.complete(stretch));
+        assertEquals(1, com.example.evolve.data.Stats.doneSets(s));
+        assertEquals(1, com.example.evolve.data.Stats.targetSets(s));
+    }
+
     private Models.SessionExercise ex(long id, String kind, int target, int done) {
         Models.SessionExercise ex = new Models.SessionExercise();
         ex.id = id; ex.kind = kind; ex.targetSets = target; ex.targetReps = "8–12 次";

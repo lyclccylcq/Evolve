@@ -7,6 +7,7 @@ public final class Stats {
     public static double volume(Models.Session s) {
         double total = 0;
         for (Models.SessionExercise ex : s.exercises) {
+            if ("stretch".equals(ex.kind)) continue;
             for (Models.SetLog set : ex.sets) total += set.weight * set.reps;
         }
         return total;
@@ -14,13 +15,14 @@ public final class Stats {
 
     public static int doneSets(Models.Session s) {
         int n = 0;
-        for (Models.SessionExercise ex : s.exercises) n += ex.sets.size();
+        for (Models.SessionExercise ex : s.exercises) if (!"stretch".equals(ex.kind)) n += ex.sets.size();
         return n;
     }
 
     public static int targetSets(Models.Session s) {
         int n = 0;
-        for (Models.SessionExercise ex : s.exercises) n += Math.max(ex.targetSets, ex.sets.size());
+        for (Models.SessionExercise ex : s.exercises)
+            if (!"stretch".equals(ex.kind)) n += Math.max(ex.targetSets, ex.sets.size());
         return n;
     }
 }

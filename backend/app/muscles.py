@@ -120,7 +120,7 @@ def sets_by_muscle(sessions: list[dict]) -> dict[str, dict]:
     """每个肌群的组数（主要 1 组、辅助 0.5 组）和容量（只算主要肌群）"""
     # 热身和有氧不算肌群训练量
     counted = [ex for s in sessions for ex in s["exercises"]
-               if ex["sets"] and ex.get("kind", "strength") not in ("warmup", "cardio")]
+               if ex["sets"] and ex.get("kind", "strength") not in ("warmup", "cardio", "stretch")]
     mapping = classify([ex["name"] for ex in counted]) if counted else {}
     stats = {g: {"sets": 0.0, "volume": 0.0} for g in GROUPS}
     for ex in counted:
