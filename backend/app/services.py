@@ -158,6 +158,7 @@ def is_weekly(program: dict | None) -> bool:
 
 
 def _check_day(day: dict) -> None:
+    plan_constraints.check_stretches(day.get("exercises", []))
     if day.get("type") not in DAY_TYPES:
         raise ValueError(f"「{day.get('name')}」的 type 必须是 {DAY_TYPES} 之一")
     if day["type"] != "rest" and not day.get("exercises"):
@@ -197,9 +198,9 @@ def program_slot(program: dict | None, day_index: int) -> dict:
     return {"index": day_index, "day": plan, "revision": hashlib.sha256(content).hexdigest(), **plan_timing(plan)}
 
 
-def plan_timing(day: dict) -> dict:
+def plan_timing(day: dict, *, snapshot=False) -> dict:
     return {"stretch_minutes": plan_constraints.stretch_minutes(day),
-            "estimated_minutes": math.ceil(plan_constraints.estimated_minutes(day))}
+            "estimated_minutes": math.ceil(plan_constraints.estimated_minutes(day, snapshot=snapshot))}
 
 
 def update_program_day(day_index: int, day: dict, revision: str | None = None) -> dict:
@@ -236,11 +237,11 @@ def normalize_day_plan(plan: dict) -> dict:
             moves.append({"rest_sec": rest, "notes": "", **ex})
         result = plan_constraints.SingleDay.model_validate({**plan, "exercises": moves}).model_dump()
     except (TypeError, KeyError, ValueError):
-        raise ValueError("请检查训练名称和动作处方，每天最多 14 个动作，组数 1–20，重量 0–1000 kg，休息 0–600 秒") from None
+        raise ValueError("请检查训练名称和动作处方，含拉伸最多 17 个动作，组数 1–20，重量 0–1000 kg，休息 0–600 秒") from None
     _check_day(result)
     if result["type"] == "rest" and result["exercises"]:
         raise ValueError("休息日不能安排动作")
-    return result
+    return plan_constraints.with_stretches(result)
 
 
 def _template_day(day: dict) -> dict:
@@ -250,7 +251,8 @@ def _template_day(day: dict) -> dict:
         sets, reps, weight, rest, notes, kind = _targets(ex)
         exercises.append(dict(name=ex["name"], kind=kind, sets=sets, reps=reps,
                               weight=weight, rest_sec=rest, notes=notes))
-    return dict(name=day["name"], type=day["type"], focus=day.get("focus") or "", exercises=exercises)
+    return plan_constraints.with_stretches(dict(name=day["name"], type=day["type"],
+                                                focus=day.get("focus") or "", exercises=exercises))
 
 
 def _empty_day() -> dict:
@@ -271,7 +273,7 @@ def _read_day_plan(conn, day: str) -> dict:
         kind = "strength" if any(e["kind"] == "strength" for e in moves) else "cardio"
         plan = dict(name=session["title"], type=kind, focus=session["notes"], exercises=moves)
     elif row:
-        plan = json.loads(row["plan"])
+        plan = plan_constraints.with_stretches(json.loads(row["plan"]))
     else:
         from .training_review import prescribe, weekly_view
         program = weekly_view(_active_program(conn))
@@ -301,7 +303,7 @@ def _read_day_plan(conn, day: str) -> dict:
             except ValueError:
                 # A like-for-like swap alone cannot solve a shorter time budget.
                 replacement = None
-    return {**result, "revision": hashlib.sha256(content).hexdigest(), **plan_timing(plan),
+    return {**result, "revision": hashlib.sha256(content).hexdigest(), **plan_timing(plan, snapshot=bool(session)),
             "equipment_conflicts": conflicts, "equipment_suggestion": replacement}
 
 
@@ -491,7 +493,9 @@ def get_session(session_id: int) -> dict:
             ]
     session["exercises"] = exercises
     session["minutes"] = session_minutes(session)
-    session["planned_stretch_minutes"] = plan_constraints.stretch_minutes(session)
+    # 1.27 会按此字段额外询问时长。只有旧训练还需要单独填写。
+    session["planned_stretch_minutes"] = 5 if exercises and not any(
+        plan_constraints.is_stretch(e) for e in exercises) else 0
     report = get_report(session_id)
     session["report_status"] = report["status"] if report else "none"
     return session
@@ -509,7 +513,12 @@ def session_minutes(session: dict) -> int:
     span = 0.0
     if len(times) > 1:
         span = (times[-1] - times[0]).total_seconds() / 60 + 3
-    return round(max(span, len(sets) * 2.5) + timed) + (session.get("stretch_minutes") or 0)
+    legacy = 0 if has_logged_stretch(session) else session.get("stretch_minutes") or 0
+    return round(max(span, len(sets) * 2.5) + timed) + legacy
+
+
+def has_logged_stretch(session):
+    return any(e.get("kind") == "stretch" and e["sets"] for e in session["exercises"])
 
 
 # 完成后多久内训练页仍显示这次训练（方便补记、看报告）
@@ -604,6 +613,8 @@ def replan_session(session_id: int, title: str, exercises: list[dict], notes: st
             conn.execute("UPDATE session_exercise SET position = ? WHERE id = ?", (i, ex["id"]))
         for i, (ex, row) in enumerate(zip(exercises, matched), start=len(kept)):
             if row is not None:
+                if (row["kind"] == "stretch") != (_kind_of(ex) == "stretch"):
+                    raise ValueError("不能改变已记录拉伸的计时方式")
                 # 目标换成了新的安排，不再是周计划原来的处方
                 conn.execute(
                     "UPDATE session_exercise SET position = ?, target_sets = ?, target_reps = ?, target_weight = ?, "
@@ -641,9 +652,9 @@ def match_logged(logged: list[dict], exercises: list[dict]) -> tuple[list[dict],
 
 
 # 一次训练里的四类内容，按这个顺序做
-KINDS = ("warmup", "strength", "core", "cardio")
-# 热身和有氧按时长记录（每组的 reps 记的是分钟），不计入力量数据和肌群统计
-TIMED_KINDS = ("warmup", "cardio")
+KINDS = ("warmup", "strength", "core", "cardio", "stretch")
+# 计时动作每条记录的 reps 是分钟，不计入力量数据和肌群统计
+TIMED_KINDS = ("warmup", "cardio", "stretch")
 
 _KIND_KEYWORDS = {
     "warmup": ("热身", "激活", "动态拉伸", "关节活动", "开合跳", "慢骑热身"),
@@ -681,6 +692,8 @@ def _targets(ex: dict) -> tuple:
 
 
 def _insert_exercise(conn, session_id: int, position: int, ex: dict) -> int:
+    if ex.get("kind") == "stretch":
+        plan_constraints.check_stretches([ex])
     # prescription_sig / target_source / next_target_id 只有按周计划开始训练时才有（见 training_review.prescribe）
     cur = conn.execute(
         "INSERT INTO session_exercise "
@@ -746,12 +759,20 @@ def update_exercise(exercise_id: int, fields: dict) -> dict:
     with connect() as conn:
         _write_lock(conn)
         row = conn.execute(
-            "SELECT session_id FROM session_exercise WHERE id = ?", (exercise_id,)
+            "SELECT * FROM session_exercise WHERE id = ?", (exercise_id,)
         ).fetchone()
         if not row:
             raise NotFound(f"动作 {exercise_id} 不存在")
         _require_open(conn, row["session_id"])
         if updates:
+            new = dict(row) | updates
+            if (new["kind"] == "stretch") != (row["kind"] == "stretch") and conn.execute(
+                    "SELECT 1 FROM set_log WHERE exercise_id=?", (exercise_id,)).fetchone():
+                raise ValueError("不能改变已记录拉伸的计时方式")
+            if new["kind"] == "stretch":
+                plan_constraints.check_stretches([dict(name=new["name"], kind="stretch", sets=new["target_sets"],
+                                                       reps=new["target_reps"], weight=new["target_weight"],
+                                                       rest_sec=new["rest_sec"])])
             assignments = ", ".join(f"{col} = ?" for col in updates)
             # 改了目标（组数、次数、重量、动作）就不再是周计划原来的处方，不拿来判断该不该加重
             if {"name", "target_sets", "target_reps", "target_weight", "kind"} & set(updates):
@@ -783,11 +804,13 @@ def log_set(exercise_id: int, weight: float, reps: int, rpe: float | None = None
         # 和取消那天（cancel_day）互斥：检查训练状态和写入在同一个写事务里
         _write_lock(conn)
         row = conn.execute(
-            "SELECT session_id FROM session_exercise WHERE id = ?", (exercise_id,)
+            "SELECT session_id,kind FROM session_exercise WHERE id = ?", (exercise_id,)
         ).fetchone()
         if not row:
             raise NotFound(f"动作 {exercise_id} 不存在")
         _require_open(conn, row["session_id"])
+        if row["kind"] == "stretch" and (weight or type(reps) is not int or not 1 <= reps <= 120):
+            raise ValueError("拉伸只记分钟数，范围 1–120")
         conn.execute(
             "INSERT INTO set_log (exercise_id, weight, reps, rpe, created_at) VALUES (?, ?, ?, ?, ?)",
             (exercise_id, weight, reps, rpe, clock.stamp()),

@@ -59,8 +59,10 @@ class DailyPlanTest(unittest.TestCase):
         self.assertEqual(svc.get_day_plan(FRIDAY)['stretch_minutes'], 5)
         self.assertEqual(svc.program_slot(self.program, 1)['estimated_minutes'], 36)
         self.assertEqual(svc.program_slot(self.program, 3)['stretch_minutes'], 0)
-        self.assertEqual(rules.stretch_minutes({'exercises': [{'name': '练后拉伸'}]}), 0)
-        self.assertEqual(rules.stretch_minutes({'exercises': [{'name': '动态拉伸'}]}), 5)
+        generic = rules.with_stretches({'exercises': [{'name': '练后拉伸'}]})
+        self.assertEqual(rules.stretch_minutes(generic), 5)
+        self.assertTrue(all(e["notes"] and e["name"] != "练后拉伸" for e in generic["exercises"]))
+        self.assertEqual(rules.stretch_minutes(rules.with_stretches({'exercises': [{'name': '动态拉伸'}]})), 5)
         with self.assertRaises(ValueError):
             rules.check_coach_day(WEEK[1], ['elliptical'], {'session_minutes': '35'})
         active = ai.plan_today()
@@ -70,8 +72,52 @@ class DailyPlanTest(unittest.TestCase):
             svc.finish_session(active['id'], stretch_minutes=-1)
         done = svc.finish_session(active['id'], stretch_minutes=6)
         self.assertEqual(done['minutes'], logged['minutes'] + 6)
-        self.assertEqual(len(done['exercises']), 1)
+        self.assertEqual([ex["kind"] for ex in done["exercises"]], ["strength"] + ["stretch"] * 3)
         self.assertEqual(svc.finish_session(active['id'])['minutes'], done['minutes'])
+
+    def test_stretch_prescription_edit_timer_and_legacy_minutes(self):
+        from app import training_review as facts, stats
+        plan = svc.save_day_plan(FRIDAY, BACK)["day"]
+        self.assertEqual(plan["exercises"][:1], BACK["exercises"])
+        self.assertIn("背阔肌", plan["exercises"][1]["name"])
+        self.assertTrue(all(ex["kind"] == "stretch" and "每侧" in ex["notes"] for ex in plan["exercises"][1:]))
+        custom = dict(plan["exercises"][1], name="跪姿背部拉伸", reps="3分钟", notes="双手前伸")
+        for bad in (dict(weight=1), dict(sets=2), dict(rest_sec=5), dict(reps="0分钟"), dict(reps="60秒")):
+            with self.assertRaises(ValueError):
+                svc.save_day_plan(FRIDAY, dict(plan, exercises=[dict(custom, **bad)]))
+        day = svc.save_day_plan(FRIDAY, dict(plan, exercises=[custom, *BACK["exercises"]]))
+        self.assertEqual(day["day"]["exercises"], BACK["exercises"] + [custom])
+        self.assertEqual(day["stretch_minutes"], 3)
+        self.assertEqual(svc.get_active_program(), self.program)
+        session = ai.plan_today()
+        main, stretch = session["exercises"]
+        self.assertEqual((stretch["name"], stretch["target_reps"], stretch["notes"]),
+                         ("跪姿背部拉伸", "3分钟", "双手前伸"))
+        for weight, reps in [(2, 1), (0, 0), (0, 121)]:
+            with self.assertRaises(ValueError):
+                svc.log_set(stretch["id"], weight, reps)
+        before = svc.log_set(main["id"], 22.5, 8)
+        timed = svc.log_set(stretch["id"], 0, 2)
+        self.assertEqual(timed["minutes"], before["minutes"] + 2)
+        with self.assertRaises(ValueError):
+            svc.update_exercise(stretch["id"], {"kind": "strength"})
+        done = svc.finish_session(session["id"], stretch_minutes=5)
+        self.assertEqual(done["minutes"], timed["minutes"])
+        facts.sync_session(session["id"])
+        self.assertIsNone(svc.get_strength(stretch["name"]))
+        self.assertEqual(facts.weekly_summary()["strength_sets"], 1)
+        self.assertEqual([(d["date"], d["sets"]) for d in stats.activity(clock.today())["days"]], [(FRIDAY, 1)])
+
+    def test_projection_never_changes_old_sessions_or_duplicates_named_stretches(self):
+        leg = rules.with_stretches(WEEK[2])
+        self.assertIn("大腿", leg["exercises"][-3]["name"])
+        self.assertEqual(rules.with_stretches(leg), leg)
+        self.assertEqual(rules.estimated_minutes(leg), rules.estimated_minutes(WEEK[2]))
+        self.assertEqual(rules.planned_moves(WEEK[3]), [])
+        old = dict(BACK["exercises"][0], name="坐姿拉伸", kind="cardio", sets=1, reps="2分钟", weight=0)
+        self.assertEqual(rules.planned_moves({"exercises": [old]}), [dict(old, kind="stretch")])
+        svc.create_session("旧训练", BACK["exercises"])
+        self.assertEqual(svc.get_day_plan(FRIDAY)["day"]["exercises"], BACK["exercises"])
 
     def test_daily_coach_uses_current_venue_strength_and_history_and_checks_writes(self):
         svc.set_equipment(['dumbbell', 'barbell', 'flat_bench'])
@@ -114,7 +160,7 @@ class DailyPlanTest(unittest.TestCase):
         svc.cancel_day(FRIDAY, "仅这一天取消")
         self.assertTrue(svc.get_day_plan(FRIDAY)["cancelled"])
         svc.restore_day(FRIDAY)
-        self.assertEqual(svc.get_day_plan(FRIDAY)["day"], BACK)
+        self.assertEqual(svc.get_day_plan(FRIDAY)["day"], rules.with_stretches(BACK))
         self.assertEqual(svc.week_overview(self.program)[4]["name"], "背部")
         self.assertEqual(svc.month_activity("2026-10"), {FRIDAY: {
             "plan": {"name": "背部", "type": "strength"}, "sessions": [], "cancelled": False}})
@@ -150,7 +196,7 @@ class DailyPlanTest(unittest.TestCase):
             with self.assertRaises(svc.Conflict):
                 svc.save_day_plan(FRIDAY, BACK)
             self.assertEqual(table_counts(), before)
-        self.assertEqual(svc.get_day_plan(NEXT)["day"], BACK)
+        self.assertEqual(svc.get_day_plan(NEXT)["day"], rules.with_stretches(BACK))
 
     def test_stale_start_does_not_consume_new_plan_or_clear_cancellation(self):
         svc.cancel_day(FRIDAY)
@@ -193,7 +239,7 @@ class DailyPlanTest(unittest.TestCase):
         self.assertEqual(svc.get_active_program(), self.program)
         self.assertIsNone(svc.get_active_session())
         self.assertIn("划船", ai.build_context("coach"))
-        self.assertEqual(ai._run_tool("get_day_plan", {"date": FRIDAY})["day"], BACK)
+        self.assertEqual(ai._run_tool("get_day_plan", {"date": FRIDAY})["day"], rules.with_stretches(BACK))
 
     def test_concurrent_edit_while_coach_thinks_is_not_overwritten(self):
         def while_thinking(*args, **kwargs):
@@ -321,7 +367,7 @@ class DailyApiTest(unittest.TestCase):
         script = Script(resp(fc("suggest_day_plan", BACK, "draft")), resp(fc("set_program", {}, "bad")))
         with mock.patch.object(ai, "_complete", script):
             result = self.client.post(url, headers=self.headers, json=body)
-            self.assertEqual(result.json(), BACK)
+            self.assertEqual(result.json(), rules.with_stretches(BACK))
             self.assertEqual([t["name"] for t in script.calls[0]["tools"]], ["suggest_day_plan"])
             self.assertIn(FRIDAY, script.calls[0]["input"][0]["content"])
             self.assertEqual(self.client.post(url, headers=self.headers, json=body).status_code, 502)

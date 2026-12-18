@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .muscles import rule_classify
+
 
 # Stable identifiers, aliases, kinds, movement patterns and equipment alternatives.
 # Unknown movements remain readable; newly changed movements need a known mapping.
@@ -63,7 +65,7 @@ class StrictModel(BaseModel):
 
 class PlannedExercise(StrictModel):
     name: str = Field(min_length=1, max_length=120)
-    kind: Literal["warmup", "strength", "core", "cardio"]
+    kind: Literal["warmup", "strength", "core", "cardio", "stretch"]
     sets: int = Field(ge=1, le=20)
     reps: str = Field(min_length=1, max_length=80)
     weight: float = Field(ge=0, le=1000, allow_inf_nan=False)
@@ -79,11 +81,11 @@ class Day(StrictModel):
     name: str = Field(min_length=1, max_length=100)
     type: Literal["strength", "cardio", "rest"]
     focus: str = Field(max_length=500)
-    exercises: list[Exercise] = Field(max_length=14)
+    exercises: list[Exercise] = Field(max_length=17)
 
 
 class SingleDay(Day):
-    exercises: list[PlannedExercise] = Field(max_length=14)
+    exercises: list[PlannedExercise] = Field(max_length=17)
 
 
 class Plan(StrictModel):
@@ -201,22 +203,94 @@ def _number(value) -> float | None:
     return number * (60 if '小时' in str(value) else 1)
 
 
-STRETCH_MINUTES = 5
+_STRETCHES = {
+    "chest": ("扶墙拉伸胸肌", "前臂贴墙，身体轻轻转向另一侧"),
+    "shoulder": ("横臂拉伸肩后侧", "一只手臂横放胸前，另一只手轻托上臂"),
+    "triceps": ("过顶拉伸肱三头肌", "举臂屈肘，手掌向背后放，另一手轻扶肘部"),
+    "back": ("侧屈拉伸背阔肌", "一手上举，身体缓缓向另一侧倾斜"),
+    "arm": ("伸臂拉伸前臂", "手臂前伸，掌心向上，另一手轻带指尖向下"),
+    "quad": ("站姿拉伸大腿前侧", "扶墙站稳，屈膝握住脚踝，膝盖并拢"),
+    "glute": ("仰卧拉伸臀部", "脚踝搭在对侧膝上，双手轻抱下方大腿靠近身体"),
+    "leg": ("坐姿拉伸大腿后侧", "单腿前伸，膝盖微屈，背部挺直向前倾"),
+    "calf": ("扶墙拉伸小腿", "双手扶墙，后腿伸直，脚跟贴地"),
+    "hip": ("半跪拉伸髋前侧", "单膝跪地，身体直立，髋部轻轻前移"),
+}
+for _key, (_name, _) in _STRETCHES.items():
+    CATALOG["stretch_" + _key] = (_name, [], "stretch", "stretch", [[]])
+
+
+def _stretch_targets(day, moves):
+    groups = []
+    for ex in moves:
+        if ex.get("kind", "strength") == "strength":
+            match = rule_classify(ex["name"])
+            if match:
+                groups.append(match[0])
+    if not groups and (day.get("type") == "cardio" or any(m.get("kind") == "cardio" for m in moves)):
+        return "calf", "quad", "leg"
+    title = day.get("name") or day.get("title") or ""
+    focus = max(groups, key=groups.count) if groups else title
+    if re.search("腿|臀|下肢|股四头|蹲", focus):
+        return "quad", "glute", "leg"
+    if re.search("背|二头|拉", focus):
+        return "back", "shoulder", "arm"
+    if re.search("胸|肩|三头|推|上肢", focus):
+        return "chest", "shoulder", "triceps"
+    return "back", "hip", "glute"
+
+
+def is_stretch(ex):
+    name = ex.get("name") or ""
+    return ex.get("kind") == "stretch" or ("拉伸" in name and ex.get("kind") != "warmup"
+                                          and "热身" not in name and "动态" not in name)
+
+
+def planned_moves(day):
+    """Project old templates without writing to them. Keep explicit prescriptions and their durations."""
+    moves = day.get("exercises", [])
+    if not moves or day.get("type") in ("rest", "unplanned"):
+        return moves
+    main, stretching = [], []
+    for ex in moves:
+        if not is_stretch(ex):
+            main.append(ex)
+            continue
+        if ex["name"].strip() in ("拉伸", "练后拉伸", "全身拉伸", "放松拉伸") and not ex.get("notes"):
+            continue  # 把旧版占位时间换成分项处方
+        if (ex.get("kind") != "stretch" and not ex.get("weight") and ex.get("sets", 1) == 1
+                and re.fullmatch(r"[1-9]\d?\s*分钟", str(ex.get("reps", "")))):
+            ex = dict(ex, kind="stretch", rest_sec=0)
+        stretching.append(ex)
+    if not stretching:
+        for key, minutes in zip(_stretch_targets(day, main), (2, 2, 1)):
+            name, cue = _STRETCHES[key]
+            stretching.append(dict(name=name, kind="stretch", sets=1, reps=f"{minutes}分钟",
+                                   weight=0, rest_sec=0, notes=f"{cue}。每侧 30 秒，左右各 {minutes} 次。"))
+    return main + stretching
+
+
+def check_stretches(moves):
+    if sum(ex.get("kind") != "stretch" for ex in moves) > 14 or len(moves) > 17:
+        raise ValueError("每天最多 14 个常规动作，含拉伸最多 17 个")
+    for ex in moves:
+        if ex.get("kind") == "stretch" and (
+                ex.get("sets", 1) != 1 or ex.get("weight", 0) or ex.get("rest_sec", 0)
+                or not re.fullmatch(r"([1-9]\d?|1[01]\d|120)\s*分钟", str(ex.get("reps", "")))):
+            raise ValueError("每个拉伸填 1–120 分钟，1 组，重量和组间休息填 0")
+
+
+def with_stretches(day):
+    return {**day, "exercises": planned_moves(day)}
 
 
 def stretch_minutes(day: dict) -> int:
-    if day.get('type') in ('rest', 'unplanned') or not day.get('exercises'):
-        return 0
-    if any(re.search('拉伸|放松|冷身|收操', ex['name']) and '动态' not in ex['name']
-           and '热身' not in ex['name'] for ex in day['exercises']):
-        return 0
-    return STRETCH_MINUTES
+    return sum(int(_number(ex["reps"]) or 0) for ex in day.get("exercises", []) if ex.get("kind") == "stretch")
 
 
-def estimated_minutes(day: dict) -> float:
+def estimated_minutes(day: dict, *, snapshot=False) -> float:
     """Deterministic planning estimate, not a promise of actual workout duration."""
     seconds = 0.0
-    for item in day.get("exercises", []):
+    for item in day["exercises"] if snapshot else planned_moves(day):
         ex = normalized(item)
         nums = re.findall(r"\d+(?:\.\d+)?", ex["reps"])
         count = max(map(float, nums), default=0)
@@ -225,11 +299,14 @@ def estimated_minutes(day: dict) -> float:
             scale = 60
         if "秒" not in ex["reps"] and "sec" not in ex["reps"].lower() and scale == 1:
             scale = 3
-        seconds += count * scale * ex["sets"] + max(0, ex["sets"] - 1) * ex["rest_sec"] + 30
-    return seconds / 60 + stretch_minutes(day)
+        seconds += count * scale * ex["sets"] + max(0, ex["sets"] - 1) * ex["rest_sec"]
+        if ex["kind"] != "stretch":
+            seconds += 30
+    return seconds / 60
 
 
 def check_coach_day(day, gear, profile):
+    check_stretches(day.get("exercises", []))
     missing_names = missing(day, gear)
     if missing_names:
         raise ValueError('当前场地缺少器材，请换掉' + '、'.join(missing_names))
@@ -245,7 +322,8 @@ def describe(day: dict) -> str:
         parts.append('重点：' + day['focus'])
     for item in day['exercises']:
         ex = normalized(item)
-        text = (f"{ex['name']}（{types.get(ex['kind'], ex['kind'])}） {ex['sets']}×{ex['reps']}"
+        text = (f"{ex['name']} {ex['reps']}" if ex["kind"] == "stretch" else
+                f"{ex['name']}（{types.get(ex['kind'], ex['kind'])}） {ex['sets']}×{ex['reps']}"
                 f" @ {ex['weight']:g}kg，组间休息 {ex['rest_sec']}秒")
         if ex['notes']:
             text += '，说明：' + ex['notes']
@@ -264,6 +342,7 @@ def validate(snapshot: dict, proposed: Plan) -> tuple[dict, list[str]]:
         if snapshot['profile'].get(field) not in (None, '') and (number is None or number < 0 or number > upper):
             raise ValueError('请先填写有效的可用训练时间和天数')
     for i, day in enumerate(result["days"]):
+        check_stretches(day["exercises"])
         old_day = before["days"][i]
         if day["type"] == "rest" and day["exercises"]:
             raise ValueError("休息日不能包含训练动作")

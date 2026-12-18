@@ -26,6 +26,8 @@ def brief_reply(attention="注意实际完成情况。"):
 
 SYD = "Australia/Sydney"
 BENCH = "杠铃卧推"
+CHEST_STRETCHES = ["扶墙拉伸胸肌", "横臂拉伸肩后侧", "过顶拉伸肱三头肌"]
+CARDIO_STRETCHES = ["扶墙拉伸小腿", "站姿拉伸大腿前侧", "坐姿拉伸大腿后侧"]
 GOOD = [(60, 8, 7), (60, 8, 7.5), (60, 8, 8)]  # 3 组都做到 8 次、RPE ≤ 8
 
 
@@ -95,7 +97,9 @@ class StablePlanTest(Base):
                                  e["target_source"]) for e in s["exercises"]])
         self.assertEqual(results[0], results[1])
         self.assertEqual(results[0], results[2])
-        self.assertEqual(results[0], [(BENCH, "strength", 3, "8", 60, "template")])
+        self.assertEqual(results[0], [(BENCH, "strength", 3, "8", 60, "template")] + [
+            (name, "stretch", 1, duration, 0, "template")
+            for name, duration in zip(CHEST_STRETCHES, ("2分钟", "2分钟", "1分钟"))])
 
     def test_legacy_cycle_is_used_as_a_fixed_week_without_rewriting(self):
         days = [{"name": "上肢", "focus": "胸", "exercises": [WEEK[0]["exercises"][0]]},
@@ -111,7 +115,7 @@ class StablePlanTest(Base):
         self.assertEqual(len(view["days"]), 7)
         self.assertTrue(view["legacy_cycle"])
         self.assertEqual(template_hash(), before)
-        self.assertEqual([e["name"] for e in first["exercises"]], [BENCH])
+        self.assertEqual([e["name"] for e in first["exercises"]], [BENCH] + CHEST_STRETCHES)
         self.assertEqual(svc.get_active_program()["days"], days)
 
     def test_rest_day_and_extra_training_use_fixed_sessions(self):
@@ -119,7 +123,8 @@ class StablePlanTest(Base):
         with mock.patch.object(ai, "_complete", Script()):
             rest = self.start("2026-10-29")  # 周四休息日
             self.assertEqual(rest["title"], "休息日加练：有氧（中低强度）")
-            self.assertEqual([e["name"] for e in rest["exercises"]], [e["name"] for e in review.LIGHT_SESSION])
+            self.assertEqual([e["name"] for e in rest["exercises"]],
+                             [e["name"] for e in review.LIGHT_SESSION] + CARDIO_STRETCHES)
             with on("2026-10-29", 11):
                 svc.finish_session(rest["id"])
             again = self.start("2026-10-29")
@@ -131,7 +136,7 @@ class StablePlanTest(Base):
         with mock.patch.object(ai, "_complete", Script()) as model:
             session = self.start("2026-10-29")
         self.assertEqual(len(model.calls), 0)
-        self.assertEqual([e["name"] for e in session["exercises"]], ["动态热身", "快走", "平板支撑"])
+        self.assertEqual([e["name"] for e in session["exercises"]], ["动态热身", "快走", "平板支撑"] + CARDIO_STRETCHES)
 
     def test_missing_plan_is_actionable(self):
         svc.reset("plans")

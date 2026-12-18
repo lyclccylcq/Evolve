@@ -12,28 +12,19 @@ import java.util.Collections;
 final class DayPlanEditor {
     static final String[] TYPES = {"strength", "cardio", "rest"};
     static final String[] LABELS = {"力量日", "有氧日", "休息日"};
-    static final int LIMIT = 14;
+    static final int LIMIT = 17;
 
     private DayPlanEditor() {}
 
-    static int stretchMinutes(Models.ProgramDay day) {
-        if (day == null || "rest".equals(day.type) || "unplanned".equals(day.type)
-                || day.exercises == null || day.exercises.isEmpty()) return 0;
-        for (Models.ProgramExercise move : day.exercises) {
-            String name = move.name;
-            if (name != null && !name.contains("动态") && !name.contains("热身")
-                    && (name.contains("拉伸") || name.contains("放松") || name.contains("冷身") || name.contains("收操")))
-                return 0;
-        }
-        return 5;
+    static boolean stretch(Models.ProgramExercise ex) {
+        return "stretch".equals(ex.kind);
     }
 
-    static Integer loggedStretch(String text) {
-        String value = text.trim();
-        if (value.isEmpty()) return null;
-        if (!value.matches("[0-9]{1,3}") || Integer.parseInt(value) > 120)
-            throw new IllegalArgumentException("请填 0 到 120 分钟");
-        return Integer.parseInt(value);
+    static void put(Models.ProgramDay day, int index, Models.ProgramExercise exercise) {
+        if (index < 0) day.exercises.add(exercise);
+        else day.exercises.set(index, exercise);
+        // 排序稳定，拉伸放在最后，同一阶段内保留用户顺序。
+        day.exercises.sort(java.util.Comparator.comparing(DayPlanEditor::stretch));
     }
 
     static boolean matches(Models.PlanDetail data, String date, int weekday) {
@@ -65,6 +56,16 @@ final class DayPlanEditor {
         move.kind = Kinds.ORDER[kind];
         move.reps = reps.trim();
         move.notes = notes.trim();
+        if (stretch(move)) {
+            String value = move.reps.replaceFirst("\\s*分钟$", "");
+            if (!value.matches("[1-9][0-9]{0,2}") || Integer.parseInt(value) > 120)
+                throw new IllegalArgumentException("拉伸时长填 1 到 120 分钟");
+            move.reps = value + "分钟";
+            move.sets = 1;
+            move.weight = 0;
+            move.restSec = 0;
+            return move;
+        }
         try {
             move.sets = Integer.parseInt(sets.trim());
             move.restSec = Integer.parseInt(rest.trim());
@@ -87,14 +88,17 @@ final class DayPlanEditor {
         if (Format.isBlank(day.name)) return "请填写计划名称";
         if ("rest".equals(day.type)) return day.exercises.isEmpty() ? null : "休息日不能安排动作";
         if (day.exercises.isEmpty()) return "请至少添加一个动作";
-        if (day.exercises.size() > LIMIT) return "最多安排 14 个动作";
+        if (day.exercises.size() > LIMIT) return "含拉伸最多安排 17 个动作";
+        int main = 0;
         for (Models.ProgramExercise ex : day.exercises) {
+            if (!stretch(ex) && ++main > 14) return "最多安排 14 个常规动作";
             if ("cardio".equals(day.type) && "strength".equals(ex.kind)) return "有氧日不能包含力量动作";
         }
         return null;
     }
 
     static String target(Models.ProgramExercise ex) {
+        if (stretch(ex)) return ex.reps;
         String text = ex.sets + " 组 × " + ex.reps;
         if (ex.weight > 0) text += "  ·  " + Format.weight(ex.weight);
         if (ex.restSec > 0) text += "  ·  休息 " + Format.rest(ex.restSec);

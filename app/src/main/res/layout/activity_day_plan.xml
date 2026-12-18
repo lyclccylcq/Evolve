@@ -62,10 +62,6 @@
                     style="@style/Widget.Evolve.Button.Soft" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:layout_marginTop="12dp"
                     android:text="添加动作" app:icon="@drawable/ic_add" />
-                <TextView android:id="@+id/stretch" android:layout_width="match_parent"
-                    android:layout_height="wrap_content" android:layout_marginTop="14dp"
-                    android:textColor="@color/accent" android:textAppearance="@style/TextAppearance.Evolve.Label"
-                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

@@ -34,7 +34,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="训练小结"
+                android:text="教练点评"
                 android:textAppearance="@style/TextAppearance.Evolve.Display" />
         </LinearLayout>
     </LinearLayout>
@@ -98,7 +98,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="小结没生成，再试一次？"
+                    android:text="教练暂时没连上，下面是根据记录给的建议。"
                     android:textAppearance="@style/TextAppearance.Evolve.Title" />
 
                 <com.google.android.material.button.MaterialButton

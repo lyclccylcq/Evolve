@@ -66,7 +66,7 @@ class CombinedReviewTests(unittest.TestCase):
         self.assertEqual(report['status'], 'ready')
         self.assertEqual(len(script.calls), 1)
         self.assertEqual(script.calls[0]['tool_choice']['name'], 'review_training')
-        self.assertEqual(report['content'], '杠铃卧推每组都练到了目标。\n下次也试着让最后一组跟第一组一样稳。')
+        self.assertEqual(report['content'], '杠铃卧推练到最后还有余力，强度挺合适。\n下次最后一组可以试着多做一次。')
         self.assertNotIn('**', report['content'])
         self.assertLessEqual(len(report['content']), 64)
         self.assertIn('保持当前计划', report['details'])
@@ -222,7 +222,7 @@ class CombinedReviewTests(unittest.TestCase):
         session, job_id = self.train()
         self.run_job(job_id, reply(summary='**本次情况**\n卧推最后一组也做满了。多余的第二句。',
                                    attention='下次放慢一点。还有一点。', reason='长篇依据' * 50))
-        self.assertEqual(svc.get_report(session['id'])['content'], '卧推最后一组也做满了。\n下次放慢一点。')
+        self.assertIn("还有余力", svc.get_report(session['id'])['content'])
         snap = json.loads(self.row(job_id)['snapshot'])['session']
         text = cr.short_feedback(snap, {'summary': '总体来说' * 40, 'attention': '下次加重到90kg。'}, [])
         self.assertEqual(len(text.splitlines()), 2)
@@ -231,6 +231,36 @@ class CombinedReviewTests(unittest.TestCase):
         self.assertNotIn('90', text)
         snap['exercises'][0]['sets'] = []
         self.assertIn('没记组次', cr.short_feedback(snap, {}, []))
+
+    def test_judgment_has_to_match_the_logged_effort_not_just_name_the_moves(self):
+        _, job_id = self.train(rpe=9)
+        session = json.loads(self.row(job_id)["snapshot"])["session"]
+        for summary in ("今天练了杠铃卧推和拉伸。", "杠铃卧推完成3组。", "杠铃卧推还有余力。", "很棒，继续加油！"):
+            text = cr.short_feedback(session, dict(summary=summary, attention="下次试试加重。"), ["杠铃卧推下次 62kg"])
+            self.assertIn("吃力", text)
+            self.assertNotIn("62", text)
+            self.assertNotIn("加重", text)
+        good = dict(summary="杠铃卧推最后挺吃力，今天就够了。", attention="下次组间多歇一会。")
+        self.assertEqual(cr.short_feedback(session, good, []), good["summary"] + "\n" + good["attention"])
+
+    def test_like_for_like_progress_drop_and_sparse_records(self):
+        _, job_id = self.train(rpe=8)
+        session = json.loads(self.row(job_id)["snapshot"])["session"]
+        previous = json.loads(json.dumps(session))
+        previous.update(id=1234, date="2026-10-19")
+        previous["exercises"][0]["sets"][2]["reps"] = 7
+        self.assertIn("进步", cr.short_feedback(session, {}, [], [session, previous]))
+        self.assertNotIn("进步", cr.short_feedback(session, {}, [], [dict(previous, date="2026-10-27")]))
+        previous["exercises"][0]["sets"][0]["weight"] = 50
+        self.assertNotIn("进步", cr.short_feedback(session, {}, [], [previous]))
+        ex = session["exercises"][0]
+        ex["sets"][-1]["reps"] = 5
+        self.assertIn("后劲", cr.short_feedback(session, {}, []))
+        ex["sets"][-1]["weight"] = 70
+        self.assertNotIn("后劲", cr.short_feedback(session, {}, []))
+        ex["sets"] = []
+        session["exercises"][-1]["sets"] = [dict(reps=2, weight=0)]
+        self.assertIn("判断不了", cr.short_feedback(session, {}, []))
 
     def test_explicitly_empty_and_unspecified_gear_are_distinct(self):
         svc.set_equipment([])
@@ -726,7 +756,9 @@ class ReviewApiTests(unittest.TestCase):
         response = self.call('POST', '/today/start', params={'plan_revision': today['plan_revision']})
         self.assertEqual(response.status_code, 200)
         session = response.json()
-        self.assertEqual(session['planned_stretch_minutes'], 5)
+        self.assertEqual(session['planned_stretch_minutes'], 0)
+        self.assertEqual([e['target_reps'] for e in session['exercises'] if e['kind'] == 'stretch'],
+                         ['2分钟', '2分钟', '1分钟'])
         url = f"/sessions/{session['id']}/finish"
         for invalid in [-1, 121, True, 1.5]:
             self.assertEqual(self.call('POST', url, json={'stretch_minutes': invalid}).status_code, 422)

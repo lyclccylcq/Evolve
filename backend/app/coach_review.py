@@ -290,14 +290,16 @@ def weekly_tick():
 
 PROMPT = """你是陪用户练完的教练。只调用 review_training，不能直接修改数据。
 用户只看两句，像刚放下哑铃时当面说话。不要称呼、标题、清单、口号、套话或计划审批说明。
-summary 一句话，最多 32 个字。只挑今天最值得说的一件事，结合实际组次、反馈或同动作上次表现，说练得怎么样。
-attention 一句话，最多 28 个字。接着给一个下次可以直接做的小建议。别报新重量，别重复第一句，不要罗列。
-比如有记录支持时可以说「卧推最后一组也做满了。」「下次试试把杠铃放慢一点。」不要照抄示例。
+summary 最多 32 字。围绕 coaching_focus 的表现给判断，告诉用户今天的强度、节奏或进步怎么样，带上判断依据。
+禁止复述训练项目、组数、时长、完成情况或泛泛表扬。只点评一个动作，用它的名字，说人话。
+attention 最多 28 字。只给一个针对刚才判断、下次能直接试的小调整。不报新重量，不复述第一句。
+例如「卧推后半程掉得快，开头可能太拼了。」「下次第一组留一两次余力。」要看记录，不照搬示例。
 没记录不等于没做。不能从数字推断动作标准、疼痛或疲劳。没有 session 时只说本次计划变化。
 依据本次目标/实际、RPE、用户当日反馈、近期记录、资料、当前器材和周计划判断是否需要调整。
 当前器材和最新场地备注优先于老计划、旧聊天、力量记录。last_equipment_edit 只说明上次勾选变化，removed 已不可用。逐项核对冲突，能替换就给出可用的同类动作。
 场地、器材、可用时间或近期表现改变时，具体说哪项受影响。器材有新增也要考虑是否能更贴合目标。
-如果保留，在 reason 里用一句话讲清原因。场地信息矛盾先问清缺什么，不猜。每个训练日留 5 分钟给练后拉伸，系统另计，不写进动作。
+如果保留，在 reason 里用一句话讲清原因。场地信息矛盾先问清缺什么，不猜。训练末尾包含针对部位的具体 stretch 动作，默认共5分钟，计入总时长。
+每项1组，reps为整分钟如2分钟，重量和休息为0，notes说明怎么做及何时换边。已有的拉伸保留，未列出的由系统按训练部位补齐。
 保持就 decision=keep；资料不足就 insufficient，并说明缺什么；每次复评不必改变计划。
 需要调整时返回完整 7 天 plan（周一到周日），在现有目标/可用天数/单次时长内修改，保留不受影响的安排。
 只从可用动作目录选择新增或替换的动作，使用正确 catalog_id 和名称；旧的未改动作无法映射时 catalog_id 可为空字符串。
@@ -343,7 +345,7 @@ def analyze(snapshot):
     payload = snapshot | {'available_exercises': rules.catalog_for_model(snapshot['equipment']),
                           'equipment_conflicts': rules.conflicts(snapshot['program'], snapshot['equipment'])
                           if snapshot['equipment_known'] else [],
-                          'stretch_minutes': rules.STRETCH_MINUTES,
+                          'coaching_focus': _focus(snapshot['session'], snapshot['recent']) if snapshot['session'] else None,
                           'review_date': svc.today(), 'user_timezone': clock.zone().key}
     resp = ai._complete([{'role': 'system', 'content': PROMPT},
                          {'role': 'user', 'content': dumps(payload)}], tools=[tool],
@@ -411,32 +413,88 @@ LABELS = {'kept': '保持当前计划', 'adjusted': '已调整下次安排', 'co
           'insufficient': '信息不足，暂时保持', 'discarded': '已忽略本次建议', 'undone': '已撤销本次调整'}
 
 
-def _fallback(session):
-    """A concrete observation and one next step, even for sparse workout logs."""
-    recorded = [e for e in session['exercises'] if e['sets']]
-    if not recorded:
-        return '今天没记组次，还看不出练得怎么样。', '下次先把第一组记下来。'
-    main = [e for e in recorded if e['kind'] == 'strength']
-    ex = next((e for e in main if len(e['sets']) < e['target_sets']), (main or recorded)[0])
-    name = ex['name'] if len(ex['name']) <= 12 else '这个动作'
-    sets = ex['sets']
-    if ex['kind'] in ('cardio', 'warmup'):
-        minutes = sum(s['reps'] for s in sets)
-        return f'{name}今天记了{minutes}分钟。', '下次结束时，顺手记一下累不累。'
-    if len(sets) < ex['target_sets']:
-        return f'{name}计划{ex["target_sets"]}组，今天记了{len(sets)}组。', '下次先把这几组做稳。'
-    if any((s.get('rpe') or 0) >= 9 for s in sets):
-        return f'{name}有一组练得挺吃力。', '下次组间多歇一会儿。'
-    if ex['kind'] == 'strength' and len(sets) > 1 and sets[-1]['reps'] < sets[0]['reps']:
-        return f'{name}最后一组比开头少了{sets[0]["reps"] - sets[-1]["reps"]}次。', '下次第一组留点力。'
-    reps = re.fullmatch(r'(\d+)(?:[-~–至]\d+)?(?:次)?', str(ex['target_reps']).strip())
-    if reps and ex['kind'] == 'strength':
-        goal = int(reps[1])
-        if all(s['reps'] >= goal and s['weight'] >= ex['target_weight'] for s in sets):
-            return f'{name}每组都练到了目标。', '下次也试着让最后一组跟第一组一样稳。'
-        if any(s['reps'] < goal for s in sets):
-            return f'{name}有组没做到{goal}次。', '下次先把次数做够，再考虑加重量。'
-    return f'{name}计划的{ex["target_sets"]}组都做完了。', '下次记一下最后一组还剩多少力。'
+def _previous_sets(session, ex, recent):
+    """Compare only earlier sessions with the same movement, set count and load sequence."""
+    for past in recent:
+        if (not past.get("date") or past["date"] >= session.get("date", "")
+                or past.get("id") == session.get("id") or past.get("status", "done") != "done"):
+            continue
+        matches = [p for p in past["exercises"] if p["kind"] == ex["kind"] and p["name"] == ex["name"]]
+        if len(matches) == 1 and [s["weight"] for s in matches[0]["sets"]] == [s["weight"] for s in ex["sets"]]:
+            return matches[0]["sets"]
+    return []
+
+
+def _focus(session, recent=()):
+    """Pick one useful coaching point. A missing log is not evidence of a missed set."""
+    points = []
+    for ex in session["exercises"]:
+        sets = ex["sets"]
+        if not sets or ex["kind"] not in ("strength", "core", "cardio"):
+            continue
+        name = ex["name"] if len(ex["name"]) <= 12 else "这个动作"
+
+        def offer(priority, signal, comment, tip):
+            points.append((priority, dict(name=name, signal=signal, comment=comment, tip=tip)))
+
+        rpes = [s["rpe"] for s in sets if s.get("rpe")]
+        if rpes and max(rpes) >= 9:
+            offer(10, "hard", f"{name}这次挺吃力，强度已经够了。",
+                  "下次把节奏放慢一点。" if ex["kind"] == "cardio" else
+                  "下次组间多歇一会。" if str(ex["target_reps"]).endswith("秒") else "下次每组留一两次余力。")
+            continue
+        target = str(ex["target_reps"]).strip()
+        if ex["kind"] == "cardio":
+            duration = re.fullmatch(r"(\d+)\s*(?:分钟|min)?", target, re.I)
+            if duration and int(duration[1]) > 0:
+                minutes = sum(s["reps"] for s in sets)
+                if minutes >= int(duration[1]):
+                    offer(4, "duration", f"{name}这次的量够了，先不用加时间。", "下次留意后半程还能不能说整句。")
+                else:
+                    offer(3, "short", f"{name}按记录看量偏少，还看不出强度。", "下次记一下结束时有多累。")
+            else:
+                offer(1, "sparse", f"只看时长，还不好判断{name}的强度。", "下次记一下结束时有多累。")
+            continue
+        reps = [s["reps"] for s in sets]
+        same_load = len({s["weight"] for s in sets}) == 1
+        goal = re.fullmatch(r"(\d+)(?:\s*[-~–至]\s*(\d+))?\s*(次|秒|s)?", target, re.I)
+        timed = bool(goal and goal[3] in ("秒", "s", "S"))
+        full = len(sets) >= ex["target_sets"]
+        if same_load and len(sets) > 1 and reps[0] - reps[-1] >= max(2, reps[0] * .2):
+            offer(9, "drop", f"{name}后劲有点跟不上，开头可能太拼了。",
+                  "下次第一组别撑到极限。" if timed else "下次第一组留一两次余力。")
+        if not full:
+            offer(2, "sparse", f"{name}只看这几组，还不好判断后劲。", "下次记一下最后一组有多吃力。")
+            continue
+        if not goal:
+            offer(2, "sparse", f"{name}的强度还不好判断。", "下次记一下最后一组有多吃力。")
+            continue
+        if ex["target_weight"] and max(s["weight"] for s in sets) < ex["target_weight"]:
+            offer(6, "lighter", f"{name}今天用得轻些，还看不出原重量稳不稳。", "下次记一下最后一组还剩多少力。")
+            continue
+        if min(reps) < int(goal[1]):
+            offer(7, "below", f"{name}这个目标还有点勉强。",
+                  "下次先把每组时间撑稳。" if timed else "下次先把每组次数做稳，再考虑加重。")
+            continue
+        previous = _previous_sets(session, ex, recent)
+        if previous and sum(reps) > sum(s["reps"] for s in previous):
+            gain = "撑得更久" if timed else "做得更多"
+            offer(8, "progress", f"{name}同样重量比上次{gain}，有进步。",
+                  "下次试着让前后几组一样稳。")
+        if len(rpes) == len(sets) and max(rpes) <= 7:
+            offer(6, "reserve", f"{name}练到最后还有余力，强度挺合适。",
+                  "下次留意最后一组还能撑多久。" if timed else "下次最后一组可以试着多做一次。")
+        elif len(sets) > 1 and same_load and min(reps) == max(reps):
+            offer(5, "steady", f"{name}最后一组跟开头一样，后劲挺足。",
+                  "下次记一下最后一组有多吃力。" if timed else "下次留意最后一组还能做几次。")
+        else:
+            offer(3, "goal", f"{name}这次的量够了，强度还得看体感。", "下次记一下最后一组有多吃力。")
+    if points:
+        return max(points, key=lambda point: point[0])[1]
+    if any(ex["sets"] for ex in session["exercises"]):
+        return dict(name="", signal="sparse", comment="只看热身和拉伸，还判断不了主训练的强度。",
+                    tip="下次记一下主训练最吃力的那组。")
+    return dict(name="", signal="sparse", comment="今天没记组次，还看不出练得怎么样。", tip="下次先把第一组记下来。")
 
 
 def _line(text, limit, fallback):
@@ -451,17 +509,38 @@ def _line(text, limit, fallback):
     return line + '。'
 
 
-def short_feedback(session, result, adopted):
-    observation, suggestion = _fallback(session)
-    if not any(e['sets'] for e in session['exercises']):
-        return observation + '\n' + suggestion
-    first = _line(result['summary'], 32, observation)
-    tip = _line(result['attention'], 28, suggestion)
-    if tip == first or re.search(r'\d\s*(?:kg|公斤|千克)|加重|增加重量|[一二三]是|其次|另外|同时', tip, re.I):
-        tip = suggestion
-    if adopted and len(adopted[0]) <= 24:
-        tip = adopted[0] + '，先试一组。'
-    return first + '\n' + tip
+_JUDGMENTS = {
+    "hard": "吃力|勉强|强度偏高|太拼|余力不多",
+    "drop": "后劲|掉得|开头.*猛|前面.*拼",
+    "progress": "进步|比上次.*更稳|比上次.*有提升",
+    "reserve": "有余力|有富余|轻松|强度.*合适|应付得来",
+    "steady": "挺稳|很稳|节奏稳|稳得住|后劲足",
+    "below": "勉强|偏难|偏高|吃力",
+    "duration": "量够|时长.*够|不用加时间",
+    "short": "量偏少|不好判断",
+    "goal": "量够|强度.*看体感",
+}
+
+
+def short_feedback(session, result, adopted, recent=()):
+    focus = _focus(session, recent)
+    first, tip = focus["comment"], focus["tip"]
+    candidate = _line(result.get("summary", ""), 32, "")
+    advice = _line(result.get("attention", ""), 28, "")
+    signal, name = focus["signal"], focus["name"]
+    # A fluent recap or a generic compliment still isn't a judgment about this performance.
+    if (signal in _JUDGMENTS and name in candidate and re.search(_JUDGMENTS[signal], candidate)
+            and not re.search(r"\d|、|公斤|kg|动作标准|姿势|受伤|疼痛|力竭|疲劳|已调整|已修改|加重|加量", candidate, re.I)
+            and ("上次" not in candidate or signal == "progress")):
+        first = candidate
+        if (advice != first and re.search("留|歇|休息|试|放慢|记下|记一|控制|减慢|刻意|放缓", advice)
+                and not re.search(r"\d|公斤|千克|kg|加重|加量|增重|增加|加大|提重|冲|力竭|另外|同时|再来|多做|再加", advice, re.I)):
+            tip = advice
+    if signal in ("reserve", "steady", "progress", "goal"):
+        target = next((t for t in adopted if t.startswith(name + "下次 ") and len(t) <= 24), None)
+        if target:
+            tip = target + "，先试一组。"
+    return first + "\n" + tip
 
 
 def _write_report(conn, job, result):
@@ -477,12 +556,16 @@ def _write_report(conn, job, result):
         if any(s['session_id'] == job['source_id'] for s in json.loads(target['sources'])):
             adopted.append(f"{target['exercise']}下次 {target['weight']:g}kg")
     session = snapshot['session']
-    text = short_feedback(session, result, adopted)
+    text = short_feedback(session, result, adopted, snapshot["recent"])
     details = []
     for ex in session['exercises']:
+        if ex['kind'] in svc.TIMED_KINDS:
+            actual = f"{sum(s['reps'] for s in ex['sets'])} 分钟" if ex['sets'] else '未记录'
+            details.append(f"- {ex['name']}：目标 {ex['target_reps']}，实际 {actual}")
+            continue
         actual = '、'.join(f"{s['weight']:g}kg×{s['reps']}" + (f" RPE{s['rpe']:g}" if s['rpe'] is not None else '') for s in ex['sets']) or '未记录'
         details.append(f"- {ex['name']}：记录了 {len(ex['sets'])} 组；目标 {ex['target_sets']}×{ex['target_reps']} @ {ex['target_weight']:g}kg；实际 {actual}")
-    if session.get('stretch_minutes'):
+    if session.get('stretch_minutes') and not svc.has_logged_stretch(session):
         details.append(f"- 练后拉伸 {session['stretch_minutes']} 分钟")
     details += ['\n**计划复核依据**', LABELS[result['decision']], result['reason'], *result['changes']]
     if adopted:

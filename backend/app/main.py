@@ -97,7 +97,7 @@ async def lifespan(_app):
 
 app = FastAPI(title="Evolve", lifespan=lifespan)
 app.add_middleware(security.BodyLimit)
-api = FastAPI(dependencies=[Depends(require_user)])
+api = FastAPI(version="1.28", dependencies=[Depends(require_user)])
 
 
 @app.get("/health")
@@ -423,7 +423,10 @@ def _report_view(session_id: int) -> dict:
     if report.get("coach_job_id"):
         try:
             report["review"] = coach_review.view(report["coach_job_id"])["latest"]
-            if report["status"] == "ready" and report["content"].startswith("**本次情况**"):
+            old = report["content"] or ""
+            first = old.partition("\n")[0]
+            if report["status"] == "ready" and (old.startswith("**本次情况**") or
+                    any(word in first for word in ("每组都练到了目标", "组都做完了", "今天记了", "也做满了"))):
                 # Older briefs can be condensed on read without a paid call or changing the stored record.
                 original = report["content"]
                 report["content"] = coach_review.short_feedback(svc.get_session(session_id), report["review"], [])
@@ -432,6 +435,8 @@ def _report_view(session_id: int) -> dict:
             report["status"] = "outdated"
     elif report["status"] == "pending" and report["created_at"] < _minutes_ago(5):
         report["status"] = "failed"
+    if report["status"] == "failed":
+        report["content"] = coach_review.short_feedback(svc.get_session(session_id), {}, [])
     return report
 
 
