@@ -6,7 +6,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
-import android.util.Base64;
 import android.view.View;
 
 import androidx.appcompat.app.AlertDialog;
@@ -14,13 +13,12 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.evolve.data.Api;
 import com.example.evolve.data.ApiCallback;
+import com.example.evolve.data.AccountScope;
 import com.example.evolve.data.ApiClient;
 import com.example.evolve.data.Models;
 import com.example.evolve.databinding.ActivityPlanReviewBinding;
 
 import retrofit2.Call;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
 /** Review proposals are scoped to the account that opened this screen. */
 public class PlanReviewActivity extends AppCompatActivity {
@@ -40,23 +38,13 @@ public class PlanReviewActivity extends AppCompatActivity {
 
     public static Intent intent(Context context, long jobId) {
         return new Intent(context, PlanReviewActivity.class).putExtra("job_id", jobId)
-                .putExtra("account_scope", scope(context));
-    }
-
-    static String scope(Context context) {
-        try {
-            byte[] value = MessageDigest.getInstance("SHA-256")
-                    .digest(ApiClient.accountKey(context).getBytes(StandardCharsets.UTF_8));
-            return Base64.encodeToString(value, Base64.NO_WRAP);
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
+                .putExtra("account_scope", AccountScope.forIntent(context));
     }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         account = ApiClient.accountKey(this);
-        accountScope = scope(this);
+        accountScope = AccountScope.forIntent(this);
         String expected = state == null ? getIntent().getStringExtra("account_scope") : state.getString("account_scope");
         if (expected != null && !expected.equals(accountScope)) { finish(); return; }
         requestedJob = state == null ? getIntent().getLongExtra("job_id", 0) : state.getLong("requested_job");

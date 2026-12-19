@@ -14,6 +14,7 @@ import androidx.lifecycle.SavedStateHandle;
 
 import com.example.evolve.data.Api;
 import com.example.evolve.data.ApiCallback;
+import com.example.evolve.data.AccountScope;
 import com.example.evolve.data.ApiClient;
 import com.example.evolve.data.Models;
 import com.google.gson.Gson;
@@ -22,14 +23,10 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -62,7 +59,7 @@ public class MealPhotoViewModel extends AndroidViewModel {
         super(app);
         saved = state;
         account = ApiClient.accountKey(app); // Memory only. Persist a non-reversible fingerprint.
-        String scope = fingerprint(account);
+        String scope = AccountScope.forPhotoDraft(account);
         String oldScope = saved.get("account_scope");
         if (oldScope != null && !scope.equals(oldScope)) {
             for (String key : new ArrayList<>(saved.keys())) saved.remove(key);
@@ -99,15 +96,6 @@ public class MealPhotoViewModel extends AndroidViewModel {
         images.execute(() -> ChatPhoto.prune(app, keptPhoto, keptCapture));
         if (capture != null && "preparing".equals(stage)) prepareCapture();
         else if (photo != null) restorePreview();
-    }
-
-    private static String fingerprint(String value) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-            StringBuilder result = new StringBuilder();
-            for (byte item : digest) result.append(String.format(Locale.US, "%02x", item & 255));
-            return result.toString();
-        } catch (NoSuchAlgorithmException error) { throw new IllegalStateException(error); }
     }
 
     void initialize(String day) {

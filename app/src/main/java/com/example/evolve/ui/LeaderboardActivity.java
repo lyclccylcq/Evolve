@@ -9,20 +9,18 @@ import androidx.core.content.ContextCompat;
 import com.example.evolve.R;
 import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
+import com.example.evolve.data.LatestRequest;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
 import com.example.evolve.databinding.ActivityLeaderboardBinding;
 import com.example.evolve.databinding.ItemLeaderboardBinding;
-
-import retrofit2.Call;
 
 /** 日 / 周 / 月训练容量榜；旧请求不会覆盖新周期或新账号的内容。 */
 public class LeaderboardActivity extends AppCompatActivity {
     private ActivityLeaderboardBinding b;
     private String period = "week";
     private int offset;
-    private int generation;
-    private Call<Models.Leaderboard> request;
+    private final LatestRequest request = new LatestRequest();
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -78,15 +76,12 @@ public class LeaderboardActivity extends AppCompatActivity {
     }
 
     private void cancelRequest() {
-        generation++;
-        if (request != null) request.cancel();
-        request = null;
+        request.cancel();
         if (b != null) b.swipe.setRefreshing(false);
     }
 
     private void load() {
         cancelRequest();
-        final int expected = generation;
         b.loading.setVisibility(View.VISIBLE);
         b.failedBlock.setVisibility(View.GONE);
         b.contentBlock.setVisibility(View.GONE);
@@ -94,17 +89,13 @@ public class LeaderboardActivity extends AppCompatActivity {
         b.rangeText.setText(R.string.leaderboard_loading);
         b.prevButton.setEnabled(offset > -3650);
         b.nextButton.setEnabled(offset < 0);
-        request = ApiClient.get(this).leaderboard(period, offset);
-        request.enqueue(new ApiCallback<Models.Leaderboard>(this) {
+        request.enqueue(ApiClient.get(this).leaderboard(period, offset), new ApiCallback<Models.Leaderboard>(this) {
             @Override public void onFinally() {
-                if (expected != generation) return;
-                request = null;
                 b.loading.setVisibility(View.GONE);
                 b.swipe.setRefreshing(false);
             }
 
             @Override public void onSuccess(Models.Leaderboard data) {
-                if (expected != generation) return;
                 if (data == null || data.entries == null || data.start == null || data.end == null
                         || !period.equals(data.period) || data.offset != offset) {
                     showError(getString(R.string.leaderboard_incomplete));
@@ -114,7 +105,7 @@ public class LeaderboardActivity extends AppCompatActivity {
             }
 
             @Override public void onError(String message) {
-                if (expected == generation) showError(message);
+                showError(message);
             }
         });
     }

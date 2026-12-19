@@ -25,6 +25,7 @@ import com.example.evolve.R;
 import com.example.evolve.data.Api;
 import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
+import com.example.evolve.data.LatestRequest;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
 import com.example.evolve.databinding.FragmentDietBinding;
@@ -37,6 +38,7 @@ import java.util.Calendar;
 
 public class DietFragment extends Fragment {
     private FragmentDietBinding b;
+    private final LatestRequest dayRead = new LatestRequest();
     private MealAdapter adapter;
     private final Calendar day = Calendar.getInstance();
     private final ActivityResultLauncher<android.content.Intent> mealPhoto = registerForActivityResult(
@@ -90,6 +92,7 @@ public class DietFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        dayRead.cancel();
         b = null;
         super.onDestroyView();
     }
@@ -128,7 +131,7 @@ public class DietFragment extends Fragment {
         b.nextDay.setAlpha(isToday() ? 0.3f : 1f);
         b.swipe.setRefreshing(true);
         String requestedDate = Format.isoDate(day);
-        api().diet(requestedDate).enqueue(new ApiCallback<Models.Diet>(this) {
+        dayRead.enqueue(api().diet(requestedDate), new ApiCallback<Models.Diet>(this) {
             @Override
             public void onFinally() {
                 if (requestedDate.equals(Format.isoDate(day))) b.swipe.setRefreshing(false);

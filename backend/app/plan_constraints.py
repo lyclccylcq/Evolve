@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .muscles import rule_classify
+from .workout import is_stretch, rule_classify
 
 
 # Stable identifiers, aliases, kinds, movement patterns and equipment alternatives.
@@ -237,12 +237,6 @@ def _stretch_targets(day, moves):
     if re.search("胸|肩|三头|推|上肢", focus):
         return "chest", "shoulder", "triceps"
     return "back", "hip", "glute"
-
-
-def is_stretch(ex):
-    name = ex.get("name") or ""
-    return ex.get("kind") == "stretch" or ("拉伸" in name and ex.get("kind") != "warmup"
-                                          and "热身" not in name and "动态" not in name)
 
 
 def planned_moves(day):

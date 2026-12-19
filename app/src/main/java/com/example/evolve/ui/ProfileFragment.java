@@ -21,6 +21,7 @@ import com.example.evolve.R;
 import com.example.evolve.data.Api;
 import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
+import com.example.evolve.data.LatestRequest;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
 import com.example.evolve.databinding.FragmentProfileBinding;
@@ -51,6 +52,9 @@ public class ProfileFragment extends Fragment {
     private static final String KEY_SECTION = "section";
 
     private FragmentProfileBinding b;
+    private final LatestRequest profileRead = new LatestRequest();
+    private final LatestRequest strengthRead = new LatestRequest();
+    private final LatestRequest equipmentRead = new LatestRequest();
     private StrengthAdapter strengthAdapter;
     private EquipmentAdapter equipmentAdapter;
     private Map<String, String> profile = new HashMap<>();
@@ -62,8 +66,6 @@ public class ProfileFragment extends Fragment {
     private boolean reviewing;
     private boolean reviewAfterSave;
     private boolean profileLoaded;
-    private int profileGeneration;
-    private int equipmentGeneration;
     private String account;
 
     @Override
@@ -110,7 +112,7 @@ public class ProfileFragment extends Fragment {
             renderGearSummary(selected.size());
             // 连续点选时合并成一次保存
             equipmentDirty = true;
-            equipmentGeneration++;
+            equipmentRead.cancel();
             updateVenueButton();
             handler.removeCallbacks(saveEquipment);
             handler.postDelayed(saveEquipment, 600);
@@ -171,12 +173,13 @@ public class ProfileFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        profileRead.cancel();
+        strengthRead.cancel();
+        equipmentRead.cancel();
         // 离开页面前把还没保存的器材选择存掉
         handler.removeCallbacks(saveEquipment);
         if (equipmentDirty && account.equals(ApiClient.accountKey(requireContext()))) saveEquipment();
         savingEquipment = savingNote = reviewing = reviewAfterSave = profileLoaded = false;
-        equipmentGeneration++;
-        profileGeneration++;
         b = null;
         super.onDestroyView();
     }
@@ -194,8 +197,7 @@ public class ProfileFragment extends Fragment {
     private void refresh() {
         if (!ApiClient.isConfigured(requireContext())) return;
         b.swipe.setRefreshing(true);
-        int profileRequest = profileGeneration;
-        api().profile().enqueue(new ApiCallback<Map<String, String>>(this) {
+        profileRead.enqueue(api().profile(), new ApiCallback<Map<String, String>>(this) {
             @Override
             public void onFinally() {
                 b.swipe.setRefreshing(false);
@@ -203,20 +205,19 @@ public class ProfileFragment extends Fragment {
 
             @Override
             public void onSuccess(Map<String, String> body) {
-                if (profileRequest != profileGeneration || savingNote) return;
+                if (savingNote) return;
                 profileLoaded = true;
                 updateVenueButton();
                 profile = body == null ? new HashMap<>() : body;
                 renderProfile();
             }
         });
-        api().strength().enqueue(strengthListCallback());
+        strengthRead.enqueue(api().strength(), strengthListCallback());
         if (savingEquipment || equipmentDirty) return;
-        int requestGeneration = ++equipmentGeneration;
-        api().equipment().enqueue(new ApiCallback<Models.Equipment>(this) {
+        equipmentRead.enqueue(api().equipment(), new ApiCallback<Models.Equipment>(this) {
             @Override
             public void onSuccess(Models.Equipment equipment) {
-                if (requestGeneration == equipmentGeneration) renderEquipment(equipment);
+                renderEquipment(equipment);
             }
         });
     }
@@ -287,8 +288,13 @@ public class ProfileFragment extends Fragment {
         }
     }
 
+    private void stopProfileRead() {
+        profileRead.cancel();
+        b.swipe.setRefreshing(false);
+    }
+
     private void saveProfile(Map<String, String> patch) {
-        profileGeneration++;
+        stopProfileRead();
         boolean venue = patch.containsKey("equipment");
         if (venue) {
             savingNote = true;
@@ -303,6 +309,7 @@ public class ProfileFragment extends Fragment {
             }
             @Override
             public void onSuccess(Map<String, String> body) {
+                stopProfileRead();
                 profileLoaded = true;
                 updateVenueButton();
                 profile = body == null ? new HashMap<>() : body;
@@ -327,6 +334,8 @@ public class ProfileFragment extends Fragment {
         return new ApiCallback<List<Models.Strength>>(this) {
             @Override
             public void onSuccess(List<Models.Strength> list) {
+                // 同一回调用在保存和删除之后，稍晚到达的旧列表不能覆盖已确认的结果。
+                strengthRead.cancel();
                 strengthAdapter.submit(list);
                 b.strengthEmpty.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
             }

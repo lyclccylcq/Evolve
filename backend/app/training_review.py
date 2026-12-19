@@ -16,7 +16,7 @@ import math
 import re
 from datetime import date, timedelta
 
-from . import clock, services as svc
+from . import clock, db, session_reader, strength as strength_store, workout
 from .db import connect
 
 log = logging.getLogger("evolve.review")
@@ -42,7 +42,7 @@ def _hash(value) -> str:
 
 def template_sig(program_id: int, ex: dict) -> str:
     """周计划里某个动作的处方签名。换了周计划、或者这个动作的组数 / 次数 / 重量改了，签名就不一样"""
-    sets, reps, weight, _rest, _notes, kind = svc._targets(ex)
+    sets, reps, weight, _rest, _notes, kind = workout.targets(ex)
     return _hash([program_id, ex["name"], kind, sets, reps, weight])
 
 
@@ -68,7 +68,7 @@ def upper_reps(text: str) -> int | None:
 
 def legacy_week(days: list[dict]) -> list[dict]:
     """旧的循环规划（按顺序轮换的几天）按固定规则排成一周：力量日放周一、二、四、五，周三和周六有氧，周日休息"""
-    strength = [d for d in days if any(svc.infer_kind(e["name"]) == "strength" for e in d["exercises"])] or days
+    strength = [d for d in days if any(workout.infer_kind(e["name"]) == "strength" for e in d["exercises"])] or days
     cardio_day = {"name": "有氧（中低强度）", "type": "cardio", "focus": "恢复和消耗，心率保持在能说短句的强度",
                   "exercises": LIGHT_SESSION}
     rest_day = {"name": "休息", "type": "rest", "focus": "完全休息：拉伸 10 分钟、散步、睡够 7-8 小时", "exercises": []}
@@ -87,7 +87,7 @@ def legacy_week(days: list[dict]) -> list[dict]:
 
 def weekly_view(program: dict | None) -> dict | None:
     """按周使用的计划。旧的循环规划只在读的时候排成一周，不改保存的规划"""
-    if not program or svc.is_weekly(program):
+    if not program or workout.is_weekly(program):
         return program
     return {**program, "days": legacy_week(program["days"]), "legacy_cycle": True}
 
@@ -98,7 +98,7 @@ def _current_prescriptions(conn) -> dict[tuple[str, str], float]:
     if not row:
         return {}
     program = weekly_view({**dict(row), "days": json.loads(row["days"])})
-    return {(ex["name"], template_sig(program["id"], ex)): svc._targets(ex)[2]
+    return {(ex["name"], template_sig(program["id"], ex)): workout.targets(ex)[2]
             for day in program["days"] for ex in day["exercises"]}
 
 
@@ -108,10 +108,12 @@ def _active_targets(conn) -> dict[tuple[str, str], dict]:
     return {(r["exercise"], r["template_sig"]): dict(r) for r in rows if (r["exercise"], r["template_sig"]) in current}
 
 
-def prescribe(program: dict, day: dict) -> list[dict]:
+def prescribe(program: dict, day: dict, *, conn=None) -> list[dict]:
     """按周计划这一天原样复制出今天的动作。有按规则采用的下次目标、而且处方没变时用目标重量"""
-    with connect() as conn:
-        targets = _active_targets(conn)
+    if conn is None:
+        with connect() as opened:
+            return prescribe(program, day, conn=opened)
+    targets = _active_targets(conn)
     out = []
     for ex in day["exercises"]:
         ex = dict(ex)
@@ -129,7 +131,7 @@ def prescribe(program: dict, day: dict) -> list[dict]:
 def invalidate_stale_targets() -> int:
     """周计划被明确修改后，处方已经不在计划里的下次目标作废（之后的训练按新计划的重量）"""
     with connect() as conn:
-        svc._write_lock(conn)
+        db.write_lock(conn)
         current = _current_prescriptions(conn)
         stale = [r["id"] for r in conn.execute("SELECT id, exercise, template_sig FROM next_target WHERE status = 'active'")
                  if (r["exercise"], r["template_sig"]) not in current]
@@ -141,14 +143,10 @@ def invalidate_stale_targets() -> int:
 # ---------- 实际表现 ----------
 
 def _session_rows(conn, session_id: int) -> list[tuple[dict, list[dict]]]:
-    exercises = conn.execute(
-        "SELECT * FROM session_exercise WHERE session_id = ? ORDER BY position, id", (session_id,)).fetchall()
-    return [(dict(e), [dict(s) for s in conn.execute(
-        "SELECT id, weight, reps, rpe FROM set_log WHERE exercise_id = ? ORDER BY id", (e["id"],))])
-        for e in exercises]
+    return session_reader.exercise_rows(conn, [session_id])[session_id]
 
 
-def _revision(session: dict, rows) -> str:
+def session_revision(session: dict, rows) -> str:
     """这次训练实际记录的版本：日期、状态、每个动作的目标和每一组"""
     return _hash([session["date"], session["status"], [
         [e["id"], e["name"], e["kind"], e["target_sets"], e["target_reps"], e["target_weight"], e.get("prescription_sig"),
@@ -157,11 +155,11 @@ def _revision(session: dict, rows) -> str:
 
 def _revision_of(conn, session_id: int) -> str | None:
     row = conn.execute("SELECT * FROM session WHERE id = ?", (session_id,)).fetchone()
-    return _revision(dict(row), _session_rows(conn, session_id)) if row else None
+    return session_revision(dict(row), _session_rows(conn, session_id)) if row else None
 
 
 def data_revision(session_id: int) -> str | None:
-    with connect() as conn:
+    with db.read_snapshot() as conn:
         return _revision_of(conn, session_id)
 
 
@@ -170,20 +168,20 @@ def sync_session(session_id: int) -> str | None:
     在一个写事务里读、算、写，不会用旧数据覆盖新数据；同一个版本重复同步没有变化。
     返回这次的数据版本；训练还没完成（或已取消）时什么都不做，返回 None"""
     with connect() as conn:
-        svc._write_lock(conn)
+        db.write_lock(conn)
         row = conn.execute("SELECT * FROM session WHERE id = ?", (session_id,)).fetchone()
         if not row or row["status"] != "done":
             return None
         session = dict(row)
         rows = _session_rows(conn, session_id)
-        revision = _revision(session, rows)
+        revision = session_revision(session, rows)
         old = conn.execute("SELECT revision FROM session_review WHERE session_id = ?", (session_id,)).fetchone()
         if old and old["revision"] == revision:
             return revision
         conn.execute("DELETE FROM set_performance WHERE session_id = ?", (session_id,))
         for e, sets in rows:
-            # 热身和有氧记的是时长，不算力量表现
-            if e["kind"] in svc.TIMED_KINDS:
+            # 计时动作记的是时长，不算力量表现
+            if e["kind"] in workout.TIMED_KINDS:
                 continue
             for i, s in enumerate(sets, start=1):
                 conn.execute(
@@ -191,9 +189,9 @@ def sync_session(session_id: int) -> str | None:
                     "rpe, target_weight, target_reps, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (s["id"], session_id, e["id"], e["name"], i, session["date"], s["weight"], s["reps"], s["rpe"],
                      e["target_weight"], e["target_reps"], revision))
-            best = svc.top_set(sets)
+            best = workout.top_set(sets)
             if best:
-                svc._upsert_strength(conn, e["name"], best[0], best[1], "session", session["date"])
+                strength_store.upsert(conn, e["name"], best[0], best[1], "session", session["date"])
         _recheck_targets(conn, session_id)
         detail = _evaluate_session(conn, session, rows)
         conn.execute(
@@ -322,7 +320,7 @@ def _week_data(conn, start: str) -> dict:
     exercises: dict[str, dict] = {}
     volume, cardio = 0.0, 0
     for r in rows:
-        if r["kind"] in svc.TIMED_KINDS:
+        if r["kind"] in workout.TIMED_KINDS:
             cardio += r["reps"] if r["kind"] == "cardio" else 0
             continue
         ex = exercises.setdefault(r["name"], {"sets": 0, "volume_kg": 0.0, "best": None})
@@ -354,9 +352,9 @@ def _refresh_week(conn, start: str) -> dict:
 
 def weekly_summary(offset: int = 0) -> dict:
     """某一周的汇总（offset=0 本周，-1 上周）。按当前的完成记录重新算，数据变了才更新保存的版本"""
-    start = (date.fromisoformat(week_start(svc.today())) + timedelta(days=7 * offset)).isoformat()
+    start = (date.fromisoformat(week_start(clock.today().isoformat())) + timedelta(days=7 * offset)).isoformat()
     with connect() as conn:
-        svc._write_lock(conn)
+        db.write_lock(conn)
         return _refresh_week(conn, start)
 
 
@@ -415,7 +413,7 @@ def report_footer(session_id: int) -> str:
         counts[s["exercise"]] = counts.get(s["exercise"], 0) + 1
     lines = ["**数据更新（按实际记录）**"]
     if counts:
-        strength = {s["exercise"]: s for s in svc.list_strength()}
+        strength = {s["exercise"]: s for s in strength_store.list_strength()}
         for name, n in counts.items():
             s = strength.get(name)
             best = f"，力量数据 {s['weight']:g}kg×{s['reps']}" if s and s["source"] == "session" else ""

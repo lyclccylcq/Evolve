@@ -18,6 +18,7 @@ import androidx.fragment.app.FragmentManager;
 import com.example.evolve.R;
 import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
+import com.example.evolve.data.LatestRequest;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
 import com.example.evolve.databinding.SheetTrainingMonthBinding;
@@ -28,8 +29,6 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import java.util.Calendar;
 import java.util.List;
 
-import retrofit2.Call;
-
 /** 选日打开对应的单日详情，返回后保留月份和选中位置。 */
 public final class TrainingMonthSheet extends BottomSheetDialogFragment {
     private static final String TAG = "training_month";
@@ -37,7 +36,7 @@ public final class TrainingMonthSheet extends BottomSheetDialogFragment {
     private String today;
     private String selected;
     private TrainingDayView selectedCell;
-    private Call<Models.ProgramResponse> request;
+    private final LatestRequest request = new LatestRequest();
     private final ActivityResultLauncher<android.content.Intent> detail = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (b != null && result.getResultCode() == android.app.Activity.RESULT_OK) load(selected);
@@ -85,15 +84,13 @@ public final class TrainingMonthSheet extends BottomSheetDialogFragment {
 
     @Override
     public void onDestroyView() {
-        if (request != null) request.cancel();
-        request = null;
+        request.cancel();
         selectedCell = null;
         b = null;
         super.onDestroyView();
     }
 
     private void load(String date) {
-        if (request != null) request.cancel();
         selected = date;
         selectedCell = null;
         Calendar month = Format.parseDate(date);
@@ -104,11 +101,8 @@ public final class TrainingMonthSheet extends BottomSheetDialogFragment {
         b.messageBlock.setVisibility(View.GONE);
         b.loading.setVisibility(View.VISIBLE);
 
-        // ApiCallback 丢弃已取消、账号已变更及视图销毁后的响应。
-        request = ApiClient.get(requireContext()).programMonth(date.substring(0, 7));
-        request.enqueue(new ApiCallback<Models.ProgramResponse>(this) {
+        request.enqueue(ApiClient.get(requireContext()).programMonth(date.substring(0, 7)), new ApiCallback<Models.ProgramResponse>(this) {
             @Override public void onFinally() {
-                request = null;
                 b.loading.setVisibility(View.GONE);
             }
 

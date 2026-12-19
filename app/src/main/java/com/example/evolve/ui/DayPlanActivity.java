@@ -19,6 +19,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.example.evolve.R;
 import com.example.evolve.data.Api;
 import com.example.evolve.data.ApiCallback;
+import com.example.evolve.data.AccountScope;
 import com.example.evolve.data.ApiClient;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Kinds;
@@ -46,17 +47,17 @@ public final class DayPlanActivity extends AppCompatActivity {
 
     static Intent forDate(Context context, String date) {
         return new Intent(context, DayPlanActivity.class).putExtra("date", date)
-                .putExtra("account_scope", PlanReviewActivity.scope(context));
+                .putExtra("account_scope", AccountScope.forIntent(context));
     }
 
     static Intent forWeekday(Context context, int weekday) {
         return new Intent(context, DayPlanActivity.class).putExtra("weekday", weekday)
-                .putExtra("account_scope", PlanReviewActivity.scope(context));
+                .putExtra("account_scope", AccountScope.forIntent(context));
     }
 
     private boolean valid() {
         return !isFinishing() && !isDestroyed()
-                && PlanReviewActivity.scope(this).equals(getIntent().getStringExtra("account_scope"));
+                && AccountScope.forIntent(this).equals(getIntent().getStringExtra("account_scope"));
     }
 
     private boolean weekly() { return date == null; }

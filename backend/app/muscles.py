@@ -7,39 +7,12 @@ import json
 import logging
 
 from .db import connect
+from .workout import TIMED_KINDS, rule_classify
 
 log = logging.getLogger("evolve.muscles")
 
 GROUPS = ["胸", "背", "肩", "二头", "三头", "股四头", "腿后侧", "臀", "小腿", "核心"]
 OTHER = "其他"
-
-# (关键词, 主要肌群, 辅助肌群)。按顺序匹配，更具体的写在前面
-RULES: list[tuple[tuple[str, ...], str, tuple[str, ...]]] = [
-    (("罗马尼亚硬拉", "直腿硬拉", "早安"), "腿后侧", ("臀", "背")),
-    (("相扑硬拉",), "臀", ("股四头", "腿后侧")),
-    (("硬拉",), "背", ("腿后侧", "臀")),
-    (("髋外展", "外展", "驴踢"), "臀", ()),
-    (("臀推", "臀桥", "臀冲"), "臀", ("腿后侧",)),
-    (("腿弯举", "北欧挺", "腿后"), "腿后侧", ()),
-    (("山羊挺身", "背屈伸", "挺身"), "背", ("臀", "腿后侧")),
-    (("腿屈伸",), "股四头", ()),
-    (("深蹲", "腿举", "倒蹬", "箭步", "弓步", "分腿蹲", "哈克", "上台阶", "蹲"), "股四头", ("臀",)),
-    (("提踵", "小腿"), "小腿", ()),
-    (("窄距卧推", "窄握卧推"), "三头", ("胸",)),
-    (("反向飞鸟", "面拉", "后束", "俯身飞鸟"), "肩", ("背",)),
-    (("直立划船",), "肩", ("背",)),
-    (("飞鸟", "夹胸", "蝴蝶机"), "胸", ()),
-    (("卧推", "推胸", "上斜", "下斜", "俯卧撑", "胸"), "胸", ("三头", "肩")),
-    (("耸肩",), "背", ()),
-    (("引体", "下拉", "划船", "背"), "背", ("二头",)),
-    (("侧平举", "前平举"), "肩", ()),
-    (("推肩", "推举", "肩推", "阿诺德", "肩"), "肩", ("三头",)),
-    (("卷腹", "平板支撑", "健腹轮", "举腿", "腹", "核心", "转体", "死虫", "悬垂"), "核心", ()),
-    (("腿", "髋内收", "内收"), "股四头", ()),
-    (("弯举", "二头"), "二头", ()),
-    (("下压", "臂屈伸", "三头", "颈后", "法式"), "三头", ("胸",)),
-]
-
 
 # exercises-dataset 的肌群名称 → 统计用的肌群；没有对应的（前臂、颈部、心肺等）不计
 _REFERENCE_MUSCLES = {
@@ -66,13 +39,6 @@ def save_reference(name: str, target: str, secondary: list[str]) -> None:
         if group and group != primary and group not in others:
             others.append(group)
     _save(name, (primary, others[:2]), "reference")
-
-
-def rule_classify(name: str) -> tuple[str, list[str]] | None:
-    for keywords, primary, secondary in RULES:
-        if any(k in name for k in keywords):
-            return primary, list(secondary)
-    return None
 
 
 def classify(names: list[str]) -> dict[str, tuple[str, list[str]]]:
@@ -120,7 +86,7 @@ def sets_by_muscle(sessions: list[dict]) -> dict[str, dict]:
     """每个肌群的组数（主要 1 组、辅助 0.5 组）和容量（只算主要肌群）"""
     # 热身和有氧不算肌群训练量
     counted = [ex for s in sessions for ex in s["exercises"]
-               if ex["sets"] and ex.get("kind", "strength") not in ("warmup", "cardio", "stretch")]
+               if ex["sets"] and ex.get("kind", "strength") not in TIMED_KINDS]
     mapping = classify([ex["name"] for ex in counted]) if counted else {}
     stats = {g: {"sets": 0.0, "volume": 0.0} for g in GROUPS}
     for ex in counted:

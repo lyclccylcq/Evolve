@@ -48,6 +48,29 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual({'com.example.evolve.timer.RestDeadlineTest','com.example.evolve.timer.RestAlarmManifestTest'},set(timer['jvm_tests']))
         self.assertFalse(timer['backend'])
 
+    def test_router_changes_keep_auth_smoke_and_domain_tests(self):
+        for module, suite in [('training_api', 'test_day_plan'), ('coach_api', 'test_chat_photo'),
+                              ('nutrition_api', 'test_nutrition')]:
+            with self.subTest(module=module):
+                p = self.plan(['backend/app/' + module + '.py'])
+                self.assertEqual([], p['errors'])
+                self.assertTrue(p['backend_smoke'])
+                self.assertIn('test_architecture', p['backend_tests'])
+                self.assertIn(suite, p['backend_tests'])
+                self.assertFalse(p['backend_all'] or p['android'])
+
+    def test_new_modules_select_storage_and_client_regressions(self):
+        for name in ('LatestRequestTest', 'AccountScopeTest', 'ApiContractTest'):
+            path = self.root / 'app/src/test/java/com/example/evolve/data' / (name + '.java')
+            path.write_text('package com.example.evolve.data;\nclass ' + name + ' {}')
+        ui = 'app/src/main/java/com/example/evolve/ui/'
+        p = self.plan(['backend/app/session_reader.py', ui + 'DayPlanActivity.java', ui + 'StatsFragment.java'])
+        self.assertIn('test_session_reader', p['backend_tests'])
+        self.assertIn('test_coach_review', p['backend_tests'])
+        self.assertEqual({'LatestRequestTest', 'AccountScopeTest', 'ApiContractTest', 'ModelsJsonTest'},
+                         {name.split('.')[-1] for name in p['jvm_tests']})
+        self.assertFalse(p['backend_all'] or p['android_all'] or p['emulator'])
+
     def test_layout_without_existing_unit_suite_compiles_and_leaves_effect_to_user(self):
         p = self.plan(['app/src/main/res/layout/fragment_profile.xml'])
         self.assertTrue(p['android'])
