@@ -101,6 +101,51 @@ class ProtocolTests(unittest.TestCase):
                 with self.assertRaises(ai_config.AIConfigError) as error: protocol.complete(self.config(),[{'role':'user','content':'test'}])
                 self.assertNotIn('personal-synthetic-key',str(error.exception));self.assertNotIn('body-secret',str(error.exception))
 
+    def test_real_sdk_respects_chat_timeouts_without_replaying_on_failure(self):
+        for kind in ("responses", "chat_completions"):
+            for exc, phase, detail in [
+                (httpx.ReadTimeout, "read", "回复超时"),
+                (httpx.ConnectTimeout, "connect", "连接 AI 服务超时"),
+                (httpx.WriteTimeout, "write", "发送到 AI 服务超时"),
+                (httpx.PoolTimeout, "pool", "AI 服务超时"),
+                (httpx.TimeoutException, "unknown", "AI 服务超时"),
+            ]:
+                seen = []
+
+                def handle(request):
+                    seen.append(request.extensions["timeout"])
+                    raise exc("hidden-network-detail", request=request)
+
+                with self.subTest(protocol=kind, phase=phase), \
+                        mock.patch.object(protocol, "http_client", return_value=httpx.Client(transport=httpx.MockTransport(handle))), \
+                        self.assertLogs(protocol.log, "WARNING") as logs, self.assertRaises(ai_config.AIConfigError) as failure:
+                    protocol.complete(self.config(kind), [{"role": "user", "content": "hidden-question"}],
+                                      timeout=protocol.chat_timeout(120))
+                self.assertEqual(seen, [{"read": 120, "connect": 15, "write": 15, "pool": 15}])
+                self.assertEqual((failure.exception.status, failure.exception.code), (502, "ai_connection_failed"))
+                self.assertIn(detail, str(failure.exception))
+                self.assertIn("phase=" + phase, logs.output[0])
+                self.assertIn("elapsed_ms=", logs.output[0])
+                for private in ("hidden-", "api.example.com", "personal-synthetic-key"):
+                    self.assertNotIn(private, str(failure.exception) + "".join(logs.output))
+
+    def test_length_and_provider_timeout_require_explicit_evidence(self):
+        for status, code, expected in [
+            (400, "context_length_exceeded", "长度限制"), (422, "input_too_long", "长度限制"),
+            (413, None, "长度限制"), (400, "invalid_request_error", "接口参数"),
+            (401, "context_length_exceeded", "拒绝"), (429, None, "限流"),
+            (408, None, "响应超时"), (504, None, "响应超时"),
+        ]:
+            def handle(request):
+                return httpx.Response(status, json={"error": {"code": code, "message": "private-error-message"}})
+
+            with self.subTest(status=status, code=code), \
+                    mock.patch.object(protocol, "http_client", return_value=httpx.Client(transport=httpx.MockTransport(handle))), \
+                    self.assertLogs(protocol.log, "WARNING") as logs, self.assertRaises(ai_config.AIConfigError) as failure:
+                protocol.complete(self.config(), [{"role": "user", "content": "hidden-question"}])
+            self.assertIn(expected, str(failure.exception))
+            self.assertNotIn("private-error-message", str(failure.exception) + "".join(logs.output))
+
     def test_malformed_model_output_is_safe(self):
         for response in [NS(choices=[]),NS(choices=[NS(message=NS(content={'secret':'synthetic'},tool_calls=[]))])]:
             with self.assertRaises(ai_config.AIConfigError) as error: protocol.normalize_chat(response)

@@ -187,6 +187,22 @@ class PhotoApiTest(unittest.TestCase):
         self.assertEqual(self.create.call_count, 1)
         self.assertEqual(len(self.history()), 2)
 
+    def test_late_photo_reply_does_not_create_history_or_expose_the_photo(self):
+        with mock.patch.object(ai, "monotonic", return_value=1000) as timer:
+            def delayed(**kwargs):
+                timer.return_value += ai.CHAT_MODEL_SECONDS + 1
+                return say("迟到的合成结果")
+
+            self.create.side_effect = delayed
+            with self.assertLogs(level="WARNING") as logs:
+                response = self.post()
+        self.assertEqual(self.create.call_count, 1)
+        self.assertEqual(self.create.call_args.kwargs["timeout"].read, ai.CHAT_MODEL_SECONDS)
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("回复超时", response.json()["detail"])
+        self.assertNotIn(self.payload["image_base64"], response.text + "".join(logs.output))
+        self.assertEqual(self.history(), [])
+
     def test_model_failure_does_not_echo_request_or_create_history(self):
         secret = "sensitive upstream image " + self.payload["image_base64"]
         self.create.side_effect = RuntimeError(secret)
