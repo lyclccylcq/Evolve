@@ -26,6 +26,28 @@ public final class TrainingPresentation {
         return ex.sets.size() >= targetSets(ex);
     }
 
+    /** 计时动作（包括拉伸）记录一次即完成。进度、结束提示和确认框使用同一个口径。 */
+    static Progress progress(Models.Session session) {
+        int done = 0;
+        for (Models.SessionExercise ex : session.exercises) if (complete(ex)) done++;
+        return new Progress(done, session.exercises.size(), session.isActive());
+    }
+
+    static final class Progress {
+        final int done;
+        final int total;
+        final boolean promptFinish;
+
+        private Progress(int done, int total, boolean active) {
+            this.done = done;
+            this.total = total;
+            promptFinish = active && total > 0 && done == total;
+        }
+
+        int remaining() { return total - done; }
+        int percent() { return total == 0 ? 0 : done * 100 / total; }
+    }
+
     public static Models.SessionExercise focus(List<Models.SessionExercise> source, long preferredId) {
         List<Models.SessionExercise> exercises = ordered(source);
         for (Models.SessionExercise ex : exercises) if (ex.id == preferredId) return ex;

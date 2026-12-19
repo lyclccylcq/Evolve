@@ -2,12 +2,15 @@ package com.example.evolve.data;
 
 import android.app.Activity;
 import android.content.Context;
+import android.view.View;
 import android.widget.Toast;
 
 import androidx.fragment.app.Fragment;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
+
+import java.lang.ref.WeakReference;
 
 import okhttp3.ResponseBody;
 import retrofit2.Call;
@@ -18,17 +21,21 @@ import retrofit2.Response;
 public abstract class ApiCallback<T> implements Callback<T> {
     private final Fragment fragment;
     private final Activity activity;
+    private final WeakReference<View> boundView;
     private final String account;
 
     protected ApiCallback(Fragment fragment) {
         this.fragment = fragment;
         this.activity = null;
+        // 同一个 Fragment 可先后拥有多个 View，旧回调不能操作重建后的界面。
+        this.boundView = new WeakReference<>(fragment.getView());
         this.account = ApiClient.accountKey(fragment.requireContext());
     }
 
     protected ApiCallback(Activity activity) {
         this.fragment = null;
         this.activity = activity;
+        this.boundView = null;
         this.account = ApiClient.accountKey(activity);
     }
 
@@ -47,8 +54,11 @@ public abstract class ApiCallback<T> implements Callback<T> {
 
     private boolean alive() {
         Activity owner = fragment != null ? fragment.getActivity() : activity;
+        if (fragment != null) {
+            View current = fragment.getView();
+            if (!fragment.isAdded() || current == null || current != boundView.get()) return false;
+        }
         return owner != null && !owner.isFinishing() && !owner.isDestroyed()
-                && (fragment == null || (fragment.isAdded() && fragment.getView() != null))
                 && account.equals(ApiClient.accountKey(owner));
     }
 

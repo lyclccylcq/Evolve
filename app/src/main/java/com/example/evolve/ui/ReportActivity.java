@@ -11,7 +11,9 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.evolve.data.Api;
 import com.example.evolve.data.ApiCallback;
+import com.example.evolve.data.AccountScope;
 import com.example.evolve.data.ApiClient;
+import com.example.evolve.data.LatestRequest;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
 import com.example.evolve.databinding.ActivityReportBinding;
@@ -29,12 +31,14 @@ public class ReportActivity extends AppCompatActivity {
     private long reviewJobId;
     private boolean detailsExpanded;
     private boolean foreground;
+    private boolean generating;
+    private final LatestRequest reportRead = new LatestRequest();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable poll = this::load;
 
     public static Intent intent(Context context, long sessionId) {
         return new Intent(context, ReportActivity.class).putExtra(EXTRA_SESSION, sessionId)
-                .putExtra("account_scope", PlanReviewActivity.scope(context));
+                .putExtra("account_scope", AccountScope.forIntent(context));
     }
 
     @Override
@@ -45,7 +49,7 @@ public class ReportActivity extends AppCompatActivity {
         InsetsUtil.apply(b.root, null);
         sessionId = getIntent().getLongExtra(EXTRA_SESSION, -1);
         account = ApiClient.accountKey(this);
-        accountScope = PlanReviewActivity.scope(this);
+        accountScope = AccountScope.forIntent(this);
         String expectedScope = savedInstanceState == null ? getIntent().getStringExtra("account_scope") : savedInstanceState.getString("account_scope");
         if (expectedScope != null && !expectedScope.equals(accountScope)) { finish(); return; }
         detailsExpanded = savedInstanceState != null && savedInstanceState.getBoolean("details_expanded");
@@ -83,6 +87,7 @@ public class ReportActivity extends AppCompatActivity {
 
     @Override protected void onStop() {
         foreground = false;
+        reportRead.cancel();
         handler.removeCallbacks(poll);
         super.onStop();
     }
@@ -110,8 +115,8 @@ public class ReportActivity extends AppCompatActivity {
     }
 
     private void load() {
-        if (!validAccount() || !foreground) return;
-        api().report(sessionId).enqueue(new ApiCallback<Models.Report>(this) {
+        if (!validAccount() || !foreground || generating) return;
+        reportRead.enqueue(api().report(sessionId), new ApiCallback<Models.Report>(this) {
             @Override
             public void onSuccess(Models.Report r) {
                 if ("none".equals(r.status) || "outdated".equals(r.status)) {
@@ -131,9 +136,16 @@ public class ReportActivity extends AppCompatActivity {
     }
 
     private void generate(boolean force) {
-        if (!validAccount()) return;
+        if (!validAccount() || generating) return;
+        handler.removeCallbacks(poll);
+        reportRead.cancel();
+        generating = true;
         showState("pending");
         api().createReport(sessionId, force).enqueue(new ApiCallback<Models.Report>(this) {
+            @Override public void onFinally() {
+                generating = false;
+            }
+
             @Override
             public void onSuccess(Models.Report r) {
                 render(r);

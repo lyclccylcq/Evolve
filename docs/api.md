@@ -2,7 +2,9 @@
 
 [返回项目首页](../README.md) · [开发与部署](development.md)
 
-以下路径均相对后端根地址。接口实现以 [backend/app/main.py](../backend/app/main.py) 为准；本地实例的 `/api/docs` 提供挂载 API 的交互文档，`/docs` 提供外层健康检查、加入与更新接口的文档。照片接口使用手动解析的有界 JSON 请求，具体字段与限制另见 [chat_photo.py](../backend/app/chat_photo.py)。
+以下路径均相对后端根地址。[服务入口](../backend/app/main.py) 负责公开接口、统一认证和业务路由注册。查看 [训练与统计](../backend/app/training_api.py)、[教练与对话](../backend/app/coach_api.py)、[饮食](../backend/app/nutrition_api.py) 的具体实现，或阅读 [1.29 架构说明](architecture.md)。
+
+本地实例的 `/api/docs` 提供业务 API 的交互文档，`/docs` 提供健康检查、加入与更新接口的文档。照片接口使用手动解析的有界 JSON 请求，具体字段与限制见 [chat_photo.py](../backend/app/chat_photo.py)。
 
 ## 认证与日期
 
@@ -34,7 +36,7 @@
 | `POST /api/days/{day}/plan/suggestion` | 发送 `revision` 和 `message`，教练生成一份单日草稿。确认后由客户端调用单日 PUT 保存。 |
 | `POST /api/days/{day}/cancel` | 明确取消当天安排 |
 | `GET /api/sessions` · `GET/DELETE /api/sessions/{id}` | 查看或删除训练记录 |
-| `POST /api/sessions/{id}/finish` | 完成训练，保存实际表现并安排后台复盘 |
+| `POST /api/sessions/{id}/finish` | 完成训练，保存实际表现并安排后台生成教练点评 |
 | `POST /api/sessions/{id}/exercises` · `DELETE /api/exercises/{id}` | 添加或删除动作 |
 | `POST /api/exercises/{id}/sets` · `DELETE /api/sets/{id}` | 记录或删除一组，按动作类型记录次数或时长 |
 | `GET/POST /api/sessions/{id}/report` · `GET /api/reports` | 查看、生成或重新生成训练报告 |

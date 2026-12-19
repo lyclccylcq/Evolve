@@ -16,7 +16,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 
-from . import clock, plan_constraints, services as svc
+from . import clock, nutrition, plan_constraints, services as svc, workout
 
 log = logging.getLogger("evolve.agent")
 
@@ -411,7 +411,7 @@ def _row_targets(row: dict) -> tuple:
 
 
 def _want_targets(ex: dict) -> tuple:
-    return _norm_targets(svc._targets(ex))
+    return _norm_targets(workout.targets(ex))
 
 
 def _session_rows(session: dict) -> list:
@@ -426,7 +426,7 @@ def _expectation(tool: str, args: dict, before):
         days = copy.deepcopy(args["days"])
         for d in days:
             d.setdefault("exercises", [])
-        return svc._clean_days(days)
+        return workout.clean_days(days)
     if tool == "update_program_day":
         program = before
         if not program or not 0 <= args["day_index"] < len(program["days"]):
@@ -437,7 +437,7 @@ def _expectation(tool: str, args: dict, before):
         if svc.is_weekly(program):
             day.setdefault("type", program["days"][args["day_index"]].get("type", "strength"))
         days[args["day_index"]] = day
-        return svc._clean_days(days)
+        return workout.clean_days(days)
     if tool == "set_today_session":
         active = before[0] if before else None
         program = svc.get_active_program()
@@ -446,7 +446,7 @@ def _expectation(tool: str, args: dict, before):
         # 执行前记录过的每一组都必须还在
         logged = [e for e in active["exercises"] if e["sets"]] if active else []
         moves = plan_constraints.planned_moves(args)
-        kept, matched = svc.match_logged(logged, moves)
+        kept, matched = workout.match_logged(logged, moves)
         rows = _session_rows({"exercises": kept})
         for ex, row in zip(moves, matched):
             rows.append((ex["name"], _want_targets(ex), _session_rows({"exercises": [row]})[0][2] if row else []))
@@ -470,8 +470,8 @@ def _changed_fields_ok(row: dict, before: dict | None, wanted: dict, columns: di
 
 _EXERCISE_COLUMNS = {"name": "name", "sets": "target_sets", "reps": "target_reps", "weight": "target_weight",
                      "rest_sec": "rest_sec", "notes": "notes", "kind": "kind"}
-_MEAL_COLUMNS = {k: k for k in svc.MEAL_FIELDS}
-_MACROS = {"calories", "protein_g", "carbs_g", "fat_g"}
+_MEAL_COLUMNS = {k: k for k in nutrition.MEAL_FIELDS}
+_MACROS = set(nutrition.MACROS)
 
 
 def _verify(tool: str, args: dict, result, before, expect, produced: dict) -> str:

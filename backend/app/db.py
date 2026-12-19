@@ -15,6 +15,20 @@ DB_PATH = os.environ.get(
 _current: ContextVar[str] = ContextVar("evolve_db", default=DB_PATH)
 
 
+class NotFound(Exception):
+    pass
+
+
+class Conflict(Exception):
+    pass
+
+
+def write_lock(conn) -> None:
+    """立即拿到数据库写锁，之后的「先查再写」在同一个事务里完成"""
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+
+
 def use(path: str) -> None:
     """之后这个请求（包括它的后台任务）里的 connect() 都连到 path"""
     _current.set(path)
@@ -240,6 +254,47 @@ CREATE TABLE IF NOT EXISTS app_setting (
 );
 """
 
+COACH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS coach_job (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ kind TEXT NOT NULL,
+ source_id INTEGER NOT NULL DEFAULT 0,
+ event_key TEXT NOT NULL,
+ input_hash TEXT NOT NULL,
+ snapshot TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'queued',
+ attempts INTEGER NOT NULL DEFAULT 0,
+ available_at REAL NOT NULL,
+ lease_until REAL NOT NULL DEFAULT 0,
+ claim_token TEXT NOT NULL DEFAULT '',
+ manual INTEGER NOT NULL DEFAULT 0,
+ trigger TEXT NOT NULL,
+ result TEXT NOT NULL DEFAULT '{}',
+ error TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ updated_at REAL NOT NULL DEFAULT 0,
+ UNIQUE(kind, source_id, input_hash, event_key)
+);
+CREATE INDEX IF NOT EXISTS idx_coach_job_pending ON coach_job(status, available_at);
+CREATE TABLE IF NOT EXISTS coach_plan_version (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ job_id INTEGER NOT NULL UNIQUE,
+ event_key TEXT NOT NULL UNIQUE,
+ evidence_key TEXT UNIQUE,
+ program_id INTEGER NOT NULL,
+ before_plan TEXT NOT NULL,
+ after_plan TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'applied',
+ created_at TEXT NOT NULL,
+ undone_at TEXT
+);
+CREATE TABLE IF NOT EXISTS coach_usage (
+ date TEXT PRIMARY KEY,
+ calls INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+
 # 旧数据库升级：给已有表补列
 MIGRATIONS = {
     "coach_job": {
@@ -251,7 +306,7 @@ MIGRATIONS = {
         "stretch_minutes": "INTEGER NOT NULL DEFAULT 0",
     },
     "session_exercise": {
-        # warmup 热身 | strength 力量 | core 核心 | cardio 有氧
+        # warmup 热身 | strength 力量 | core 核心 | cardio 有氧 | stretch 拉伸
         "kind": "TEXT NOT NULL DEFAULT 'strength'",
         # 按周计划原样复制时的处方签名（见 training_review.template_sig）；教练改过、临时加的动作为空
         "prescription_sig": "TEXT",
@@ -276,9 +331,8 @@ MIGRATIONS = {
 def init_db() -> set[str]:
     """建表并补列，返回这次新加的列（"表.列"），用于只执行一次的数据回填"""
     added: set[str] = set()
-    from .coach_review import SCHEMA as review_schema
     with connect() as conn:
-        conn.executescript(SCHEMA + review_schema)
+        conn.executescript(SCHEMA + COACH_SCHEMA)
         for table, columns in MIGRATIONS.items():
             existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
             for name, decl in columns.items():
@@ -305,3 +359,13 @@ def connect():
         conn.commit()
     finally:
         conn.close()
+
+
+@contextmanager
+def read_snapshot():
+    """同一请求中用多条 SELECT 构造一个结果时，让它们看到同一版数据。
+    已持有写事务的调用者应直接传现有连接，避免跨连接读取尚未提交的内容。
+    """
+    with connect() as conn:
+        conn.execute("BEGIN")
+        yield conn

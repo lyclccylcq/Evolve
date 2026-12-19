@@ -1,6 +1,6 @@
 # 开发与部署指南
 
-[返回项目首页](../README.md) · [API 参考](api.md) · [版本记录](../CHANGELOG.md)
+[返回项目首页](../README.md) · [架构与重构说明](architecture.md) · [API 参考](api.md) · [版本记录](../CHANGELOG.md)
 
 本文面向开发者和实例维护者。普通使用者安装正式 APK 后，可通过邀请码加入或原访问口令登录，AI 功能需在 App 内填写个人 API，手动训练不需要。
 

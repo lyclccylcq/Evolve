@@ -3,21 +3,34 @@ import calendar
 import hashlib
 import json
 import math
-import re
 import time
-from datetime import date, timedelta, timezone
+from datetime import date, timedelta
 from typing import Any
 
-from . import clock, equipment, plan_constraints
-from .db import connect
+from . import clock, plan_constraints, profile_store, review_queue, training_review
+from .db import Conflict, NotFound, connect, read_snapshot, write_lock as _write_lock
 
-
-class NotFound(Exception):
-    pass
-
-
-class Conflict(Exception):
-    pass
+# 兼容已有调用方。独立的数据访问模块不依赖本服务，也不自行触发复评或模型调用。
+from .chat_store import add_chat_exchange, add_chat_message, chat_history, clear_chat, is_daily_thread
+from .nutrition import (
+    MEAL_FIELDS, add_meal, delete_meal, diet_plan_row, get_diet_plan, get_meal, list_meals,
+    meal_totals, meals_between, set_diet_plan, update_meal,
+)
+from .profile_store import (
+    current_equipment, equipment_change, get_equipment_ids, get_profile, get_setting,
+    parse_weight_kg as _to_float, set_setting, weight_history,
+)
+from .session_reader import (
+    RECENT_FINISH_HOURS, exercise_history, get_active_session, get_current_session,
+    get_session, list_sessions, recent_days, sessions_between,
+)
+from .strength import (
+    backfill_strength, delete_strength, get_strength, list_strength, set_strength, upsert as _upsert_strength,
+)
+from .workout import (
+    DAY_TYPES, KINDS, TIMED_KINDS, is_weekly, clean_day_name, clean_days as _clean_days, estimate_1rm, has_logged_stretch,
+    infer_kind, kind_of as _kind_of, match_logged, session_minutes, targets as _targets, top_set,
+)
 
 
 def today() -> str:
@@ -25,69 +38,12 @@ def today() -> str:
     return clock.today().isoformat()
 
 
-# ---------- 设置 ----------
-
-def get_setting(key: str) -> str | None:
-    with connect() as conn:
-        row = conn.execute("SELECT value FROM app_setting WHERE key = ?", (key,)).fetchone()
-    return row["value"] if row else None
-
-
-def set_setting(key: str, value: str) -> None:
-    with connect() as conn:
-        conn.execute(
-            "INSERT INTO app_setting (key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE value != excluded.value",
-            (key, value),
-        )
-
-
-# ---------- 个人资料 ----------
-
-def get_profile() -> dict:
-    with connect() as conn:
-        row = conn.execute("SELECT data FROM profile WHERE id = 1").fetchone()
-    return json.loads(row["data"]) if row else {}
-
-
 def update_profile(patch: dict) -> dict:
-    profile = get_profile()
-    for key, value in patch.items():
-        if value is None or value == "":
-            profile.pop(key, None)
-        else:
-            profile[key] = value
     with connect() as conn:
-        conn.execute(
-            "INSERT INTO profile (id, data) VALUES (1, ?) "
-            "ON CONFLICT(id) DO UPDATE SET data = excluded.data",
-            (json.dumps(profile, ensure_ascii=False),),
-        )
-        weight = _to_float(patch.get("weight_kg"))
-        if weight:
-            conn.execute(
-                "INSERT INTO body_weight (date, weight) VALUES (?, ?) "
-                "ON CONFLICT(date) DO UPDATE SET weight = excluded.weight",
-                (today(), weight),
-            )
-        from . import coach_review
-        coach_review.queue_plan(conn, "equipment" if "equipment" in patch else "profile")
-    return profile
-
-
-def _to_float(value) -> float | None:
-    try:
-        return float(str(value).lower().replace("kg", "").strip())
-    except (TypeError, ValueError):
-        return None
-
-
-def weight_history(limit: int = 10) -> list[dict]:
-    with connect() as conn:
-        rows = conn.execute(
-            "SELECT date, weight FROM body_weight ORDER BY date DESC LIMIT ?", (limit,)
-        ).fetchall()
-    return [dict(r) for r in reversed(rows)]
+        _write_lock(conn)
+        profile = profile_store.apply_patch(conn, patch)
+        review_queue.queue_plan(conn, "equipment" if "equipment" in patch else "profile")
+        return profile
 
 
 # ---------- 训练规划 ----------
@@ -104,27 +60,6 @@ def _active_program(conn) -> dict | None:
     program = dict(row)
     program["days"] = json.loads(program["days"])
     return program
-
-
-# 「上肢A（胸+三头）」「下肢 2」这类名称里跟在中文后面的字母 / 数字编号
-_DAY_CODE = re.compile(r"(?<=[\u4e00-\u9fff])\s*[A-Za-z0-9](?=\s*(?:[（(]|$))")
-
-
-def clean_day_name(name: str) -> str:
-    """去掉训练日名称里的 A/B、1/2 编号：「上肢A（胸+三头）」→「上肢（胸+三头）」"""
-    return _DAY_CODE.sub("", name).strip()
-
-
-def _clean_days(days: list[dict]) -> list[dict]:
-    """去掉编号。原本不同的两天去掉编号后重名（例如「上肢A」「上肢B」都变成「上肢」）时保留原名，
-    开始训练前由 AI 改成描述性名称；原本就同名的（例如两个「有氧」日）不算冲突"""
-    originals: dict[str, set[str]] = {}
-    for d in days:
-        originals.setdefault(clean_day_name(d["name"]), set()).add(d["name"])
-    return [
-        {**d, "name": n} if len(originals[n]) == 1 else d
-        for d, n in ((d, clean_day_name(d["name"])) for d in days)
-    ]
 
 
 def normalize_program_names() -> None:
@@ -144,17 +79,9 @@ def normalize_program_names() -> None:
 
 
 WEEKDAY_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
-# strength 力量日（含热身、核心、有氧）/ cardio 有氧日（不练力量）/ rest 休息日
-DAY_TYPES = ("strength", "cardio", "rest")
-
-
 def today_index() -> int:
     """周计划里今天是第几天：周一 0 … 周日 6"""
     return clock.today().weekday()
-
-
-def is_weekly(program: dict | None) -> bool:
-    return bool(program) and len(program["days"]) == 7 and all(d.get("type") in DAY_TYPES for d in program["days"])
 
 
 def _check_day(day: dict) -> None:
@@ -275,20 +202,18 @@ def _read_day_plan(conn, day: str) -> dict:
     elif row:
         plan = plan_constraints.with_stretches(json.loads(row["plan"]))
     else:
-        from .training_review import prescribe, weekly_view
-        program = weekly_view(_active_program(conn))
+        program = training_review.weekly_view(_active_program(conn))
         if program:
             template = program["days"][date.fromisoformat(day).weekday()]
             if day == today() and template.get("exercises"):
                 # 编辑今天时，初始重量应与点「开始」实际采用的下次目标一致。
-                template = {**template, "exercises": prescribe(program, template)}
+                template = {**template, "exercises": training_review.prescribe(program, template, conn=conn)}
             plan = _template_day(template)
         else:
             plan = _empty_day()
     result = {"date": day, "day": plan, "custom": bool(row), "cancelled": bool(cancelled),
               "session_status": session["status"] if session else None}
-    profile = conn.execute("SELECT data FROM profile WHERE id=1").fetchone()
-    person = json.loads(profile["data"]) if profile else {}
+    person = get_profile(conn)
     gear = current_equipment(conn, person)
     # A venue edit while a draft is open also invalidates its equipment assumptions.
     content = json.dumps([result, gear, person.get("equipment"), person.get("session_minutes")], sort_keys=True).encode()
@@ -308,8 +233,7 @@ def _read_day_plan(conn, day: str) -> dict:
 
 
 def get_day_plan(day: str) -> dict:
-    with connect() as conn:
-        conn.execute("BEGIN")
+    with read_snapshot() as conn:
         return _read_day_plan(conn, clock.parse_day(day))
 
 
@@ -454,12 +378,6 @@ def _clear_override(conn, day: str) -> bool:
     return conn.execute("DELETE FROM day_override WHERE date = ?", (day,)).rowcount > 0
 
 
-def _write_lock(conn) -> None:
-    """立即拿到数据库写锁，之后的「先查再写」在同一个事务里完成"""
-    if not conn.in_transaction:
-        conn.execute("BEGIN IMMEDIATE")
-
-
 def _require_open(conn, session_id: int) -> None:
     """取消了的训练不能再记录（记进去也会被历史和统计过滤掉，等于丢了）"""
     row = conn.execute("SELECT status, date FROM session WHERE id = ?", (session_id,)).fetchone()
@@ -468,86 +386,6 @@ def _require_open(conn, session_id: int) -> None:
 
 
 # ---------- 训练记录 ----------
-
-def get_session(session_id: int) -> dict:
-    with connect() as conn:
-        row = conn.execute("SELECT * FROM session WHERE id = ?", (session_id,)).fetchone()
-        if not row:
-            raise NotFound(f"训练 {session_id} 不存在")
-        session = dict(row)
-        exercises = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT * FROM session_exercise WHERE session_id = ? ORDER BY position, id",
-                (session_id,),
-            )
-        ]
-        for ex in exercises:
-            ex["sets"] = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT id, weight, reps, rpe, created_at FROM set_log "
-                    "WHERE exercise_id = ? ORDER BY id",
-                    (ex["id"],),
-                )
-            ]
-    session["exercises"] = exercises
-    session["minutes"] = session_minutes(session)
-    # 1.27 会按此字段额外询问时长。只有旧训练还需要单独填写。
-    session["planned_stretch_minutes"] = 5 if exercises and not any(
-        plan_constraints.is_stretch(e) for e in exercises) else 0
-    report = get_report(session_id)
-    session["report_status"] = report["status"] if report else "none"
-    return session
-
-
-def session_minutes(session: dict) -> int:
-    """训练时长：力量和核心按组的记录时间跨度估算（时间戳不可靠时按每组 2.5 分钟），热身和有氧直接加上记录的分钟数。
-    点了「完成训练」之后补记的组不拉长时间跨度。"""
-    # 时间戳先转成绝对时间再比较、相减：新旧格式混在一起、中途换了时区也不会算错
-    finished = clock.parse_instant(session.get("finished_at"))
-    timed = sum(st["reps"] for ex in session["exercises"] if ex.get("kind") in TIMED_KINDS for st in ex["sets"])
-    sets = [st for ex in session["exercises"] if ex.get("kind") not in TIMED_KINDS for st in ex["sets"]]
-    instants = (clock.parse_instant(st["created_at"]) for st in sets)
-    times = sorted(t for t in instants if t and (not finished or t <= finished))
-    span = 0.0
-    if len(times) > 1:
-        span = (times[-1] - times[0]).total_seconds() / 60 + 3
-    legacy = 0 if has_logged_stretch(session) else session.get("stretch_minutes") or 0
-    return round(max(span, len(sets) * 2.5) + timed) + legacy
-
-
-def has_logged_stretch(session):
-    return any(e.get("kind") == "stretch" and e["sets"] for e in session["exercises"])
-
-
-# 完成后多久内训练页仍显示这次训练（方便补记、看报告）
-RECENT_FINISH_HOURS = 16
-
-
-def get_active_session() -> dict | None:
-    """进行中的训练，不管是哪天开始的（夜里练到第二天也还是同一次）"""
-    with connect() as conn:
-        row = conn.execute("SELECT id FROM session WHERE status = 'active' ORDER BY id DESC LIMIT 1").fetchone()
-    return get_session(row["id"]) if row else None
-
-
-def get_current_session() -> dict | None:
-    """训练页显示的训练：进行中的；没有的话，最近刚完成的那次"""
-    active = get_active_session()
-    if active:
-        return active
-    # finished_at 新旧格式不同（带偏移 / 服务器本地时间），不能按字符串比较：转成绝对时间再比
-    # 先换成 UTC 再减：带时区的本地时间直接相减是按墙上时间算的，跨夏令时会差一小时
-    since = clock.now().astimezone(timezone.utc) - timedelta(hours=RECENT_FINISH_HOURS)
-    with connect() as conn:
-        rows = conn.execute(
-            "SELECT id, finished_at FROM session WHERE status = 'done' AND finished_at IS NOT NULL "
-            "ORDER BY id DESC LIMIT 50"
-        ).fetchall()
-    recent = [(t, r["id"]) for r in rows if (t := clock.parse_instant(r["finished_at"])) and t >= since]
-    return get_session(max(recent)[1]) if recent else None
-
 
 def create_session(
     title: str,
@@ -638,59 +476,6 @@ def replan_session(session_id: int, title: str, exercises: list[dict], notes: st
     return get_session(session_id)
 
 
-def match_logged(logged: list[dict], exercises: list[dict]) -> tuple[list[dict], list[dict | None]]:
-    """新安排里的每个动作按名称对应一个已经记录过的动作（同名的按顺序一一对应，一个已记录的动作只对应一次）。
-    返回 (没有对应上、原样保留的已记录动作, 新安排每个动作对应的已记录动作或 None)。已记录的动作一个都不丢"""
-    free = list(logged)
-    matched = []
-    for ex in exercises:
-        row = next((r for r in free if r["name"] == ex["name"]), None)
-        if row is not None:
-            free.remove(row)
-        matched.append(row)
-    return free, matched
-
-
-# 一次训练里的四类内容，按这个顺序做
-KINDS = ("warmup", "strength", "core", "cardio", "stretch")
-# 计时动作每条记录的 reps 是分钟，不计入力量数据和肌群统计
-TIMED_KINDS = ("warmup", "cardio", "stretch")
-
-_KIND_KEYWORDS = {
-    "warmup": ("热身", "激活", "动态拉伸", "关节活动", "开合跳", "慢骑热身"),
-    "cardio": ("跑步机", "椭圆机", "动感单车", "单车", "划船机", "爬楼", "风阻", "快走", "慢跑",
-               "跳绳", "有氧", "HIIT", "游泳", "骑行"),
-    "core": ("卷腹", "平板支撑", "健腹轮", "举腿", "死虫", "鸟狗", "俄罗斯转体", "侧桥", "核心", "腹",
-             "悬垂抬腿", "登山跑", "帕洛夫"),
-}
-
-
-def infer_kind(name: str) -> str:
-    """AI 没写类型时按名称判断，旧的规划模板也靠这个归类"""
-    for kind in ("warmup", "cardio", "core"):
-        if any(k in name for k in _KIND_KEYWORDS[kind]):
-            return kind
-    return "strength"
-
-
-def _kind_of(ex: dict) -> str:
-    kind = ex.get("kind")
-    return kind if kind in KINDS else infer_kind(ex["name"])
-
-
-def _targets(ex: dict) -> tuple:
-    """(target_sets, target_reps, target_weight, rest_sec, notes, kind)，没写的按类型给默认值"""
-    kind = _kind_of(ex)
-    return (
-        int(ex.get("sets") or (1 if kind in TIMED_KINDS else 3)),
-        str(ex.get("reps") or ""),
-        float(ex.get("weight") or 0),
-        int(ex["rest_sec"] if ex.get("rest_sec") not in (None, "") else (0 if kind in TIMED_KINDS else 90)),
-        ex.get("notes") or "",
-        kind,
-    )
-
-
 def _insert_exercise(conn, session_id: int, position: int, ex: dict) -> int:
     if ex.get("kind") == "stretch":
         plan_constraints.check_stretches([ex])
@@ -715,8 +500,7 @@ def _touch(conn, session_id: int) -> None:
             "UPDATE session_report SET status = 'outdated' WHERE session_id = ? AND status = 'ready'",
             (session_id,),
         )
-        from . import coach_review
-        coach_review.queue_report(conn, session_id, "correction")
+        review_queue.queue_report(conn, session_id, "correction")
 
 
 def add_exercise(session_id: int, ex: dict, position: int | None = None) -> dict:
@@ -849,8 +633,7 @@ def finish_session(session_id: int, notes: str | None = None, stretch_minutes: i
             "stretch_minutes = COALESCE(?, stretch_minutes) WHERE id = ?",
             (clock.stamp(), notes, stretch_minutes, session_id),
         )
-        from . import coach_review
-        coach_review.queue_report(conn, session_id)
+        review_queue.queue_report(conn, session_id)
     return get_session(session_id)
 
 
@@ -864,55 +647,7 @@ def delete_session(session_id: int) -> None:
         _write_lock(conn)
         conn.execute("DELETE FROM session WHERE id = ?", (session_id,))
         conn.execute("DELETE FROM chat_message WHERE thread = ?", (f"session-{session_id}",))
-        from . import coach_review
-        coach_review.after_delete(conn, session_id)
-
-
-def list_sessions(limit: int = 30) -> list[dict]:
-    with connect() as conn:
-        ids = [
-            r["id"]
-            for r in conn.execute(
-                "SELECT id FROM session WHERE status != 'cancelled' ORDER BY date DESC, id DESC LIMIT ?", (limit,))
-        ]
-    return [get_session(i) for i in ids]
-
-
-def sessions_between(start: str, end: str) -> list[dict]:
-    with connect() as conn:
-        ids = [
-            r["id"]
-            for r in conn.execute(
-                "SELECT id FROM session WHERE date BETWEEN ? AND ? AND status != 'cancelled' "
-                "ORDER BY date DESC, id DESC",
-                (start, end),
-            )
-        ]
-    return [get_session(i) for i in ids]
-
-
-def exercise_history(name: str, limit: int = 5) -> list[dict]:
-    """某个动作最近几次训练的实际完成情况，用于渐进超负荷。"""
-    with connect() as conn:
-        rows = conn.execute(
-            "SELECT e.id, s.date, e.target_sets, e.target_reps, e.target_weight "
-            "FROM session_exercise e JOIN session s ON s.id = e.session_id "
-            "WHERE e.name = ? ORDER BY s.date DESC, s.id DESC LIMIT ?",
-            (name, limit),
-        ).fetchall()
-        result = []
-        for r in rows:
-            sets = conn.execute(
-                "SELECT weight, reps, rpe FROM set_log WHERE exercise_id = ? ORDER BY id", (r["id"],)
-            ).fetchall()
-            result.append(
-                {
-                    "date": r["date"],
-                    "target": f"{r['target_sets']}x{r['target_reps']} @ {r['target_weight']}kg",
-                    "done": [dict(s) for s in sets],
-                }
-            )
-    return result
+        review_queue.after_delete(conn, session_id)
 
 
 # ---------- 训练报告 ----------
@@ -956,44 +691,6 @@ def list_reports(limit: int = 10) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-# ---------- 力量数据 ----------
-
-def estimate_1rm(weight: float, reps: int) -> float:
-    """Epley 公式；次数太多时估算不准，不参与计算"""
-    if weight <= 0 or reps <= 0 or reps > 12:
-        return 0
-    return weight if reps == 1 else weight * (1 + reps / 30)
-
-
-def top_set(sets: list[dict]) -> tuple[float, int] | None:
-    """一个动作里最有代表性的一组：重量最大，同重量取次数最多"""
-    if not sets:
-        return None
-    best = max(sets, key=lambda s: (s["weight"], s["reps"]))
-    return best["weight"], best["reps"]
-
-
-def _upsert_strength(conn, exercise: str, weight: float, reps: int, source: str, day: str,
-                     note: str | None = None) -> None:
-    row = conn.execute("SELECT * FROM strength WHERE exercise = ?", (exercise,)).fetchone()
-    if row and row["date"] > day:
-        return  # 已经有更新的数据，不用旧训练覆盖
-    if row and row["date"] < day and (row["weight"], row["reps"]) != (weight, reps):
-        prev = (row["weight"], row["reps"])
-    elif row:
-        # 同一天重复更新（例如训练完成后又补了一组）不改变「上次」
-        prev = (row["prev_weight"], row["prev_reps"])
-    else:
-        prev = (None, None)
-    conn.execute(
-        "INSERT INTO strength (exercise, weight, reps, prev_weight, prev_reps, source, date, note) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(exercise) DO UPDATE SET "
-        "weight = excluded.weight, reps = excluded.reps, prev_weight = excluded.prev_weight, "
-        "prev_reps = excluded.prev_reps, source = excluded.source, date = excluded.date, note = excluded.note",
-        (exercise, weight, reps, *prev, source, day, note if note is not None else (row["note"] if row else "")),
-    )
-
-
 def backfill_kinds() -> None:
     """升级时给已有动作按名称补上类型（旧数据都默认是力量）"""
     with connect() as conn:
@@ -1004,97 +701,25 @@ def backfill_kinds() -> None:
                 conn.execute("UPDATE session_exercise SET kind = ? WHERE id = ?", (kind, r["id"]))
 
 
-def backfill_strength() -> None:
-    """升级后第一次启动：用已完成的历史训练补齐还没有力量数据的动作"""
-    with connect() as conn:
-        known = {r["exercise"] for r in conn.execute("SELECT exercise FROM strength")}
-        ids = [r["id"] for r in conn.execute(
-            "SELECT id FROM session WHERE status = 'done' ORDER BY date, id")]
-    for session_id in ids:
-        session = get_session(session_id)
-        with connect() as conn:
-            for ex in session["exercises"]:
-                best = top_set(ex["sets"]) if ex.get("kind") not in TIMED_KINDS else None
-                if best and ex["name"] not in known:
-                    _upsert_strength(conn, ex["name"], best[0], best[1], "session", session["date"])
-
-
-def list_strength() -> list[dict]:
-    with connect() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM strength ORDER BY date DESC, exercise")]
-        best: dict[str, float] = {}
-        for r in conn.execute(
-            "SELECT e.name, l.weight, l.reps FROM set_log l JOIN session_exercise e ON e.id = l.exercise_id"
-        ):
-            best[r["name"]] = max(best.get(r["name"], 0), estimate_1rm(r["weight"], r["reps"]))
-    for r in rows:
-        current = estimate_1rm(r["weight"], r["reps"])
-        r["estimated_1rm"] = round(current, 1)
-        r["best_1rm"] = round(max(current, best.get(r["exercise"], 0)), 1)
-    return rows
-
-
-def set_strength(exercise: str, weight: float, reps: int, note: str = "") -> None:
-    with connect() as conn:
-        _upsert_strength(conn, exercise.strip(), weight, reps, "manual", today(), note or "")
-
-
-def delete_strength(exercise: str) -> None:
-    with connect() as conn:
-        conn.execute("DELETE FROM strength WHERE exercise = ?", (exercise,))
-
-
 # ---------- 器材 ----------
 
-def get_equipment_ids() -> list[str]:
-    with connect() as conn:
-        return [r["id"] for r in conn.execute("SELECT id FROM equipment_owned")]
-
-
-def current_equipment(conn=None, profile=None) -> list[str] | None:
-    if conn is None:
-        with connect() as opened:
-            opened.execute("BEGIN")
-            row = opened.execute("SELECT data FROM profile WHERE id=1").fetchone()
-            return current_equipment(opened, json.loads(row["data"]) if row else {})
-    ids = [r["id"] for r in conn.execute("SELECT id FROM equipment_owned")]
-    configured = conn.execute("SELECT 1 FROM app_setting WHERE key='equipment_configured'").fetchone()
-    return equipment.current(ids, profile.get("equipment", ""), bool(configured))
-
-
-def equipment_change(conn=None):
-    """Last inventory edit, kept separately from the list of currently usable items."""
-    if conn is None:
-        with connect() as opened:
-            return equipment_change(opened)
-    row = conn.execute("SELECT value FROM app_setting WHERE key='equipment_change'").fetchone()
-    return json.loads(row["value"]) if row else {}
+def _save_equipment(conn, ids: list[str]) -> list[str]:
+    profile_store.replace_equipment(conn, ids)
+    review_queue.queue_plan(conn, "equipment")
+    return get_equipment_ids(conn)
 
 
 def set_equipment(ids: list[str]) -> list[str]:
-    from .equipment import BY_ID
-    unknown = [i for i in ids if i not in BY_ID]
-    if unknown:
-        raise ValueError(f"未知的器材 {unknown}")
     with connect() as conn:
         _write_lock(conn)
-        before = {r["id"] for r in conn.execute("SELECT id FROM equipment_owned")}
-        after = set(ids)
-        if before != after:
-            change = {"date": today(), "added": sorted(after - before), "removed": sorted(before - after)}
-            conn.execute("INSERT INTO app_setting(key,value) VALUES ('equipment_change',?) "
-                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(change),))
-        conn.execute("DELETE FROM equipment_owned")
-        conn.execute("INSERT OR IGNORE INTO app_setting(key,value) VALUES ('equipment_configured','1')")
-        conn.executemany("INSERT OR IGNORE INTO equipment_owned (id) VALUES (?)", [(i,) for i in ids])
-        from . import coach_review
-        coach_review.queue_plan(conn, "equipment")
-    return get_equipment_ids()
+        return _save_equipment(conn, ids)
 
 
 def update_equipment(add: list[str], remove: list[str]) -> list[str]:
-    current = set(get_equipment_ids())
-    return set_equipment(sorted((current | set(add)) - set(remove)))
+    with connect() as conn:
+        _write_lock(conn)
+        current = set(get_equipment_ids(conn))
+        return _save_equipment(conn, sorted((current | set(add)) - set(remove)))
 
 
 # ---------- AI 次数 ----------
@@ -1144,172 +769,7 @@ def reset(scope: str) -> None:
             conn.execute("UPDATE session_report SET status='outdated',coach_job_id=NULL WHERE coach_job_id IS NOT NULL")
 
 
-# ---------- 饮食 ----------
-
-def get_diet_plan() -> dict | None:
-    with connect() as conn:
-        row = conn.execute(
-            "SELECT data FROM diet_plan WHERE active = 1 ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-    return json.loads(row["data"]) if row else None
-
-
-def set_diet_plan(plan: dict) -> dict:
-    with connect() as conn:
-        conn.execute("UPDATE diet_plan SET active = 0")
-        conn.execute(
-            "INSERT INTO diet_plan (data) VALUES (?)", (json.dumps(plan, ensure_ascii=False),)
-        )
-    return plan
-
-
-def list_meals(day: str) -> list[dict]:
-    with connect() as conn:
-        return [
-            dict(r)
-            for r in conn.execute("SELECT * FROM meal_log WHERE date = ? ORDER BY id", (day,))
-        ]
-
-
-def add_meal(meal: dict) -> dict:
-    values = (
-        date.fromisoformat(meal["date"]).isoformat() if meal.get("date") else today(),
-        meal["meal"], meal["description"],
-        *(float(meal.get(key) or 0) for key in ("calories", "protein_g", "carbs_g", "fat_g")),
-    )
-    if any(not math.isfinite(value) or value < 0 for value in values[3:]):
-        raise ValueError("营养数值须为非负有限数")
-    request_id = meal.get("request_id")
-    if request_id is not None and (not isinstance(request_id, str)
-                                  or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", request_id)):
-        raise ValueError("记餐请求标识无效")
-    fingerprint = hashlib.sha256(json.dumps(values, ensure_ascii=False, allow_nan=False).encode()).hexdigest()
-    with connect() as conn:
-        if request_id:
-            # Serialize lookup + meal insert + ledger insert in one transaction.
-            conn.execute("BEGIN IMMEDIATE")
-            previous = conn.execute("SELECT * FROM meal_submission WHERE request_id = ?", (request_id,)).fetchone()
-            if previous:
-                if previous["fingerprint"] != fingerprint:
-                    raise Conflict("这次记餐的内容已变化，请返回饮食页核对")
-                row = conn.execute("SELECT * FROM meal_log WHERE id = ?", (previous["meal_id"],)).fetchone()
-                if row is None:
-                    raise Conflict("这条饮食记录已删除，请返回饮食页核对")
-                return dict(row)
-        cur = conn.execute(
-            "INSERT INTO meal_log (date, meal, description, calories, protein_g, carbs_g, fat_g) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)", values,
-        )
-        if request_id:
-            conn.execute("INSERT INTO meal_submission (request_id, fingerprint, meal_id) VALUES (?, ?, ?)",
-                         (request_id, fingerprint, cur.lastrowid))
-        row = conn.execute("SELECT * FROM meal_log WHERE id = ?", (cur.lastrowid,)).fetchone()
-    return dict(row)
-
-
-def meals_between(start: str, end: str) -> list[dict]:
-    with connect() as conn:
-        return [
-            dict(r)
-            for r in conn.execute(
-                "SELECT * FROM meal_log WHERE date BETWEEN ? AND ? ORDER BY date, id", (start, end)
-            )
-        ]
-
-
-MEAL_FIELDS = ("date", "meal", "description", "calories", "protein_g", "carbs_g", "fat_g")
-
-
-def update_meal(meal_id: int, fields: dict) -> dict:
-    """修改一条已有的饮食记录（可以改日期），只改传入的字段。"""
-    fields = {k: v for k, v in fields.items() if k in MEAL_FIELDS and v is not None}
-    if "date" in fields:
-        fields["date"] = date.fromisoformat(fields["date"]).isoformat()
-    for k in ("calories", "protein_g", "carbs_g", "fat_g"):
-        if k in fields:
-            fields[k] = float(fields[k])
-    with connect() as conn:
-        if fields:
-            sets = ", ".join(f"{k} = ?" for k in fields)
-            conn.execute(f"UPDATE meal_log SET {sets} WHERE id = ?", (*fields.values(), meal_id))
-        row = conn.execute("SELECT * FROM meal_log WHERE id = ?", (meal_id,)).fetchone()
-    if row is None:
-        raise NotFound(f"饮食记录 {meal_id} 不存在")
-    return dict(row)
-
-
-def delete_meal(meal_id: int) -> None:
-    with connect() as conn:
-        cur = conn.execute("DELETE FROM meal_log WHERE id = ?", (meal_id,))
-    if cur.rowcount == 0:
-        raise NotFound(f"饮食记录 {meal_id} 不存在")
-
-
-def meal_totals(meals: list[dict]) -> dict[str, float]:
-    keys = ("calories", "protein_g", "carbs_g", "fat_g")
-    return {k: round(sum(m[k] for m in meals), 1) for k in keys}
-
-
-# ---------- 聊天记录 ----------
-
-# 日常对话（"coach"）按业务日期分开：每天从头开始，以前的记录保留但不再显示、不再发给 AI；
-# 训练中的对话（"session-<id>"）跟着那次训练，跨过午夜也是同一段
-
-def is_daily_thread(thread: str) -> bool:
-    return not thread.startswith("session-")
-
-
-def chat_history(thread: str, limit: int = 40, day: str | None = None) -> list[dict]:
-    with connect() as conn:
-        if is_daily_thread(thread):
-            rows = conn.execute(
-                "SELECT id, role, content, created_at, day FROM chat_message WHERE thread = ? AND day = ? "
-                "ORDER BY id DESC LIMIT ?",
-                (thread, day or today(), limit),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT id, role, content, created_at, day FROM chat_message WHERE thread = ? "
-                "ORDER BY id DESC LIMIT ?",
-                (thread, limit),
-            ).fetchall()
-    return [dict(r) for r in reversed(rows)]
-
-
-def add_chat_message(thread: str, role: str, content: str, day: str | None = None) -> None:
-    with connect() as conn:
-        conn.execute(
-            "INSERT INTO chat_message (thread, role, content, created_at, day) VALUES (?, ?, ?, ?, ?)",
-            (thread, role, content, clock.stamp(), day or today()),
-        )
-
-
-def add_chat_exchange(thread: str, message: str, reply: str, day: str) -> None:
-    """一次成功的问答原子落库，失败时整对回滚。"""
-    stamp = clock.stamp()
-    with connect() as conn:
-        conn.executemany(
-            "INSERT INTO chat_message (thread, role, content, created_at, day) VALUES (?, ?, ?, ?, ?)",
-            [(thread, "user", message, stamp, day), (thread, "assistant", reply, stamp, day)],
-        )
-
-
-def clear_chat(thread: str) -> None:
-    """日常对话只清今天的，以前的记录保留"""
-    with connect() as conn:
-        if is_daily_thread(thread):
-            conn.execute("DELETE FROM chat_message WHERE thread = ? AND day = ?", (thread, today()))
-        else:
-            conn.execute("DELETE FROM chat_message WHERE thread = ?", (thread,))
-
-
 # ---------- 回读（AI 改完数据后由服务端核对） ----------
-
-def get_meal(meal_id: int) -> dict | None:
-    with connect() as conn:
-        row = conn.execute("SELECT * FROM meal_log WHERE id = ?", (meal_id,)).fetchone()
-    return dict(row) if row else None
-
 
 def get_exercise(exercise_id: int) -> dict | None:
     with connect() as conn:
@@ -1328,30 +788,10 @@ def exercise_sets(exercise_id: int) -> list[dict]:
             "SELECT id, weight, reps, rpe FROM set_log WHERE exercise_id = ? ORDER BY id", (exercise_id,))]
 
 
-def diet_plan_row() -> dict | None:
-    with connect() as conn:
-        row = conn.execute("SELECT id, data FROM diet_plan WHERE active = 1 ORDER BY id DESC LIMIT 1").fetchone()
-    return dict(row) if row else None
-
-
 def sessions_on(day: str) -> list[dict]:
     with connect() as conn:
         return [dict(r) for r in conn.execute(
             "SELECT id, status, date, day_index, program_id, title FROM session WHERE date = ? ORDER BY id", (day,))]
-
-
-def get_strength(exercise: str) -> dict | None:
-    with connect() as conn:
-        row = conn.execute("SELECT * FROM strength WHERE exercise = ?", (exercise.strip(),)).fetchone()
-    return dict(row) if row else None
-
-
-def recent_days(days: int = 7) -> list[dict]:
-    since = (clock.today() - timedelta(days=days)).isoformat()
-    with connect() as conn:
-        ids = [r["id"] for r in conn.execute(
-            "SELECT id FROM session WHERE date >= ? AND status != 'cancelled' ORDER BY date, id", (since,))]
-    return [get_session(i) for i in ids]
 
 
 def summarize_session(session: dict) -> str:

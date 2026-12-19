@@ -16,6 +16,7 @@ import com.example.evolve.R;
 import com.example.evolve.data.Api;
 import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
+import com.example.evolve.data.LatestRequest;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Models;
 import com.example.evolve.databinding.FragmentStatsBinding;
@@ -40,6 +41,10 @@ public class StatsFragment extends Fragment {
     private static final double KCAL_PER_KG_FAT = 7700;
 
     private FragmentStatsBinding b;
+    private final LatestRequest periodRead = new LatestRequest();
+    private final LatestRequest activityRead = new LatestRequest();
+    private final LatestRequest reportsRead = new LatestRequest();
+    private final LatestRequest sessionRead = new LatestRequest();
     private HistoryAdapter adapter;
     private MealAdapter mealAdapter;
     private SessionSheet.Listener sheetListener;
@@ -151,6 +156,10 @@ public class StatsFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        periodRead.cancel();
+        activityRead.cancel();
+        reportsRead.cancel();
+        sessionRead.cancel();
         b = null;
         super.onDestroyView();
     }
@@ -184,7 +193,10 @@ public class StatsFragment extends Fragment {
         b.nextButton.setAlpha(offset < 0 ? 1f : 0.3f);
         b.swipe.setRefreshing(true);
         if (dietMode) {
-            api().dietStats(period, offset).enqueue(new ApiCallback<Models.DietStats>(this) {
+            activityRead.cancel();
+            reportsRead.cancel();
+            sessionRead.cancel();
+            periodRead.enqueue(api().dietStats(period, offset), new ApiCallback<Models.DietStats>(this) {
                 @Override
                 public void onFinally() {
                     b.swipe.setRefreshing(false);
@@ -198,7 +210,7 @@ public class StatsFragment extends Fragment {
             });
             return;
         }
-        api().stats(period, offset).enqueue(new ApiCallback<Models.Stats>(this) {
+        periodRead.enqueue(api().stats(period, offset), new ApiCallback<Models.Stats>(this) {
             @Override
             public void onFinally() {
                 b.swipe.setRefreshing(false);
@@ -209,13 +221,13 @@ public class StatsFragment extends Fragment {
                 if (!dietMode && stats.period.equals(period) && stats.offset == offset) render(stats);
             }
         });
-        api().activity().enqueue(new ApiCallback<Models.Activity>(this) {
+        activityRead.enqueue(api().activity(), new ApiCallback<Models.Activity>(this) {
             @Override
             public void onSuccess(Models.Activity activity) {
                 renderActivity(activity);
             }
         });
-        api().reports(3).enqueue(new ApiCallback<List<Models.Report>>(this) {
+        reportsRead.enqueue(api().reports(3), new ApiCallback<List<Models.Report>>(this) {
             @Override
             public void onSuccess(List<Models.Report> reports) {
                 renderReports(reports);
@@ -241,7 +253,7 @@ public class StatsFragment extends Fragment {
     private void openDay(Models.ActivityDay day) {
         if (day.sessionIds.isEmpty()) return;
         long id = day.sessionIds.get(day.sessionIds.size() - 1);
-        api().session(id).enqueue(new ApiCallback<Models.Session>(this) {
+        sessionRead.enqueue(api().session(id), new ApiCallback<Models.Session>(this) {
             @Override
             public void onSuccess(Models.Session s) {
                 SessionSheet.show(requireContext(), s, sheetListener);

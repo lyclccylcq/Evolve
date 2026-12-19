@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0032",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "Evolve 1.29 架构检查、职责拆分与兼容性验证",
+  "objective": "在不改变现有功能、用户数据和交互的前提下，减少后端跨层依赖及重复查询，统一 Android 请求生命周期与训练进度判断，交付重构说明，合并并部署。",
+  "architecture": [
+    "用户要求全面检查、重构及发布。基于 1.28 主线独立工作树。按用户临时安排由 Codex 直接实施。小版本按既有 minimal 标准覆盖改动和实际依赖，功能效果留给实机。",
+    "先记录基线。在同一隔离环境比对公开和需认证接口、数据库结构、教练工具及合成行为。增加事务、账号隔离、查询规模和客户端乱序回调回归。",
+    "FastAPI 入口保留认证和生命周期，按业务注册路由。抽出独立训练规则、记录批量读取、饮食与聊天存取、开训及教练工具和点评边界。维持现有服务调用入口、任务快照、处方和读写事务。",
+    "复查发现重启后首次访问仍会完整读取每一场历史来补齐力量数据。按独立账号事务只为缺失动作回填，并将力量、资料与器材存取、复评入队从会话与模型执行中解耦，保持复评快照和业务记录原子提交。",
+    "Android 保留 Retrofit、Java/XML、签名、界面和操作，统一只读请求过期处理、页面身份及训练进度，写操作和后台计时不走自动取消。",
+    "写入架构和验证文档。核对源码与合并树，部署前演练新增文件与上版备份回退。先验后端、再发布 APK 并完整比对下载。"
+  ],
+  "non_goals": [
+    "不改功能规则、视觉设计、API 字段、存储格式、认证与权限、密钥、生产数据、服务器资源或依赖。不运行模拟器，不用真实模型或真实用户数据验证。不修改与任务无关的工作。"
+  ],
+  "allowed_paths": [
+    "docs/ai/tasks/TASK-0032.json",
+    "docs/architecture.md",
+    "docs/development.md",
+    "docs/api.md",
+    "CHANGELOG.md",
+    "README.md",
+    "app/build.gradle.kts",
+    "scripts/verification_plan.py",
+    "scripts/tests/test_verification_plan.py",
+    "backend/app/ai.py",
+    "backend/app/coach_review.py",
+    "backend/app/db.py",
+    "backend/app/main.py",
+    "backend/app/services.py",
+    "backend/app/training_review.py",
+    "backend/app/muscles.py",
+    "backend/app/plan_constraints.py",
+    "backend/app/agent_execution.py",
+    "backend/app/stats.py",
+    "backend/app/workout.py",
+    "backend/app/session_reader.py",
+    "backend/app/nutrition.py",
+    "backend/app/chat_store.py",
+    "backend/app/training.py",
+    "backend/app/coach_actions.py",
+    "backend/app/coach_feedback.py",
+    "backend/app/training_api.py",
+    "backend/app/coach_api.py",
+    "backend/app/nutrition_api.py",
+    "backend/tests/test_architecture.py",
+    "backend/tests/test_session_reader.py",
+    "backend/tests/test_nutrition.py",
+    "backend/tests/test_chat_store.py",
+    "backend/tests/test_training.py",
+    "backend/tests/test_coach_actions.py",
+    "backend/tests/test_coach_feedback.py",
+    "backend/tests/test_workout.py",
+    "backend/tests/test_training_api.py",
+    "backend/tests/test_coach_api.py",
+    "backend/tests/test_nutrition_api.py",
+    "backend/tests/test_day_plan.py",
+    "backend/tests/test_day_lifecycle.py",
+    "backend/tests/test_stable_training.py",
+    "backend/tests/test_coach_review.py",
+    "app/src/main/java/com/example/evolve/data/ApiCallback.java",
+    "app/src/main/java/com/example/evolve/data/ApiClient.java",
+    "app/src/main/java/com/example/evolve/data/Kinds.java",
+    "app/src/main/java/com/example/evolve/data/Stats.java",
+    "app/src/main/java/com/example/evolve/data/LatestRequest.java",
+    "app/src/main/java/com/example/evolve/data/AccountScope.java",
+    "app/src/main/java/com/example/evolve/ui/TodayFragment.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingPresentation.java",
+    "app/src/main/java/com/example/evolve/ui/StatsFragment.java",
+    "app/src/main/java/com/example/evolve/ui/ProfileFragment.java",
+    "app/src/main/java/com/example/evolve/ui/DietFragment.java",
+    "app/src/main/java/com/example/evolve/ui/LeaderboardActivity.java",
+    "app/src/main/java/com/example/evolve/ui/DayPlanActivity.java",
+    "app/src/main/java/com/example/evolve/ui/PlanReviewActivity.java",
+    "app/src/main/java/com/example/evolve/ui/ReportActivity.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingMonthSheet.java",
+    "app/src/main/java/com/example/evolve/ui/MealPhotoViewModel.java",
+    "app/src/main/java/com/example/evolve/ui/ChatViewModel.java",
+    "app/src/main/java/com/example/evolve/ui/ExerciseAdapter.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingSummary.java",
+    "app/src/main/java/com/example/evolve/ui/TodayState.java",
+    "app/src/test/java/com/example/evolve/data/LatestRequestTest.java",
+    "app/src/test/java/com/example/evolve/data/AccountScopeTest.java",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "app/src/test/java/com/example/evolve/data/ApiContractTest.java",
+    "app/src/test/java/com/example/evolve/ui/TrainingPresentationTest.java",
+    "app/src/test/java/com/example/evolve/ui/TrainingCalendarTest.java",
+    "app/src/test/java/com/example/evolve/ui/DayPlanEditorTest.java",
+    "app/src/test/java/com/example/evolve/ui/TodayStateTest.java",
+    "backend/app/strength.py",
+    "backend/app/profile_store.py",
+    "backend/app/review_queue.py",
+    "backend/tests/test_strength.py",
+    "backend/tests/test_profile_store.py"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "认证、公开更新和业务接口的路径、方法、请求及响应约定保持一致。",
+      "verification": "对照 1.28 OpenAPI、数据库结构、教练工具、请求校验和合成样例，检查匿名访问、账号和时区隔离。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "历史、统计和教练快照批量读取，保持顺序、集合空值、版本、分钟数和可见字段。",
+      "verification": "用合成多账号历史对照结果和 SQL 数，覆盖分页上限、长历史和一次读事务。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "训练规则、单日与周计划、训练记录、饮食、对话和点评边界清晰，原有用户行为不变。",
+      "verification": "用现有行为用例和新增边界测试检查取消、跨日、已记录动作、训练复评、幂等记餐、场地与拉伸。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Android 过期只读回调不会覆盖当前页面，保留写操作、训练进度和账号切换语义。",
+      "verification": "编译并运行关联 JVM 用例，模拟请求乱序、取消和重建，检查计时动作与拉伸进度。"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "重构文档可追溯，版本 1.29（32）已验证、合并、上线。",
+      "verification": "列明基线、模块职责、约束、实测、局限和回退。核验 PR 与主线检查、签名、线上健康、认证和下载。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "跨模块搬迁可能影响加载顺序和测试替身。身份和时间应在请求作用域内解析。批量查询需保留旧字段、顺序和长历史支持。新文件回退时需逐一确认来源。",
+    "回填必须保留手动和已有数据，按训练日期、ID、原动作顺序处理，重复访问不重算。使用旧版等价样本和跨连接读写测试复核。"
+  ],
+  "rollback": "保留 1.28 签名 APK、元数据及上版服务文件，失败按清单恢复并验证。只撤回本次新增且校验一致的代码，不回滚用户数据。",
+  "review_budget": {
+    "max_diff_bytes": 500000
+  }
+}

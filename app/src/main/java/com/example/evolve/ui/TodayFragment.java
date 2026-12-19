@@ -11,6 +11,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -22,6 +23,7 @@ import com.example.evolve.R;
 import com.example.evolve.data.Api;
 import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
+import com.example.evolve.data.LatestRequest;
 import com.example.evolve.data.Format;
 import com.example.evolve.data.Kinds;
 import com.example.evolve.data.Models;
@@ -37,8 +39,6 @@ import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.Calendar;
 
-import retrofit2.Call;
-
 /**
  * 训练页。显示进行中的这次训练（不管哪天开始的，夜里练过零点也还是同一次），
  * 完成后继续显示一段时间方便补记和看报告；没有训练时显示周计划里今天的安排。
@@ -47,7 +47,8 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     private FragmentTodayBinding b;
     private ExerciseAdapter adapter;
     private Models.Today today;
-    private Call<Models.Today> todayRequest;
+    private final LatestRequest todayRequest = new LatestRequest();
+    private final LatestRequest programRequest = new LatestRequest();
     private long promptedFinishFor = -1;
     private long focusSessionId = -1;
     private long focusedExerciseId = -1;
@@ -156,8 +157,8 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
 
     @Override
     public void onDestroyView() {
-        if (todayRequest != null) todayRequest.cancel();
-        todayRequest = null;
+        todayRequest.cancel();
+        programRequest.cancel();
         WorkoutTimer.get().removeListener(this);
         b.restTime.stop();
         b = null;
@@ -180,7 +181,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         if (b == null || today == null) return;
         advanceFocus(session, focusedExerciseId);
         showSession(session);
-        if (allDone(session)) promptFinish(session);
+        if (TrainingPresentation.progress(session).promptFinish) promptFinish(session);
     }
 
     private void renderRest() {
@@ -215,13 +216,10 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
 
     private void refresh() {
         if (!ApiClient.isConfigured(requireContext())) return;
-        if (todayRequest != null) todayRequest.cancel();
         b.swipe.setRefreshing(true);
-        todayRequest = api().today();
-        todayRequest.enqueue(new ApiCallback<Models.Today>(this) {
+        todayRequest.enqueue(api().today(), new ApiCallback<Models.Today>(this) {
             @Override
             public void onFinally() {
-                todayRequest = null;
                 b.swipe.setRefreshing(false);
             }
 
@@ -239,18 +237,16 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
 
     private void render() {
         Models.Session s = session();
-        Models.PlanDay plan = today.planDay;
         String date = todayDate();
-        boolean active = s != null && s.isActive();
-        boolean previous = s != null && !active && !date.equals(s.date);
-        boolean completed = (s != null && !active && !previous) || (plan != null && plan.trained());
+        TodayState state = new TodayState(today, date);
+        boolean active = state.active;
+        boolean previous = state.previous;
 
         b.trainingState.setVisibility(active ? View.VISIBLE : View.GONE);
         b.allExercisesButton.setVisibility(active && !s.exercises.isEmpty() ? View.VISIBLE : View.GONE);
         b.nextExercise.setVisibility(View.GONE);
-        boolean dayConflict = !active && !completed && hasEquipmentConflict();
-        boolean weekConflict = today.planConflicts != null && !today.planConflicts.isEmpty();
-        b.planConflictButton.setVisibility(dayConflict || weekConflict ? View.VISIBLE : View.GONE);
+        boolean dayConflict = state.dayConflict;
+        b.planConflictButton.setVisibility(dayConflict || state.weekConflict ? View.VISIBLE : View.GONE);
         b.planConflictButton.setText(dayConflict ? "今天缺器材 · 换动作" : "周计划缺器材 · 查看建议");
         b.planConflictButton.setOnClickListener(v -> startActivity(dayConflict
                 ? DayPlanActivity.forDate(requireContext(), date) : PlanReviewActivity.intent(requireContext(), 0)));
@@ -260,13 +256,13 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         if (active) {
             caption = date.equals(s.date) ? Format.friendlyDate(date)
                     : Format.monthDay(Format.parseDate(s.date)) + " 开始";
-        } else if (completed) {
+        } else if (state.completed) {
             caption += " · 已完成";
         }
         b.dateText.setText(caption);
         b.titleText.setText(TrainingCalendar.headline(today, date));
         renderWeek(active, date);
-        renderStartAction(plan, active, completed);
+        renderStartAction(state.action);
 
         // 跨夜后首页仍以今天的安排为主，上一场进度、补记和报告单独标注。
         b.previousSession.setVisibility(previous ? View.VISIBLE : View.GONE);
@@ -289,21 +285,13 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         renderExercises(s);
     }
 
-    private void renderStartAction(Models.PlanDay plan, boolean active, boolean completed) {
+    private void renderStartAction(TodayState.Action action) {
         b.startButton.setVisibility(View.GONE);
         b.nextButton.setVisibility(View.GONE);
-        if (active) return;
-        if (plan == null) {
-            b.startButton.setText("找教练制定计划");
-            b.startButton.setVisibility(View.VISIBLE);
-        } else if (completed || plan.isRest() || plan.cancelled) {
-            b.nextButton.setText(completed ? "加练有氧和核心"
-                    : plan.cancelled ? "恢复并开始训练" : "加练轻松有氧");
-            b.nextButton.setVisibility(View.VISIBLE);
-        } else {
-            b.startButton.setText(plan.isCardio() ? "开始今天的有氧" : "开始今天的训练");
-            b.startButton.setVisibility(View.VISIBLE);
-        }
+        if (action == TodayState.Action.NONE) return;
+        TextView button = action.secondary ? b.nextButton : b.startButton;
+        button.setText(action.label);
+        button.setVisibility(View.VISIBLE);
     }
 
     private void renderWeek(boolean active, String date) {
@@ -325,17 +313,19 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     }
 
     private void renderProgress(Models.Session s) {
-        int done = (int) s.exercises.stream().filter(TrainingPresentation::complete).count();
-        int target = s.exercises.size();
+        TrainingPresentation.Progress progress = TrainingPresentation.progress(s);
         b.progressBlock.setVisibility(View.VISIBLE);
-        b.progressText.setText("已完成 " + done + " / " + target + " 个动作");
+        b.progressText.setText("已完成 " + progress.done + " / " + progress.total + " 个动作");
         b.volumeText.setText("容量 " + Format.volume(Stats.volume(s)));
-        b.progressBar.setProgressCompat(target == 0 ? 0 : done * 100 / target, true);
+        b.progressBar.setProgressCompat(progress.percent(), true);
     }
 
     private void showSession(Models.Session updated) {
+        // 记组和计时结果已更新。旧的首页读取即使更晚返回，也不能覆盖这次写入。
+        boolean refreshing = todayRequest.cancel();
         today.session = updated;
         render();
+        if (refreshing) refresh();
     }
 
     private void renderExercises(Models.Session s) {
@@ -403,12 +393,8 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         startActivity(RestActivity.intent(requireContext()));
     }
 
-    private boolean hasEquipmentConflict() {
-        return today != null && today.equipmentConflicts != null && !today.equipmentConflicts.isEmpty();
-    }
-
     private void start() {
-        if (hasEquipmentConflict()) {
+        if (TodayState.equipmentConflict(today)) {
             new MaterialAlertDialogBuilder(requireContext())
                     .setTitle("这些动作缺器材")
                     .setMessage(android.text.TextUtils.join("、", today.equipmentConflicts))
@@ -457,7 +443,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
                 showSession(updated);
                 if (!updated.isActive()) {
                     Toast.makeText(requireContext(), "已补记，训练报告会按新记录重新生成", Toast.LENGTH_SHORT).show();
-                } else if (allDone(updated)) {
+                } else if (TrainingPresentation.progress(updated).promptFinish) {
                     WorkoutTimer.get().skipRest(requireContext());
                     promptFinish(updated);
                 } else if (!Kinds.isTimed(ex) && ex.restSec > 0) {
@@ -489,15 +475,6 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     private static Models.SessionExercise find(Models.Session s, long id) {
         for (Models.SessionExercise ex : s.exercises) if (ex.id == id) return ex;
         return null;
-    }
-
-    /** 每个动作都做够了目标组数（热身、有氧记录过一次就算） */
-    private static boolean allDone(Models.Session s) {
-        if (!s.isActive() || s.exercises.isEmpty()) return false;
-        for (Models.SessionExercise ex : s.exercises) {
-            if (ex.sets.size() < (Kinds.isTimed(ex) ? 1 : ex.targetSets)) return false;
-        }
-        return true;
     }
 
     /** 全部做完时主动提示完成这次训练，同一次训练只提示一次 */
@@ -557,7 +534,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         wrap.setPadding(pad, pad / 3, pad, 0);
         wrap.addView(layout);
 
-        long pending = s.exercises.stream().filter(ex -> !TrainingPresentation.complete(ex)).count();
+        int pending = TrainingPresentation.progress(s).remaining();
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle("完成本次训练？")
                 .setMessage((pending > 0 ? "还有 " + pending + " 个动作没记完。\n" : "")
@@ -584,7 +561,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
 
     /** 一周计划：周一到周日，今天标出来 */
     private void showProgram() {
-        api().program().enqueue(new ApiCallback<Models.ProgramResponse>(this) {
+        programRequest.enqueue(api().program(), new ApiCallback<Models.ProgramResponse>(this) {
             @Override
             public void onSuccess(Models.ProgramResponse res) {
                 if (res.program == null) return;

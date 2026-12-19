@@ -54,6 +54,14 @@ def period_range(period: str, offset: int, today: date | None = None) -> dict:
     }
 
 
+def _workload(session: dict) -> tuple[int, float]:
+    """打卡图和训练统计沿用同一组数、容量口径。拉伸只计用时。"""
+    moves = [ex for ex in session["exercises"] if ex.get("kind") != "stretch"]
+    sets = sum(len(ex["sets"]) for ex in moves)
+    volume = sum(st["weight"] * st["reps"] for ex in moves for st in ex["sets"])
+    return sets, volume
+
+
 def summarize(period: str, offset: int, sessions: list[dict]) -> dict:
     r = period_range(period, offset)
     buckets = [
@@ -67,9 +75,9 @@ def summarize(period: str, offset: int, sessions: list[dict]) -> dict:
             continue
         b = buckets[i]
         b["sessions"] += 1
-        moves = [ex for ex in s["exercises"] if ex.get("kind") != "stretch"]
-        b["sets"] += sum(len(ex["sets"]) for ex in moves)
-        b["volume"] += sum(st["weight"] * st["reps"] for ex in moves for st in ex["sets"])
+        sets, volume = _workload(s)
+        b["sets"] += sets
+        b["volume"] += volume
         b["calories"] += s.get("calories") or 0
         b["minutes"] += s.get("minutes") or 0
 
@@ -127,8 +135,7 @@ def activity(today: date | None = None) -> dict:
     start = today - timedelta(days=today.weekday()) - timedelta(weeks=ACTIVITY_WEEKS - 1)
     days: dict[str, dict] = {}
     for s in svc.sessions_between(start.isoformat(), today.isoformat()):
-        moves = [ex for ex in s["exercises"] if ex.get("kind") != "stretch"]
-        sets = sum(len(ex["sets"]) for ex in moves)
+        sets, volume = _workload(s)
         if not sets:
             continue
         d = days.setdefault(s["date"], {"date": s["date"], "sessions": 0, "minutes": 0, "sets": 0,
@@ -136,7 +143,7 @@ def activity(today: date | None = None) -> dict:
         d["sessions"] += 1
         d["minutes"] += s.get("minutes") or 0
         d["sets"] += sets
-        d["volume"] += sum(st["weight"] * st["reps"] for ex in moves for st in ex["sets"])
+        d["volume"] += volume
         d["session_ids"].append(s["id"])
 
     minutes = sorted(d["minutes"] for d in days.values() if d["minutes"] > 0)
