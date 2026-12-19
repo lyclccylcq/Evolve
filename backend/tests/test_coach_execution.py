@@ -61,6 +61,53 @@ class Base(unittest.TestCase):
 
 
 class ChatFlowTest(Base):
+    def test_model_rounds_and_recheck_share_time_without_truncating_the_question(self):
+        question = "合成提问" * 3000
+        script = Script(plan("read_only"), calls(fc("get_meals", {"start": TODAY}, "c1")),
+                        say("这组已记入今天的训练。"), plan("read_only", call_id="plan-2"))
+        elapsed = iter([80, 30, 32, 3])
+        with mock.patch.object(ai, "monotonic", return_value=1000) as timer:
+            def respond(messages, **kwargs):
+                timer.return_value += next(elapsed)
+                return script(messages, **kwargs)
+
+            out = self.run_chat(respond, question)
+        self.assertFalse(out["changed"])
+        self.assertEqual([call["timeout"].read for call in script.calls], [150, 70, 40, 8])
+        self.assertEqual([call["timeout"].connect for call in script.calls], [15, 15, 15, 8])
+        self.assertEqual(svc.chat_history("coach")[0]["content"], question)
+        for call in script.calls:
+            self.assertIn({"role": "user", "content": question}, call["input"])
+
+    def test_expired_budget_stops_before_next_round_and_quota_charge(self):
+        original = ai._run_tool
+        with mock.patch.object(ai, "monotonic", return_value=1000) as timer:
+            def slow_read(name, args):
+                timer.return_value += ai.CHAT_MODEL_SECONDS
+                return original(name, args)
+
+            script = Script(plan("read_only"), calls(fc("get_meals", {"start": TODAY}, "c1")))
+            with mock.patch.object(ai, "_run_tool", side_effect=slow_read), \
+                    mock.patch.object(ai.ai_protocol, "complete", side_effect=lambda cfg, *a, **kw: script(*a, **kw)), \
+                    mock.patch.object(ai, "DAILY_LIMIT", 20), mock.patch.object(svc, "take_ai_call") as quota, \
+                    self.assertRaises(ai.ai_config.AIConfigError) as caught:
+                ai.chat("coach", "今天吃了什么")
+        self.assertEqual(caught.exception.status, 502)
+        self.assertEqual(quota.call_count, 2)
+        self.assertEqual(len(script.calls), 2)
+        self.assertEqual(svc.chat_history("coach"), [])
+
+    def test_late_mutation_is_discarded_without_history_or_writes(self):
+        with mock.patch.object(ai, "monotonic", return_value=1000) as timer:
+            def late_plan(*args, **kwargs):
+                timer.return_value += ai.CHAT_MODEL_SECONDS + 1
+                return plan("mutate", [act("log_set", self.log())])
+
+            with self.assertRaisesRegex(ai.ai_config.AIConfigError, "回复超时"):
+                self.run_chat(late_plan)
+        self.assertEqual(self.sets(), 0)
+        self.assertEqual(svc.chat_history("coach"), [])
+
     def test_planned_action_is_executed_by_host_without_model_tool_calls(self):
         meal = svc.add_meal({"meal": "午餐", "description": "米饭", "calories": 500})
         script = Script(plan("mutate", [act("log_set", self.log(), "记录卧推一组")]))

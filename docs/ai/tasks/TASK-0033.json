@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0033",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "教练对话在慢响应下的等待与错误提示",
+  "objective": "让及时完成的长短问题都能收到完整回复。模型响应慢时使用手机允许的等待时间，超时后不执行迟到的指令，准确提示失败原因。",
+  "architecture": [
+    "Codex 从 1.29 主线独立实施。按小版本 minimal 检查，使用临时数据库、合成消息、模拟时钟和模拟模型传输。",
+    "教练文字的计划、只读查询、回答与复核共用一次请求的时限，照片提问沿用相同上限。保留 180 秒客户端读取超时和 15 秒模型连接限制。",
+    "服务端沿用 AIConfigError 与 detail，保留模型调用计数、工具校验、个人配置与网络隔离边界。"
+  ],
+  "non_goals": [
+    "不读取真实用户数据和私密配置，不接入真实模型。不换模型、不截断用户消息、不自动重发请求、不调整其他任务的等待策略。无需更换 APK。"
+  ],
+  "allowed_paths": [
+    "docs/ai/tasks/TASK-0033.json",
+    "docs/api.md",
+    "backend/app/ai.py",
+    "backend/app/ai_protocol.py",
+    "backend/tests/test_ai_protocol.py",
+    "backend/tests/test_coach_execution.py",
+    "backend/tests/test_chat_photo.py"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "个人模型两种协议均传入剩余等待时间。及时的短问、长问与慢回复可完成，查询和复核不重置时限。",
+      "verification": "通过真实 SDK 和模拟传输对照长短问题、慢计划和慢回答，检查消息、调用次数和实际 timeout 扩展。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "用尽时限后不再发起请求，迟到的指令不写业务数据。失败不新增对话，不重放模型请求或工具写入。",
+      "verification": "模拟时钟跨越时限，检查记录、写入次数、配额及历史，覆盖照片与文字。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "区分连接、读写超时和明确的上下文超限，日志及错误提示不得包含敏感信息。",
+      "verification": "模拟 HTTP 与 SDK 异常，验证分类、状态码和脱敏，保留凭据、限流等原有提示。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "经授权 PR 与主线检查后只部署后端，可回退，客户端更新入口保持不变。",
+      "verification": "核验文件树、CI、备份、健康、认证、更新入口，实际模型与实机效果留待用户验证。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "HTTP 超时按网络阶段生效，需在模型返回后和训练修改前核对剩余时间。个人服务延迟或不可达仍可导致超时。"
+  ],
+  "rollback": "核对上一版与当前文件清单后恢复备份的后端源码并重启复验，保留数据库、配置和应用下载。",
+  "review_budget": {
+    "max_diff_bytes": 80000
+  }
+}

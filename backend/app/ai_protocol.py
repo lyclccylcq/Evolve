@@ -7,6 +7,7 @@ import time
 from collections import defaultdict, deque
 from types import SimpleNamespace
 
+import httpx
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
 from . import ai_config
@@ -115,9 +116,34 @@ def create_client(config):
                   http_client=http_client(config.base_url))
 
 
+def chat_timeout(remaining: float) -> httpx.Timeout:
+    """只给等待回复留更长时间。其他阶段也不能超过本轮剩余时间。"""
+    return httpx.Timeout(min(15, remaining), read=remaining)
+
+
+def response_timeout() -> AIConfigError:
+    return AIConfigError("AI 回复超时，请稍后重试", "ai_connection_failed", 502)
+
+
+def _timeout_error(cause, started: float) -> AIConfigError:
+    # 只记录已知网络阶段和耗时。异常本身可能含地址、请求头或用户消息。
+    if isinstance(cause, httpx.ReadTimeout):
+        phase, error = "read", response_timeout()
+    elif isinstance(cause, httpx.ConnectTimeout):
+        phase, error = "connect", AIConfigError("连接 AI 服务超时，可在「AI 设置」里测试连接", "ai_connection_failed", 502)
+    elif isinstance(cause, httpx.WriteTimeout):
+        phase, error = "write", AIConfigError("发送到 AI 服务超时，请稍后重试", "ai_connection_failed", 502)
+    else:
+        phase = "pool" if isinstance(cause, httpx.PoolTimeout) else "unknown"
+        error = AIConfigError("AI 服务超时，请稍后重试", "ai_connection_failed", 502)
+    log.warning("AI provider timeout (phase=%s, elapsed_ms=%d)", phase, (time.monotonic() - started) * 1000)
+    return error
+
+
 def complete(config, messages, **kwargs):
     if has_images(messages) and not config.vision:
         raise AIConfigError("当前模型未开启图片能力，请在「AI 设置」启用并测试，或使用文字/手动记录", "ai_vision_disabled", 409)
+    started = time.monotonic()
     try:
         with create_client(config) as client:
             if config.protocol == "responses":
@@ -143,6 +169,10 @@ def complete(config, messages, **kwargs):
             message = "AI 服务拒绝了当前 Key，请检查 Key、模型权限及服务余额"
         elif status == 429:
             message = "AI 服务限流或额度不足，请到服务商处检查后重试"
+        elif status == 413 or (status in (400, 422) and error.code in ("context_length_exceeded", "input_too_long")):
+            message = "这次请求超过了 AI 的长度限制，请精简内容或分次提问"
+        elif status in (408, 504):
+            message = "AI 服务响应超时，请稍后重试"
         elif status in (400, 404, 422):
             message = "AI 服务不支持当前地址、模型或接口参数，请检查接口类型与模型能力"
         else:
@@ -152,8 +182,10 @@ def complete(config, messages, **kwargs):
     except (APITimeoutError, APIConnectionError) as error:
         if isinstance(error.__cause__, AIConfigError):
             raise error.__cause__ from None
+        if isinstance(error, APITimeoutError):
+            raise _timeout_error(error.__cause__, started) from None
         log.warning("AI provider connection failed (%s)", type(error).__name__)
-        raise AIConfigError("连接 AI 服务超时或失败，请检查接口地址和网络", "ai_connection_failed", 502) from None
+        raise AIConfigError("连接 AI 服务失败，请在「AI 设置」里测试连接", "ai_connection_failed", 502) from None
     except Exception as error:
         log.warning("AI provider request failed (%s)", type(error).__name__)
         raise AIConfigError("AI 接口返回异常，请检查配置或稍后重试", "ai_upstream_error", 502) from None

@@ -9,6 +9,7 @@ import os
 import re
 import time
 from datetime import date, timedelta
+from time import monotonic
 
 from . import (
     agent_execution as agent, ai_config, ai_protocol, clock, equipment, muscles,
@@ -23,6 +24,8 @@ from .training import ensure_weekly_program, plan_today
 log = logging.getLogger("evolve.ai")
 
 MAX_TOOL_ROUNDS = 10
+# Android 等待服务器响应 180 秒。多轮模型调用共享时限，给网络和服务端执行留出余量。
+CHAT_MODEL_SECONDS = 150
 # 每个用户每天最多调用几次 AI（每次请求 OpenAI 算一次），0 表示不限
 DAILY_LIMIT = int(os.environ.get("EVOLVE_AI_DAILY_LIMIT", "100"))
 WEEKDAYS = "一二三四五六日"
@@ -290,13 +293,29 @@ def _target_exists(key: str, record_id: int) -> bool:
         return False
 
 
-def _decide(messages: list) -> agent.Plan:
+def _chat_time_left(deadline: float) -> float:
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        log.warning("Chat model deadline exceeded")
+        raise ai_protocol.response_timeout()
+    return remaining
+
+
+def _chat_complete(messages: list, deadline: float, **kwargs):
+    timeout = ai_protocol.chat_timeout(_chat_time_left(deadline))
+    response = _complete(messages, timeout=timeout, **kwargs)
+    # HTTP 读取超时只限制相邻两次收包的间隔。迟到的计划不能再执行。
+    _chat_time_left(deadline)
+    return response
+
+
+def _decide(messages: list, deadline: float) -> agent.Plan:
     """强制模型先给出计划（只读 / 先问清楚 / 修改，以及每一步改什么）。
     这一步的输出（含推理）和对应的 function_call_output 原样留在对话里"""
     messages.append({"role": "system", "content": agent.PLAN_PROMPT})
     # 其他工具也带上（但只能调用 plan_actions）：模型要看到每个工具的字段和类型，计划里的 args 才能通过校验
-    resp = _complete(messages, tools=[agent.plan_tool(MUTATING_TOOLS), *TOOLS],
-                     tool_choice={"type": "function", "name": "plan_actions"})
+    resp = _chat_complete(messages, deadline, tools=[agent.plan_tool(MUTATING_TOOLS), *TOOLS],
+                          tool_choice={"type": "function", "name": "plan_actions"})
     messages.extend(resp.output)
     calls = _function_calls(resp)
     plan_call = next((c for c in calls if c.name == "plan_actions"), None)
@@ -313,13 +332,13 @@ def _decide(messages: list) -> agent.Plan:
     return plan
 
 
-def _answer(messages: list, reader: agent.Executor) -> str:
+def _answer(messages: list, reader: agent.Executor, deadline: float) -> str:
     """只读回答：模型可以调用查询工具，修改工具会被拦下。最后一轮不再给工具，让模型直接回复"""
     messages.append({"role": "system", "content": READ_PROMPT})
     tools = [t for t in TOOLS if t["name"] in READ_ONLY_TOOLS]
     for i in range(MAX_TOOL_ROUNDS):
         last = i == MAX_TOOL_ROUNDS - 1
-        resp = _complete(messages, tools=tools, tool_choice="none" if last else "auto")
+        resp = _chat_complete(messages, deadline, tools=tools, tool_choice="none" if last else "auto")
         # 推理、工具调用这些输出原样带回下一轮：推理模型接着上一步的推理继续
         messages.extend(resp.output)
         calls = _function_calls(resp)
@@ -332,6 +351,7 @@ def _answer(messages: list, reader: agent.Executor) -> str:
 
 def chat(thread: str, user_message: str) -> dict:
     """计划 → 服务端执行 → 回读核对。改数据只由服务端按计划执行，回复里改了什么以核对结果为准"""
+    deadline = monotonic() + CHAT_MODEL_SECONDS
     request_ns = time.time_ns()
     day = svc.today()
     history = svc.chat_history(thread, limit=30, day=day)
@@ -342,16 +362,16 @@ def chat(thread: str, user_message: str) -> dict:
         {"role": "user", "content": user_message},
     ]
 
-    plan = _decide(messages)  # 这一步出错直接抛出：还没有改任何数据
+    plan = _decide(messages, deadline)  # 这一步出错直接抛出：还没有改任何数据
     reader = agent.Executor(plan, _run_tool, set(TOOLS_BY_NAME))
     text, kept, rechecked = "", "", False
     if plan.mode == "read_only":
-        text = _answer(messages, reader)
+        text = _answer(messages, reader, deadline)
         kept, claimed = read_only_reply(text)
         if claimed or reader.rejected:
             # 说自己改了、或者想调用修改工具：其实是要改数据，重新判断一次
             messages.append({"role": "system", "content": RECHECK_PROMPT})
-            plan = _decide(messages)
+            plan = _decide(messages, deadline)
             rechecked = True
 
     def run_planned(name, args):
@@ -360,6 +380,7 @@ def chat(thread: str, user_message: str) -> dict:
         return _run_tool(name, args)
 
     ex = agent.Executor(plan, run_planned, set(TOOLS_BY_NAME))
+    _chat_time_left(deadline)
     ex.run()  # mutate 计划由服务端逐步执行、回读核对，不需要再调用模型
     if plan.mode == "mutate":
         reply = ex.report()
@@ -397,6 +418,7 @@ PHOTO_DEFAULT_QUESTION = "请看看这张照片，给我与训练或饮食有关
 
 def chat_photo(thread: str, user_message: str, image_base64: str) -> dict:
     """当前已校验照片只用于这一轮回答，历史仅保存文字。"""
+    deadline = monotonic() + CHAT_MODEL_SECONDS
     day = svc.today()
     history = svc.chat_history(thread, limit=20, day=day)
     messages = [
@@ -407,7 +429,7 @@ def chat_photo(thread: str, user_message: str, image_base64: str) -> dict:
             {"type": "input_image", "image_url": "data:image/jpeg;base64," + image_base64},
         ]},
     ]
-    response = _complete(messages, tool_choice="none")
+    response = _chat_complete(messages, deadline, tool_choice="none")
     if _function_calls(response):
         raise ValueError("照片分析未得到文本回答")
     text = getattr(response, "output_text", "")
