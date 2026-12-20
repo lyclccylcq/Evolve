@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0036",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "一个群邀请与既有单人邀请共用名额",
+  "objective": "为同一批 10 人提供一个下载和加入链接。既有未使用的单人链接也能用。成功加入的总数不超过原有配额，不影响已创建账号。",
+  "architecture": [
+    "用户和邀请索引沿用原有文件锁。让同批次、同有效期的单人码关联同一群码。群码记录整批已用人数，单人码保留一次上限。",
+    "只提供管理端本地函数，不开放邀请管理 HTTP 接口。原有独立邀请码和按设备限流保持不变。授权码和分享链接仅在本机私下交付。"
+  ],
+  "non_goals": [
+    "不重复发放一批额外名额。不改客户端、登录口令、邀请码加入协议或真实训练数据。"
+  ],
+  "allowed_paths": [
+    "docs/ai/tasks/TASK-0036.json",
+    "backend/app/users.py",
+    "backend/tests/test_admission.py",
+    "docs/development.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "原有未使用的单人邀请可用一次，群邀请可用剩余总数。",
+      "verification": "合成邀请覆盖两种顺序、先前已用名额、并发最后名额及单人上限。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "重复执行能返回相同群邀请。来源异常不扩大授权。",
+      "verification": "检查重复、过期、不同批次、撤销和无效引用。使用临时索引执行关联回归和启动冒烟。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "保留所有无关邀请及现有注册入口。",
+      "verification": "主线合并后核验服务、页面及下载，备份原模块并演练回退。检查真实邀请仅核对本次批次的总额与使用状态，不注册。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "群邀请码可被转发且按成功注册次数占用名额。个人链接和群链接必须在同一把锁下校验并更新，过期或引用丢失时拒绝加入。"
+  ],
+  "rollback": "发放前演练恢复旧模块。已建立共享额度时禁止直接切回不识别共享限制的版本，先停用受影响链接或向前修复，保留已加入账号及数据。",
+  "review_budget": {
+    "max_diff_bytes": 62000
+  }
+}

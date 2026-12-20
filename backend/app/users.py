@@ -155,13 +155,17 @@ def normalize_code(code: str) -> str:
     return f"{raw[:4]}-{raw[4:]}" if len(raw) == 8 else raw
 
 
+def _new_code(invites: dict) -> str:
+    while True:
+        code = normalize_code("".join(secrets.choice(_CODE_CHARS) for _ in range(8)))
+        if code not in invites:
+            return code
+
+
 def create_invite(days: int, uses: int) -> dict:
     with _locked():
         invites = _read(INVITES_FILE)
-        while True:
-            code = normalize_code("".join(secrets.choice(_CODE_CHARS) for _ in range(8)))
-            if code not in invites:
-                break
+        code = _new_code(invites)
         invites[code] = {
             "expires": (datetime.now() + timedelta(days=days)).strftime(_TIME),
             "max_uses": uses,
@@ -172,6 +176,56 @@ def create_invite(days: int, uses: int) -> dict:
     return {"code": code, **invites[code]}
 
 
+def share_invites(codes: list[str]) -> dict:
+    """管理端合并同一期限的单人名额，重试同一批次不会多发邀请码。"""
+    keys = [normalize_code(c) for c in codes]
+    if len(keys) < 2 or len(set(keys)) != len(keys):
+        raise InviteError("至少需要两个不同的单人邀请码")
+    with _locked():
+        invites = _read(INVITES_FILE)
+        now = datetime.now().strftime(_TIME)
+        members = [invites.get(k) for k in keys]
+        if any(not m or m["max_uses"] != 1 or m["expires"] <= now for m in members):
+            raise InviteError("只能合并未过期的单人邀请")
+        if len({m["expires"] for m in members}) != 1:
+            raise InviteError("单人邀请码到期时间不同")
+        if any("group_code" in m for m in members):
+            group = members[0].get("group_code")
+            parent = invites.get(group)
+            if (not parent or parent["expires"] <= now or parent["max_uses"] != len(keys)
+                    or any(m.get("group_code") != group for m in members)):
+                raise InviteError("邀请码已关联其他批次或群邀请已失效")
+            return {"code": group, **parent}
+        used = sum(m["used"] for m in members)
+        if used >= len(keys):
+            raise InviteError("这批名额已用完")
+        group = _new_code(invites)
+        invites[group] = {"max_uses": len(keys), "used": used, "created": now,
+                          "expires": members[0]["expires"]}
+        for member in members:
+            member["group_code"] = group
+        _write(INVITES_FILE, invites)
+        return {"code": group, **invites[group]}
+
+
+def _invite_limits(invites: dict, code: str, now: str) -> list[dict]:
+    invite = invites.get(code)
+    if not invite:
+        raise InviteError("邀请码不对")
+    limits = [invite]
+    if "group_code" in invite:
+        group = invites.get(invite["group_code"])
+        if not group or "group_code" in group:
+            raise InviteError("关联的群邀请已失效")
+        limits.append(group)
+    for limit in limits:
+        if now >= limit["expires"]:
+            raise InviteError("邀请码已过期，找管理员要个新的")
+        if limit["used"] >= limit["max_uses"]:
+            raise InviteError("这个邀请码的名额用完了，找管理员要个新的")
+    return limits
+
+
 def join(code: str, label: str) -> str:
     """用邀请码新建用户，返回口令。邀请码不对、过期或人数满了抛 InviteError"""
     code = normalize_code(code)
@@ -180,20 +234,15 @@ def join(code: str, label: str) -> str:
         raise ValueError("名字要填，最多 20 个字")
     with _locked():
         invites = _read(INVITES_FILE)
-        invite = invites.get(code)
-        if not invite:
-            raise InviteError("邀请码不对")
-        if datetime.now().strftime(_TIME) >= invite["expires"]:
-            raise InviteError("邀请码已过期，找管理员要个新的")
-        if invite["used"] >= invite["max_uses"]:
-            raise InviteError("这个邀请码的名额用完了，找管理员要个新的")
+        limits = _invite_limits(invites, code, datetime.now().strftime(_TIME))
         users = _read(USERS_FILE)
         while True:
             name = "u-" + secrets.token_hex(3)
             if name not in users:
                 break
         token = _set_token(users, name, label=label, invite=code)
-        invite["used"] += 1
+        for limit in limits:
+            limit["used"] += 1
         _write(INVITES_FILE, invites)
     return token
 
@@ -231,8 +280,13 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == "invites":
         now = datetime.now().strftime(_TIME)
-        for code, inv in sorted(_read(INVITES_FILE).items(), key=lambda x: x[1]["created"]):
-            state = "已过期" if now >= inv["expires"] else ("名额已满" if inv["used"] >= inv["max_uses"] else "有效")
+        invites = _read(INVITES_FILE)
+        for code, inv in sorted(invites.items(), key=lambda x: x[1]["created"]):
+            try:
+                limits = _invite_limits(invites, code, now)
+                state = "有效" if len(limits) == 1 else "有效（占用群名额）"
+            except InviteError as error:
+                state = str(error).split("，")[0]
             print(f"{code}\t{state}\t已用 {inv['used']}/{inv['max_uses']}\t到 {inv['expires']}")
         return 0
     if cmd == "revoke" and arg:

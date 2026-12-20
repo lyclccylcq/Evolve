@@ -101,6 +101,106 @@ class GateTests(unittest.TestCase):
         self.assertEqual(4, result.exception.remaining)
 
 
+class SharedInviteTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(dir=TMP)
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        patch = mock.patch.multiple(
+            users, DATA_DIR=root, INVITES_FILE=root / 'invites.json',
+            LOCK_FILE=root / '.users.lock', USERS_FILE=root / 'users.json',
+        )
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.keys = [users.create_invite(7, 1)['code'] for _ in range(3)]
+        # A batch created across a minute boundary still needs one fixed test expiry.
+        data = self.snapshot()
+        for item in data.values():
+            item['expires'] = data[self.keys[0]]['expires']
+        users._write(users.INVITES_FILE, data)
+
+    def snapshot(self):
+        return users._read(users.INVITES_FILE)
+
+    def test_prior_uses_and_both_channels_share_one_limit(self):
+        first, second, third = self.keys
+        users.join(first, 'before')
+        result = users.share_invites(self.keys)
+        group = result['code']
+        self.assertEqual((1, 3), (result['used'], result['max_uses']))
+        self.assertEqual(self.snapshot()[first]['expires'], result['expires'])
+        self.assertEqual(result, users.share_invites(self.keys[::-1]))
+        users.join(group, 'shared')
+        users.join(second, 'personal')
+        for code in (first, second, third, group):
+            with self.assertRaises(users.InviteError):
+                users.join(code, 'full')
+        self.assertEqual(3, self.snapshot()[group]['used'])
+        self.assertEqual(3, len(users._read(users.USERS_FILE)))
+
+    def test_group_first_does_not_retire_individual_links_or_other_invites(self):
+        unrelated = users.create_invite(7, 2)['code']
+        before = self.snapshot()[unrelated]
+        group = users.share_invites(self.keys)['code']
+        users.join(group, 'shared')
+        users.join(self.keys[2], 'member')
+        with self.assertRaises(users.InviteError):
+            users.join(self.keys[2], 'duplicate')
+        self.assertEqual(2, self.snapshot()[group]['used'])
+        users.join(group, 'shared')
+        self.assertEqual(before, self.snapshot()[unrelated])
+        users.join(unrelated, 'unrelated')
+
+    def test_concurrent_last_seat_is_used_only_once(self):
+        group = users.share_invites(self.keys)['code']
+        users.join(group, 'one')
+        users.join(group, 'two')
+
+        def try_join(code):
+            try:
+                users.join(code, 'race')
+                return 1
+            except users.InviteError:
+                return 0
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            self.assertEqual(1, sum(pool.map(try_join, [group] * 3 + self.keys)))
+        self.assertEqual(3, self.snapshot()[group]['used'])
+        self.assertEqual(3, len(users._read(users.USERS_FILE)))
+
+    def test_reject_invalid_batches_without_changes(self):
+        first = self.keys[0]
+        multi = users.create_invite(7, 2)['code']
+        expired = users.create_invite(0, 1)['code']
+        different = users.create_invite(2, 1)['code']
+        before = self.snapshot()
+        for codes in ([first], [first, first.lower()], [first, 'missing'],
+                      [first, multi], [first, expired], [first, different]):
+            with self.assertRaises(users.InviteError):
+                users.share_invites(codes)
+            self.assertEqual(before, self.snapshot())
+        users.share_invites(self.keys)
+        grouped = self.snapshot()
+        with self.assertRaises(users.InviteError):
+            users.share_invites(self.keys[:2])
+        self.assertEqual(grouped, self.snapshot())
+
+    def test_missing_or_revoked_parent_blocks_members(self):
+        group = users.share_invites(self.keys)['code']
+        data = self.snapshot()
+        for value in ('2000-01-01 00:00', None):
+            if value:
+                data[group]['expires'] = value
+            else:
+                del data[group]
+            users._write(users.INVITES_FILE, data)
+            with self.assertRaises(users.InviteError):
+                users.join(self.keys[0], 'blocked')
+            with self.assertRaises(users.InviteError):
+                users.share_invites(self.keys)
+            self.assertFalse(users.USERS_FILE.exists())
+
+
 class AdmissionApiTests(unittest.TestCase):
     def setUp(self):
         from fastapi.testclient import TestClient
