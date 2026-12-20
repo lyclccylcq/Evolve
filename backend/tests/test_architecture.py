@@ -1,5 +1,7 @@
 """Compatibility checks at the HTTP boundary. Only temporary synthetic accounts are used."""
 import ast
+import base64
+import hashlib
 from pathlib import Path
 import re
 import tempfile
@@ -17,6 +19,7 @@ PUBLIC = {
     "GET /api/app/download",
     "GET /api/app/latest",
     "GET /health",
+    "GET /invite",
     "POST /api/join",
 }
 PRIVATE_128 = {
@@ -111,6 +114,34 @@ class RoutingTests(unittest.TestCase):
                     self.assertEqual(response.status_code, 401)
             prepare.assert_not_called()
         self.assertEqual(self.client.get("/health").json(), {"ok": True})
+
+    def test_invite_landing_is_static_and_leaves_admission_to_the_app(self):
+        with mock.patch.object(main._admission, "attempt") as attempt, \
+                mock.patch.object(users, "join") as join, mock.patch.object(main, "_prepare") as prepare:
+            empty = self.client.get("/invite")
+            for url in ["/invite#ABCD-2345", "/invite?code=ABCD-2345", "/invite#malformed"]:
+                response = self.client.get(url)
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(empty.content, response.content)
+            attempt.assert_not_called()
+            join.assert_not_called()
+            prepare.assert_not_called()
+        self.assertEqual(405, self.client.post("/invite", json={}).status_code)
+        self.assertTrue(empty.headers["content-type"].startswith("text/html"))
+        self.assertEqual("no-store", empty.headers["cache-control"])
+        self.assertEqual("no-referrer", empty.headers["referrer-policy"])
+        self.assertIn('href="/api/app/download"', empty.text)
+        self.assertNotIn("ABCD-2345", empty.text)
+        self.assertNotIn("/api/join", empty.text)
+        self.assertNotIn("innerHTML", empty.text)
+        policy = empty.headers["content-security-policy"]
+        for rule in ["default-src 'none'", "frame-ancestors 'none'", "form-action 'none'", "base-uri 'none'"]:
+            self.assertIn(rule, policy)
+        for tag in ["script", "style"]:
+            blocks = re.findall(f"<{tag}>(.*?)</{tag}>", empty.text, re.S)
+            self.assertEqual(1, len(blocks))
+            digest = base64.b64encode(hashlib.sha256(blocks[0].encode()).digest()).decode()
+            self.assertIn(f"{tag}-src 'sha256-{digest}'", policy.split("; "))
 
     def test_android_http_methods_and_paths_exist(self):
         api = ROOT.parent / "app/src/main/java/com/example/evolve/data/Api.java"

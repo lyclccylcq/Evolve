@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="color-scheme" content="light dark">
+  <title>加入 Evolve</title>
+  <style>
+    :root {
+      --paper: #fcfbf8; --ink: #1d211e; --muted: #515953; --line: #dcdfd9;
+      --tint: #f1f2ef; --orange: #ff793e; --accent: #983907;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #181a19; --ink: #f6f5ed; --muted: #b8bdb9; --line: #404542;
+        --tint: #242725; --orange: #ff8b53; --accent: #ffad81;
+      }
+    }
+    * { box-sizing: border-box }
+    body {
+      margin: 0; background: var(--paper); color: var(--ink);
+      font: 16px/1.6 system-ui, "PingFang SC", sans-serif;
+    }
+    main { width: min(100%, 490px); margin: auto; padding: clamp(24px, 6vh, 68px) 24px 32px }
+    header, .ticket, .download { display: flex; align-items: center; gap: 10px }
+    header { font-size: 24px; font-weight: 800; letter-spacing: -1px }
+    header small { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: 0 }
+    h1 { font-size: clamp(32px, 9vw, 44px); line-height: 1.2; margin: 44px 0 12px }
+    h2 { margin: 28px 0 10px; font-size: 17px }
+    p { color: var(--muted); margin: 0 }
+    .ticket { flex-wrap: wrap; justify-content: space-between; background: var(--tint); padding: 12px 16px; border-radius: 14px }
+    code { font: 700 clamp(22px, 6.5vw, 30px)/1.6 ui-monospace, monospace; letter-spacing: .05em; user-select: all }
+    button, a { font: inherit; font-weight: 650; cursor: pointer; border-radius: 10px }
+    button { background: var(--ink); color: var(--paper); border: none; padding: 10px 18px; min-height: 48px }
+    #notice { margin: 8px 0; color: var(--accent); font-size: 14px }
+    .download {
+      background: var(--orange); color: #201b17; justify-content: center; min-height: 54px;
+      padding: 12px 16px; margin-top: 16px; border-radius: 13px; text-decoration: none;
+    }
+    footer { border-top: 1px solid var(--line); margin-top: 32px; padding-top: 16px; font-size: 14px; color: var(--muted) }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <svg aria-hidden="true" width="34" height="34" viewBox="0 0 34 34">
+        <rect width="34" height="34" rx="10" fill="var(--orange)"/>
+        <path d="M11 9v16M7 13v8M23 9v16M27 13v8M11 17h12" stroke="#201b17" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+      Evolve <small>Android 7.0 及以上</small>
+    </header>
+    <h1>一起训练吧</h1>
+    <p>复制邀请码，在 App 里完成注册。</p>
+    <section id="invitation" hidden>
+      <h2>你的邀请码</h2>
+      <div class="ticket">
+        <code id="code"></code>
+        <button type="button" id="copy" aria-label="复制邀请码">复制</button>
+      </div>
+    </section>
+    <p id="notice" role="status">请打开完整的邀请链接，或向邀请人索取邀请码。</p>
+    <a class="download" href="/api/app/download">
+      <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+      </svg>
+      下载 Android 版
+    </a>
+    <h2>安装后怎么加入？</h2>
+    <p>打开 Evolve，选「邀请码加入」，粘贴邀请码并填上名字。加入后请保存好访问口令。</p>
+    <footer>已有账号？选「原账号登录」可保留原来的记录。使用邀请码会创建新账号。</footer>
+  </main>
+  <script>
+    "use strict";
+    // 邀请码只来自浏览器片段。页面预览不验证、不注册，也不占用名额。
+    const code = document.getElementById("code");
+    const notice = document.getElementById("notice");
+    const missing = notice.textContent;
+
+    function showInvite() {
+      const value = location.hash.slice(1);
+      const valid = /^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/.test(value);
+      code.textContent = valid ? value : "";
+      document.getElementById("invitation").hidden = !valid;
+      notice.textContent = valid ? "请勿转发。打开本页不会消耗名额。" : missing;
+    }
+
+    window.addEventListener("hashchange", showInvite);
+    showInvite();
+    document.getElementById("copy").addEventListener("click", async () => {
+      const value = code.textContent;
+      if (!value) return;
+      try {
+        await navigator.clipboard.writeText(value);
+        if (code.textContent === value) notice.textContent = "已复制，请在 App 里粘贴邀请码。";
+      } catch {
+        if (code.textContent === value) notice.textContent = "请长按上方邀请码，手动复制。";
+      }
+    });
+  </script>
+</body>
+</html>

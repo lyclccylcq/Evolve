@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0035",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Evolve 新用户专属邀请与正式包下载入口",
+  "objective": "每位新用户收到可转发的一条邀请链接，打开可复制本人的邀请码并下载正式安装包，最后在 App 内确认加入。保持旧版加入流程、安装标识及设备限流。",
+  "architecture": [
+    "在已核对的 1.30 主线上增加同源静态邀请页。新页面不处理身份认证、邀请码核验、用户数据或口令，原有 App 继续负责注册。",
+    "邀请码仅放在链接片段，浏览器本地严格校验格式并以纯文本呈现。禁用缓存、第三方资源和外链来源信息。",
+    "用后端现有邀请码管理功能单独签发，限时限次使用。实际链接仅存本机私密交付文件，版本库及测试只用合成样本。"
+  ],
+  "non_goals": [
+    "不改变客户端、账号注册协议、旧邀请码或训练数据。小米运动健康仅做独立可行性调查，不采集手环数据。"
+  ],
+  "allowed_paths": [
+    "docs/ai/tasks/TASK-0035.json",
+    "backend/app/main.py",
+    "backend/app/invite.html",
+    "backend/tests/test_architecture.py",
+    "docs/api.md",
+    "docs/development.md",
+    "docs/architecture.md",
+    "README.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "邀请页在 Android 手机上可复制邀请码并使用应用内同一下载地址。无效链接有可操作的反馈。",
+      "verification": "静态页面与合成片段检查，覆盖有效、错误格式、复制失败和下载路径。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "获取页面和预览不占用名额，不向服务器上传片段，不处理口令。保留所有私有接口的授权边界。",
+      "verification": "已发布路由清单和认证回归，核对响应头、内容安全策略和页面访问时未调用用户逻辑。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "有清晰的分享说明，旧版本可正常注册。",
+      "verification": "检查文档和原有准入测试，最小后端测试及隔离冒烟通过。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "线上可访问新页面和原下载，按要求提供新邀请。",
+      "verification": "检查合并树与主线，备份及演练回退，核验服务与公开路径。只读核对新邀请数量、次数、到期和使用状态，不用真实邀请注册。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "任何持有邀请链接的人均可使用其名额。提醒用户逐条私发。预览和测试不能触发注册。"
+  ],
+  "rollback": "服务端发布前备份原入口文件和更新元数据。出现异常还原入口和原路由并核验。已签发的邀请仍可在原客户端使用，不覆盖用户及训练数据。",
+  "review_budget": {
+    "max_diff_bytes": 62000
+  }
+}

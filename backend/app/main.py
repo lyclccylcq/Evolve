@@ -12,7 +12,7 @@ load_dotenv()
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request  # noqa: E402
 from fastapi.concurrency import run_in_threadpool  # noqa: E402
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler  # noqa: E402
 from pydantic import BaseModel, ConfigDict, Field, SecretStr  # noqa: E402
@@ -194,6 +194,24 @@ def reset_data(scope: str) -> dict:
 # ---------- 邀请码加入 ----------
 # Each installation has independent, persistent admission state; no shared IP lock.
 _admission = admission.Gate(users.DATA_DIR / 'admission.db')
+
+
+@app.get("/invite", response_class=HTMLResponse)
+def invite_page() -> HTMLResponse:
+    """静态加入指引。邀请码留在浏览器片段，仍由 App 完成注册。"""
+    return HTMLResponse(
+        Path(__file__).with_name("invite.html").read_text(encoding="utf-8"),
+        headers={
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": (
+                "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "
+                "script-src 'sha256-vVipt4/5ISQ4mvxR3BwFyccPC6/EPWxGn+7fiZw5Rfs='; "
+                "style-src 'sha256-s025NlhOhgkMGJtZ5iIs6M8KzuT52elXholqeTuksqc='"
+            ),
+        },
+    )
 
 
 class JoinBody(BaseModel):
