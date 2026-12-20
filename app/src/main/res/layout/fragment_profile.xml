@@ -18,25 +18,20 @@
 
             <LinearLayout style="@style/Evolve.Header">
 
-                <LinearLayout
+                <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:text="训练资料"
+                    android:textAppearance="@style/TextAppearance.Evolve.Display" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="我的"
-                        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="训练资料"
-                        android:textAppearance="@style/TextAppearance.Evolve.Display" />
-                </LinearLayout>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/plan_review_button"
+                    style="@style/Widget.Evolve.Button.Text.Header"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="计划复核与自动适配"
+                    android:text="计划复核" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/settings_button"
@@ -47,14 +42,6 @@
                     app:icon="@drawable/ic_settings"
                     app:iconTint="@color/ink3" />
             </LinearLayout>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/plan_review_button"
-                style="@style/Widget.Evolve.Button.Text"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp"
-                android:text="计划复核与自动适配" />
 
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/section_group"
@@ -109,7 +96,7 @@
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
                         android:paddingTop="18dp"
-                        android:paddingBottom="8dp">
+                        android:paddingBottom="18dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -119,6 +106,13 @@
                             <include android:id="@+id/stat_height" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
 
                             <include android:id="@+id/stat_weight" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:orientation="horizontal">
 
                             <include android:id="@+id/stat_age" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
 
@@ -137,32 +131,37 @@
 
                             <include android:id="@+id/stat_resting_hr" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
                         </LinearLayout>
-
-                        <View
-                            style="@style/Evolve.Divider"
-                            android:layout_marginHorizontal="18dp"
-                            android:layout_marginTop="18dp" />
-
-                        <LinearLayout
-                            android:id="@+id/detail_container"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:paddingVertical="6dp" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/edit_profile_button"
-                            style="@style/Widget.Evolve.Button.Soft"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginHorizontal="18dp"
-                            android:layout_marginBottom="10dp"
-                            android:minHeight="44dp"
-                            android:text="编辑资料"
-                            android:textSize="15sp"
-                            app:cornerRadius="12dp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
+
+                <TextView
+                    style="@style/Evolve.SectionLabel"
+                    android:text="训练背景" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="20dp"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:id="@+id/detail_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingVertical="6dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/edit_profile_button"
+                        style="@style/Widget.Evolve.Button.Soft"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:minHeight="48dp"
+                        android:text="编辑资料"
+                        android:textSize="15sp"
+                        app:cornerRadius="12dp" />
+                </LinearLayout>
 
                 <TextView
                     android:layout_width="match_parent"
@@ -170,7 +169,7 @@
                     android:layout_marginHorizontal="20dp"
                     android:layout_marginTop="8dp"
                     android:lineSpacingExtra="3dp"
-                    android:text="教练每次对话都会自动读取身体、力量和器材数据，不需要再告诉它。"
+                    android:text="教练会参考这里的资料、力量记录和可用器材。"
                     android:textAppearance="@style/TextAppearance.Evolve.Caption" />
             </LinearLayout>
 
@@ -197,7 +196,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:lineSpacingExtra="3dp"
-                        android:text="每次完成训练后，自动更新为这次的最佳组。"
+                        android:text="每次练完，自动更新本次最佳组。"
                         android:textAppearance="@style/TextAppearance.Evolve.Caption" />
 
                     <com.google.android.material.button.MaterialButton
@@ -233,7 +232,7 @@
                             android:layout_height="wrap_content"
                             android:lineSpacingExtra="3dp"
                             android:padding="18dp"
-                            android:text="还没有力量数据。完成一次训练后会自动记录每个动作的重量，也可以先手动添加，例如「坐姿推胸机 45kg × 10」。"
+                            android:text="完成训练后会自动记录，也可以手动添加。"
                             android:textAppearance="@style/TextAppearance.Evolve.Secondary"
                             android:visibility="gone" />
                     </FrameLayout>

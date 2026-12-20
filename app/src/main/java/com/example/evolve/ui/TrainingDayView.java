@@ -38,15 +38,16 @@ final class TrainingDayView {
     void select(boolean selected) {
         Context context = root().getContext();
         root().setSelected(selected);
-        root().setBackgroundResource(today ? R.drawable.bg_week_today
-                : selected ? R.drawable.bg_calendar_selected : 0);
-        int ink = ContextCompat.getColor(context, today ? R.color.on_primary
-                : selected ? R.color.card : R.color.ink);
-        int secondary = today || selected ? ink : ContextCompat.getColor(context, R.color.ink3);
-        int accent = today || selected ? ink : ContextCompat.getColor(context, R.color.accent);
-        b.weekday.setTextColor(secondary);
-        b.dayNumber.setTextColor(day.muted ? secondary : ink);
-        b.label.setTextColor(day.muted ? secondary : accent);
+        root().setBackgroundResource(selected ? R.drawable.bg_calendar_selected : 0);
+        b.dayNumber.setBackgroundResource(today ? R.drawable.bg_week_today : 0);
+        int ink = ContextCompat.getColor(context, R.color.ink);
+        int muted = ContextCompat.getColor(context, R.color.ink3);
+        int accent = ContextCompat.getColor(context, R.color.accent);
+        b.weekday.setTextColor(today ? ink : muted);
+        b.dayNumber.setTextColor(today ? ContextCompat.getColor(context, R.color.bg)
+                : day.muted && !selected ? muted : ink);
+        b.label.setTextColor(today || selected ? ink : ContextCompat.getColor(context,
+                day.muted ? R.color.ink3 : R.color.ink2));
         b.done.setImageTintList(ColorStateList.valueOf(accent));
     }
 }

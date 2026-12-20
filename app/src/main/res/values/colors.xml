@@ -1,28 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Approved concept 03: warm gray, charcoal and warm orange. -->
-    <color name="bg">#DEDDD5</color>
-    <color name="card">#E8E7E0</color>
-    <color name="fill">#CECEC4</color>
-    <color name="ink">#252824</color>
-    <color name="ink2">#50594F</color>
-    <color name="ink3">#596157</color>
-    <color name="line">#BFC2B7</color>
-    <color name="primary">#D97A4D</color>
-    <color name="on_primary">#192019</color>
-    <color name="on_primary2">#303A30</color>
-    <color name="accent">#954B29</color>
-    <color name="accent_soft">#DCC5B5</color>
+    <color name="bg">#FCFBF8</color>
+    <color name="card">#F1F2EF</color>
+    <color name="fill">#E5E8E3</color>
+    <color name="ink">#1D211E</color>
+    <color name="ink2">#515953</color>
+    <color name="ink3">#5D655F</color>
+    <color name="line">#DCDFD9</color>
+    <color name="primary">#FF793E</color>
+    <color name="on_primary">#201B17</color>
+    <color name="on_primary2">#35261F</color>
+    <color name="accent">#983907</color>
+    <color name="accent_soft">#FFE6D8</color>
     <color name="carbs">#8B642A</color>
     <color name="fat">#49684F</color>
-    <color name="nav_active">#8D4425</color>
-    <color name="nav_indicator">#DCC5B5</color>
-    <color name="nav_background">#D5D4CA</color>
-    <color name="bubble">#D0D1C6</color>
-    <color name="training_panel">#282C29</color>
+    <color name="nav_active">#923508</color>
+    <color name="nav_indicator">#FFE6D8</color>
+    <color name="nav_background">#FCFBF8</color>
+    <color name="bubble">#E9ECE7</color>
+    <color name="training_panel">#232824</color>
     <color name="training_panel_ink">#EEEDE5</color>
     <color name="training_panel_secondary">#C4C8C0</color>
-    <color name="training_record">#CECEC4</color>
+    <color name="training_record">#E5E8E3</color>
     <color name="rest_bg">#1B1F1C</color>
     <color name="rest_surface">#2B322C</color>
     <color name="rest_ink">#EEEDE5</color>
@@ -30,11 +29,11 @@
     <color name="rest_accent">#F08752</color>
     <color name="rest_on_accent">#192019</color>
     <color name="rest_track">#485149</color>
-    <color name="heat_0">#CECEC4</color>
+    <color name="heat_0">#E5E8E3</color>
     <color name="heat_1">#BECCA9</color>
     <color name="heat_2">#91AA76</color>
     <color name="heat_3">#64834E</color>
     <color name="heat_4">#3D5C35</color>
-    <color name="body_muscle">#CECEC4</color>
-    <color name="body_inert">#BFC2B7</color>
+    <color name="body_muscle">#DADFD9</color>
+    <color name="body_inert">#EAEBE7</color>
 </resources>

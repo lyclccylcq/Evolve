@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0034",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Evolve 1.30 界面规范与五个主页面更新",
+  "objective": "打开训练页就能认出主练部位并进入当天动作。按统一的日夜配色、文字和间距优化训练、饮食、教练、统计与我的，保留既有行为，交付设计文档及正式更新。",
+  "architecture": [
+    "从 1.29 主线独立实施。Codex 负责实现和技术验收。小版本执行 minimal 的 Android 编译与关联 JVM 检查，功能效果由用户实机确认。",
+    "服务端字段与写入路径不变。仅在客户端派生显示用的短标题和示意图，日期状态仍由 TrainingCalendar 和 TodayState 决定。",
+    "界面通过共享主题、矢量资源和布局实现。保留旧记录、单日与周模板边界、消息与照片、计时、无障碍和日夜主题。"
+  ],
+  "non_goals": [
+    "不重写后端、数据库或请求协议，不推测用户的身体信息，不对训练处方做改动。不读取私密配置和真实数据，不使用模拟器或真实模型。"
+  ],
+  "allowed_paths": [
+    "docs/ai/tasks/TASK-0034.json",
+    "docs/design/ui-1.30.md",
+    "docs/design/training-1.30.svg",
+    "CHANGELOG.md",
+    "README.md",
+    "app/build.gradle.kts",
+    "app/src/main/java/com/example/evolve/ui/TodayFragment.java",
+    "app/src/main/java/com/example/evolve/ui/TodayState.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingCalendar.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingDayView.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingFocus.java",
+    "app/src/main/java/com/example/evolve/ui/TrainingArtView.java",
+    "app/src/main/java/com/example/evolve/ui/DietFragment.java",
+    "app/src/main/java/com/example/evolve/ui/ChatFragment.java",
+    "app/src/main/java/com/example/evolve/ui/StatsFragment.java",
+    "app/src/main/java/com/example/evolve/ui/ProfileFragment.java",
+    "app/src/main/java/com/example/evolve/ui/ExerciseAdapter.java",
+    "app/src/test/java/com/example/evolve/ui/TrainingCalendarTest.java",
+    "app/src/test/java/com/example/evolve/ui/TrainingFocusTest.java",
+    "app/src/main/res/values/colors.xml",
+    "app/src/main/res/values-night/colors.xml",
+    "app/src/main/res/values/themes.xml",
+    "app/src/main/res/values/styles.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/main/res/color/choice_bg.xml",
+    "app/src/main/res/color/choice_text.xml",
+    "app/src/main/res/drawable/bg_week_today.xml",
+    "app/src/main/res/drawable/bg_calendar_selected.xml",
+    "app/src/main/res/drawable/bg_input.xml",
+    "app/src/main/res/drawable/bg_bubble_user.xml",
+    "app/src/main/res/drawable/ic_training_go.xml",
+    "app/src/main/res/drawable/ic_calendar.xml",
+    "app/src/main/res/drawable/ic_fitness.xml",
+    "app/src/main/res/drawable/ic_restaurant.xml",
+    "app/src/main/res/drawable/ic_sparkle.xml",
+    "app/src/main/res/drawable/ic_chart.xml",
+    "app/src/main/res/drawable/ic_person.xml",
+    "app/src/main/res/layout/activity_main.xml",
+    "app/src/main/res/layout/fragment_today.xml",
+    "app/src/main/res/layout/item_week_day.xml",
+    "app/src/main/res/layout/item_exercise.xml",
+    "app/src/main/res/layout/sheet_training_month.xml",
+    "app/src/main/res/layout/fragment_diet.xml",
+    "app/src/main/res/layout/view_macro.xml",
+    "app/src/main/res/layout/fragment_chat.xml",
+    "app/src/main/res/layout/item_chat_ai.xml",
+    "app/src/main/res/layout/fragment_stats.xml",
+    "app/src/main/res/layout/view_stat.xml",
+    "app/src/main/res/layout/fragment_profile.xml",
+    "app/src/main/res/layout/activity_report.xml"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "有版本化的整体美术评估、设计规范、界面状态约定与实机验收清单。",
+      "verification": "比对设计文档与日夜资源、首页状态和五个页面的布局。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "清晰区分常见的练胸与练背日。无明确部位时不误标。保留自定义名称，跨夜、已完成、取消和单日安排的优先级正确。",
+      "verification": "对照标题、周栏和月历的 JVM 合成用例，验证输入和计划内容不变。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "训练页展示主练部位、插图和直达当天详情的入口。月历移到日期外，保留每一日、周模板和进行中操作。",
+      "verification": "编译 ViewBinding、核对入口和训练状态，复核 7 列日期选中与完成标记。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "饮食优先记录，教练缩短空态，统计优先周期结果，个人页按资料分区。保留拍照、训练计时及长按等行为。",
+      "verification": "关联编译与单元测试，静态核对日夜主题、字号、文字颜色对比、操作入口。"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "1.30（33）正式包可覆盖升级，已通过项目与安全检查并经合并部署。",
+      "verification": "核对签名、版本和摘要。核验 PR、主线、服务健康、匿名访问保护、上版备份、回退演练及公网包。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "小屏、大字体、输入法、暗色主题与自定义训练名需要实机复核。保留长名称和无部位时的安全回退。"
+  ],
+  "rollback": "保留 1.29 签名安装包及原更新清单，切换失败恢复原入口。已升级设备不能直接降级，需要更高版本号的修正版。用户数据和后端保持不变。",
+  "review_budget": {
+    "max_diff_bytes": 225000
+  }
+}

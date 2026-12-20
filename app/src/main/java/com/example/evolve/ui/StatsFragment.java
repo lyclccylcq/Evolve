@@ -181,6 +181,8 @@ public class StatsFragment extends Fragment {
         int off = ContextCompat.getColor(requireContext(), R.color.ink3);
         b.tabTraining.setTextColor(dietMode ? off : on);
         b.tabDiet.setTextColor(dietMode ? on : off);
+        b.tabTraining.setTextSize(dietMode ? 21 : 30);
+        b.tabDiet.setTextSize(dietMode ? 30 : 21);
         b.tabTraining.setSelected(!dietMode);
         b.tabDiet.setSelected(dietMode);
         b.trainingContent.setVisibility(dietMode ? View.GONE : View.VISIBLE);
@@ -238,8 +240,8 @@ public class StatsFragment extends Fragment {
     // ---------- 训练打卡 ----------
 
     private void renderActivity(Models.Activity a) {
-        String summary = a.trainedDays == 0 ? "近一年还没有训练记录"
-                : "近一年练了 " + a.trainedDays + " 天" + (a.streakWeeks > 1 ? " · 已经连续 " + a.streakWeeks + " 周" : "");
+        String summary = a.trainedDays == 0 ? "还没有训练记录"
+                : "练了 " + a.trainedDays + " 天" + (a.streakWeeks > 1 ? " · 已经连续 " + a.streakWeeks + " 周" : "");
         b.activitySummary.setText(summary);
         b.activityMap.setContentDescription("训练打卡，" + summary);
         b.activityMap.setData(a);

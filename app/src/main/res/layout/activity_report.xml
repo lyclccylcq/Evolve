@@ -98,7 +98,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="教练暂时没连上，下面是根据记录给的建议。"
+                    android:text="没连上教练，先看记录里的建议。"
                     android:textAppearance="@style/TextAppearance.Evolve.Title" />
 
                 <com.google.android.material.button.MaterialButton
@@ -111,50 +111,46 @@
                     android:text="重新生成" />
             </LinearLayout>
 
-            <com.google.android.material.card.MaterialCardView
+            <LinearLayout
                 android:id="@+id/content_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingVertical="20dp"
                 android:visibility="gone">
-
-                <LinearLayout
+                <TextView
+                    android:id="@+id/content_text"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="20dp">
-                    <TextView
-                        android:id="@+id/content_text"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:lineSpacingExtra="6dp"
-                        android:textAppearance="@style/TextAppearance.Evolve.Body"
-                        android:textIsSelectable="true" />
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/details_button"
-                        style="@style/Widget.Evolve.Button.Text"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="看训练记录"
-                        android:visibility="gone" />
-                    <TextView
-                        android:id="@+id/details_text"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:lineSpacingExtra="4dp"
-                        android:textAppearance="@style/TextAppearance.Evolve.Secondary"
-                        android:textIsSelectable="true"
-                        android:visibility="gone" />
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/review_button"
-                        style="@style/Widget.Evolve.Button.Soft"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="看计划建议"
-                        android:visibility="gone" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
+                    android:lineSpacingExtra="7dp"
+                    android:textSize="18sp"
+                    android:textAppearance="@style/TextAppearance.Evolve.Body"
+                    android:textIsSelectable="true" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/details_button"
+                    style="@style/Widget.Evolve.Button.Text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="看训练记录"
+                    android:visibility="gone" />
+                <TextView
+                    android:id="@+id/details_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="4dp"
+                    android:textAppearance="@style/TextAppearance.Evolve.Secondary"
+                    android:textIsSelectable="true"
+                    android:visibility="gone" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/review_button"
+                    style="@style/Widget.Evolve.Button.Soft"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="看计划建议"
+                    android:visibility="gone" />
+            </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 

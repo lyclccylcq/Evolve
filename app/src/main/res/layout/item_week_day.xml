@@ -20,15 +20,15 @@
             android:id="@+id/weekday"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="5dp"
+            android:layout_marginBottom="4dp"
             android:includeFontPadding="false"
             android:textAppearance="@style/TextAppearance.Evolve.Caption"
             android:textSize="12sp" />
 
         <TextView
             android:id="@+id/day_number"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:fontFeatureSettings="tnum"
             android:gravity="center"
             android:includeFontPadding="false"
@@ -58,8 +58,8 @@
 
     <ImageView
         android:id="@+id/done"
-        android:layout_width="13dp"
-        android:layout_height="13dp"
+        android:layout_width="12dp"
+        android:layout_height="12dp"
         android:layout_gravity="top|end"
         android:importantForAccessibility="no"
         android:src="@drawable/ic_check"

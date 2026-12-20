@@ -7,8 +7,8 @@ final class TodayState {
     enum Action {
         NONE("", false),
         PLAN("找教练制定计划", false),
-        START("开始今天的训练", false),
-        CARDIO("开始今天的有氧", false),
+        START("开始训练", false),
+        CARDIO("开始有氧", false),
         EXTRA("加练有氧和核心", true),
         RESTORE("恢复并开始训练", true),
         LIGHT("加练轻松有氧", true);

@@ -44,7 +44,7 @@ final class TrainingCalendar {
         }
         String shortName = main.replaceFirst("(?<=[\\u4e00-\\u9fff])\\s*[AB12]$", "")
                 .replaceFirst("(?:力量训练|训练日|训练)$", "").trim();
-        return shortName.isEmpty() ? main : shortName;
+        return TrainingFocus.refine(shortName.isEmpty() ? main : shortName, first);
     }
 
     private static String label(String title) {

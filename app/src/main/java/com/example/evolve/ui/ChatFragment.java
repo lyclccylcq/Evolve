@@ -42,7 +42,7 @@ public class ChatFragment extends Fragment {
     private static final long DAY_CHECK_MS = 60_000;
 
     private static final String[] COACH_SUGGESTIONS = {
-            "帮我制定训练规划", "帮我制定饮食计划", "我今天吃了", "最近进步怎么样？", "调整一下训练规划",
+            "帮我排个训练计划", "帮我安排饮食", "我今天吃了", "最近有进步吗？", "调整训练计划",
     };
     private static final String[] SESSION_SUGGESTIONS = {
             "太累了，减点量", "器械被占了，换个动作", "这个动作有点疼", "时间不够，压缩到 40 分钟", "状态很好，能加重吗？",
@@ -87,17 +87,17 @@ public class ChatFragment extends Fragment {
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         boolean isCoach = THREAD_COACH.equals(requireArguments().getString(ARG_THREAD, THREAD_COACH));
         if (isCoach) {
-            b.headerCaption.setText("AI 教练");
+            b.headerCaption.setVisibility(View.GONE);
             b.headerTitle.setText("教练");
-            b.emptyTitle.setText("你的训练和饮食，交给我安排");
-            b.emptyText.setText("告诉我你的训练或饮食问题，也可以拍下食物、营养标签或器材，发给我看看。");
+            b.emptyTitle.setText("今天想聊什么？");
+            b.emptyText.setText("吃的、器械、营养标签，都可以拍给我。");
         } else {
             b.backButton.setVisibility(View.VISIBLE);
             b.backButton.setOnClickListener(v -> requireActivity().finish());
             b.headerCaption.setText("训练对话");
             b.headerTitle.setText(requireArguments().getString(ARG_TITLE, "训练"));
-            b.emptyTitle.setText("训练中有情况，随时告诉我");
-            b.emptyText.setText("累了、疼了、器械被占、时间不够，我会调整今天的训练。\n也可以拍下器材，问我怎么用。");
+            b.emptyTitle.setText("练得怎么样？");
+            b.emptyText.setText("想换动作，或者时间不够了？跟我说。");
         }
         b.aiSettingsButton.setOnClickListener(v -> startActivity(new android.content.Intent(requireContext(), AiSettingsActivity.class)));
         adapter = new ChatAdapter();
@@ -139,7 +139,7 @@ public class ChatFragment extends Fragment {
         boolean compact = height / getResources().getDisplayMetrics().density < 420;
         if (compact == compactLayout) return;
         compactLayout = compact;
-        b.headerCaption.setVisibility(compact ? View.GONE : View.VISIBLE);
+        b.headerCaption.setVisibility(compact || b.headerCaption.length() == 0 ? View.GONE : View.VISIBLE);
         b.headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 20 : 30);
         b.chatHeader.setPaddingRelative(b.chatHeader.getPaddingStart(), dp(compact ? 0 : 20),
                 b.chatHeader.getPaddingEnd(), dp(compact ? 0 : 8));
