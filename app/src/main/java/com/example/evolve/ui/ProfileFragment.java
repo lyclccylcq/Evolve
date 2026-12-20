@@ -91,6 +91,8 @@ public class ProfileFragment extends Fragment {
                 ? R.id.chip_gear : R.id.chip_body);
 
         // 身体
+        b.statHeight.value.setTextSize(28);
+        b.statWeight.value.setTextSize(28);
         label(b.statHeight, "身高");
         label(b.statWeight, "体重");
         label(b.statAge, "年龄");
@@ -269,7 +271,7 @@ public class ProfileFragment extends Fragment {
             row.label.setVisibility(View.GONE);
             row.value.setGravity(Gravity.START);
             row.value.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink2));
-            row.value.setText("还没有填写训练目标和背景。点「编辑资料」填写，或者直接告诉教练。");
+            row.value.setText("还没填训练目标，可以在下方编辑或告诉教练。");
         }
 
         String note = profile.get("equipment");

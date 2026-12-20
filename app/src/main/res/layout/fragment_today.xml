@@ -8,10 +8,18 @@
             android:layout_height="match_parent" android:fillViewport="true">
             <LinearLayout android:id="@+id/scroll_content" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="24dp">
-                <LinearLayout style="@style/Evolve.Header" android:paddingBottom="0dp">
+                <LinearLayout style="@style/Evolve.Header" android:paddingTop="12dp" android:paddingBottom="0dp">
                     <TextView android:id="@+id/date_text" android:layout_width="0dp"
                         android:layout_height="wrap_content" android:layout_weight="1"
                         android:text="@string/training_page" android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/week_plan_button"
+                        style="@style/Widget.Evolve.Button.Text.Header" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="@string/training_week" android:visibility="gone" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/month_button"
+                        style="@style/Widget.Evolve.Button.Text.Header" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="@string/training_month"
+                        android:contentDescription="@string/training_month_open" android:visibility="gone"
+                        app:icon="@drawable/ic_calendar" />
                     <TextView android:id="@+id/training_state" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:layout_marginStart="6dp"
                         android:background="@drawable/bg_training_status" android:paddingHorizontal="10dp"
@@ -27,37 +35,36 @@
                         android:layout_height="48dp" android:visibility="gone"
                         android:contentDescription="@string/training_month_open" app:icon="@drawable/ic_calendar" />
                 </LinearLayout>
-                <TextView android:id="@+id/title_text" android:layout_width="match_parent"
-                    android:layout_height="wrap_content" android:layout_marginHorizontal="20dp"
-                    android:layout_marginTop="6dp" android:ellipsize="end" android:maxLines="1"
-                    android:textAppearance="@style/TextAppearance.Evolve.Display" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="20dp" android:layout_marginTop="4dp"
+                    android:gravity="center_vertical" android:orientation="horizontal">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:id="@+id/title_text" android:layout_width="match_parent"
+                            android:layout_height="wrap_content" android:includeFontPadding="false"
+                            android:textAppearance="@style/TextAppearance.Evolve.Display" />
+                        <com.google.android.material.button.MaterialButton android:id="@+id/today_details"
+                            style="@style/Widget.Evolve.Button.Text.Header" android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" android:paddingStart="0dp"
+                            android:layout_marginTop="4dp" android:textColor="@color/ink2" android:visibility="gone"
+                            app:icon="@drawable/ic_chevron_right" app:iconGravity="textEnd" app:iconTint="@color/ink2" />
+                    </LinearLayout>
+                    <com.example.evolve.ui.TrainingArtView android:id="@+id/training_art"
+                        android:layout_width="0dp" android:layout_weight="1.15" android:layout_height="162dp"
+                        android:importantForAccessibility="no" android:visibility="gone" />
+                </LinearLayout>
                 <com.google.android.material.button.MaterialButton android:id="@+id/plan_conflict_button"
                     style="@style/Widget.Evolve.Button.Soft" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:layout_marginHorizontal="20dp"
                     android:layout_marginTop="12dp" android:text="器材变化影响了计划，查看并处理" android:visibility="gone" />
-                <com.google.android.material.card.MaterialCardView android:id="@+id/week_card"
-                    style="@style/Widget.Evolve.Card" android:layout_width="match_parent"
-                    android:layout_height="wrap_content" android:layout_marginStart="20dp" android:layout_marginEnd="20dp"
-                    android:layout_marginTop="20dp" android:visibility="gone">
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:orientation="horizontal" android:gravity="center_vertical" android:padding="6dp">
-                        <LinearLayout android:id="@+id/week_strip" android:layout_width="0dp"
-                            android:layout_height="wrap_content" android:layout_weight="1"
-                            android:baselineAligned="false"
-                            android:orientation="horizontal" />
-                        <com.google.android.material.button.MaterialButton android:id="@+id/month_button"
-                            style="@style/Widget.Evolve.Button.Text"
-                            android:layout_width="48dp" android:layout_height="match_parent"
-                            android:layout_marginStart="4dp" android:minHeight="64dp" android:padding="0dp"
-                            android:insetTop="0dp" android:insetBottom="0dp"
-                            android:text="@string/training_month" android:textColor="@color/ink"
-                            android:textSize="12sp" android:textStyle="bold" android:letterSpacing="0" android:maxLines="1"
-                            android:contentDescription="@string/training_month_open"
-                            app:cornerRadius="14dp" app:backgroundTint="@color/accent_soft"
-                            app:icon="@drawable/ic_calendar" app:iconSize="22dp" app:iconTint="@color/accent"
-                            app:iconGravity="textTop" app:iconPadding="5dp" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                <LinearLayout android:id="@+id/week_card" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginHorizontal="20dp"
+                    android:layout_marginTop="16dp" android:orientation="vertical" android:visibility="gone">
+                    <View style="@style/Evolve.Divider" />
+                    <LinearLayout android:id="@+id/week_strip" android:layout_width="match_parent"
+                        android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                        android:baselineAligned="false" android:orientation="horizontal" />
+                </LinearLayout>
                 <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/loading"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginHorizontal="20dp" android:layout_marginTop="20dp"
@@ -65,7 +72,9 @@
                 <com.google.android.material.button.MaterialButton android:id="@+id/start_button"
                     style="@style/Widget.Evolve.Button" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:layout_marginHorizontal="20dp"
-                    android:layout_marginTop="24dp" android:visibility="gone" />
+                    android:layout_marginTop="16dp" android:visibility="gone"
+                    android:paddingStart="40dp" android:paddingEnd="18dp"
+                    app:icon="@drawable/ic_training_go" app:iconGravity="end" app:iconPadding="0dp" app:iconSize="22dp" />
                 <com.google.android.material.button.MaterialButton android:id="@+id/next_button"
                     style="@style/Widget.Evolve.Button.Soft" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:layout_marginHorizontal="20dp"

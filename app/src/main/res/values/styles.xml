@@ -42,13 +42,14 @@
 
     <style name="TextAppearance.Evolve.Number" parent="TextAppearance.Material3.HeadlineSmall">
         <item name="android:textSize">26sp</item>
+        <item name="android:fontFeatureSettings">tnum</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textColor">@color/ink</item>
         <item name="android:letterSpacing">-0.01</item>
     </style>
 
     <style name="TextAppearance.Evolve.NavLabel" parent="TextAppearance.Material3.LabelMedium">
-        <item name="android:textSize">11sp</item>
+        <item name="android:textSize">12sp</item>
         <item name="android:letterSpacing">0.02</item>
     </style>
 
@@ -70,9 +71,9 @@
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginStart">20dp</item>
-        <item name="android:layout_marginTop">28dp</item>
+        <item name="android:layout_marginTop">24dp</item>
         <item name="android:layout_marginBottom">10dp</item>
-        <item name="android:textAppearance">@style/TextAppearance.Evolve.Label</item>
+        <item name="android:textAppearance">@style/TextAppearance.Evolve.Title</item>
     </style>
 
     <style name="Evolve.Divider" parent="">
@@ -84,7 +85,7 @@
     <!-- ========== 组件 ========== -->
     <style name="Widget.Evolve.Card" parent="Widget.Material3.CardView.Filled">
         <item name="cardBackgroundColor">@color/card</item>
-        <item name="cardCornerRadius">20dp</item>
+        <item name="cardCornerRadius">14dp</item>
         <item name="cardElevation">0dp</item>
         <item name="strokeWidth">0dp</item>
     </style>
@@ -99,7 +100,7 @@
         <item name="android:minHeight">52dp</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
-        <item name="cornerRadius">16dp</item>
+        <item name="cornerRadius">13dp</item>
         <item name="iconGravity">textStart</item>
         <item name="iconPadding">8dp</item>
         <item name="iconSize">20dp</item>
@@ -117,6 +118,17 @@
         <item name="iconTint">@color/ink2</item>
         <item name="android:textSize">14sp</item>
         <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="Widget.Evolve.Button.Text.Header">
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="iconTint">@color/ink</item>
+        <item name="iconPadding">5dp</item>
+        <item name="iconSize">17dp</item>
     </style>
 
     <style name="Widget.Evolve.IconButton" parent="Widget.Material3.Button.IconButton">
@@ -154,7 +166,7 @@
     <style name="Widget.Evolve.Chip" parent="Widget.Material3.Chip.Suggestion">
         <item name="chipBackgroundColor">@color/fill</item>
         <item name="chipStrokeWidth">0dp</item>
-        <item name="chipCornerRadius">18dp</item>
+        <item name="chipCornerRadius">10dp</item>
         <item name="chipMinHeight">36dp</item>
         <item name="android:textColor">@color/ink</item>
         <item name="rippleColor">@color/line</item>
@@ -165,7 +177,7 @@
         <item name="chipBackgroundColor">@color/choice_bg</item>
         <item name="android:textColor">@color/choice_text</item>
         <item name="chipStrokeWidth">0dp</item>
-        <item name="chipCornerRadius">18dp</item>
+        <item name="chipCornerRadius">10dp</item>
         <item name="chipMinHeight">38dp</item>
         <item name="checkedIconVisible">false</item>
         <item name="android:textAlignment">center</item>

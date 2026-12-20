@@ -34,6 +34,9 @@
 
     <!-- Training/rest concept 03 -->
     <string name="training_page">训练</string>
+    <string name="training_week">周计划</string>
+    <string name="training_today_exercises">今日动作</string>
+    <string name="training_today_plan">今日安排</string>
     <string name="training_view_week">查看周计划</string>
     <string name="training_month">月历</string>
     <string name="training_month_open">查看整月训练安排</string>

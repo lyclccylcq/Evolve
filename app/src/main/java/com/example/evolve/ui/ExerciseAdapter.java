@@ -113,7 +113,7 @@ class ExerciseAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         int pad = dp(ctx, focused ? 0 : 18);
         h.b.content.setPadding(pad, pad, pad, pad);
         h.b.getRoot().setCardBackgroundColor(focused ? Color.TRANSPARENT : ContextCompat.getColor(ctx, R.color.card));
-        h.b.getRoot().setRadius(dp(ctx, focused ? 0 : 20));
+        h.b.getRoot().setRadius(dp(ctx, focused ? 0 : 14));
         h.b.index.setVisibility(focused ? View.GONE : View.VISIBLE);
         h.b.focusLabel.setVisibility(focused ? View.VISIBLE : View.GONE);
         h.b.focusTarget.setVisibility(focused ? View.VISIBLE : View.GONE);

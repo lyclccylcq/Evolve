@@ -1,6 +1,7 @@
 package com.example.evolve.ui;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -114,6 +115,10 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         });
         b.finishButton.setOnClickListener(v -> confirmFinish());
         b.programButton.setOnClickListener(v -> showProgram());
+        b.weekPlanButton.setOnClickListener(v -> showProgram());
+        b.todayDetails.setOnClickListener(v -> {
+            if (today != null) startActivity(DayPlanActivity.forDate(requireContext(), todayDate()));
+        });
         b.monthButton.setOnClickListener(v -> showMonth());
         b.activeMonthButton.setOnClickListener(v -> showMonth());
         b.restSkip.setOnClickListener(v -> WorkoutTimer.get().skipRest(requireContext()));
@@ -250,7 +255,8 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         b.planConflictButton.setText(dayConflict ? "今天缺器材 · 换动作" : "周计划缺器材 · 查看建议");
         b.planConflictButton.setOnClickListener(v -> startActivity(dayConflict
                 ? DayPlanActivity.forDate(requireContext(), date) : PlanReviewActivity.intent(requireContext(), 0)));
-        b.programButton.setVisibility(today.hasProgram ? View.VISIBLE : View.GONE);
+        b.programButton.setVisibility(today.hasProgram && active ? View.VISIBLE : View.GONE);
+        b.weekPlanButton.setVisibility(today.hasProgram && !active ? View.VISIBLE : View.GONE);
 
         String caption = "今天 · " + Format.friendlyDate(date);
         if (active) {
@@ -260,7 +266,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
             caption += " · 已完成";
         }
         b.dateText.setText(caption);
-        b.titleText.setText(TrainingCalendar.headline(today, date));
+        renderHeadline(state, date);
         renderWeek(active, date);
         renderStartAction(state.action);
 
@@ -285,6 +291,23 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         renderExercises(s);
     }
 
+    private void renderHeadline(TodayState state, String date) {
+        String title = TrainingCalendar.headline(today, date);
+        int length = title.codePointCount(0, title.length());
+        b.titleText.setText(title);
+        b.titleText.setTextSize(state.active || length > 4 ? 30 : length > 2 ? 40 : 52);
+        b.todayDetails.setVisibility(state.active ? View.GONE : View.VISIBLE);
+        boolean training = state.action == TodayState.Action.START || state.action == TodayState.Action.CARDIO;
+        b.todayDetails.setText(training ? R.string.training_today_exercises : R.string.training_today_plan);
+
+        TrainingFocus focus = state.active ? TrainingFocus.NONE : TrainingFocus.of(title);
+        // 窄屏和大字体优先给文字留足空间，插图没有独立的操作。
+        Configuration config = getResources().getConfiguration();
+        boolean fits = (config.screenWidthDp - 40) / 2.15f >= 108 * config.fontScale;
+        b.trainingArt.setVisibility(focus != TrainingFocus.NONE && fits ? View.VISIBLE : View.GONE);
+        b.trainingArt.setFocus(focus);
+    }
+
     private void renderStartAction(TodayState.Action action) {
         b.startButton.setVisibility(View.GONE);
         b.nextButton.setVisibility(View.GONE);
@@ -299,6 +322,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         boolean hasWeek = TrainingCalendar.hasWeek(today.week);
         b.weekCard.setVisibility(hasWeek && !active ? View.VISIBLE : View.GONE);
         b.activeMonthButton.setVisibility(hasWeek && active ? View.VISIBLE : View.GONE);
+        b.monthButton.setVisibility(hasWeek && !active ? View.VISIBLE : View.GONE);
         if (!hasWeek || active) return;
         for (Models.PlanDay plan : today.week) {
             TrainingCalendar.Day day = new TrainingCalendar.Day(plan);

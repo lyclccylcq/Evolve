@@ -148,10 +148,11 @@ public class DietFragment extends Fragment {
         Models.Totals t = diet.totals;
         Models.DietPlan plan = diet.plan;
 
-        b.caloriesValue.setText(Format.num(Math.round(t.calories)));
+        b.caloriesValue.setText(Format.num(Math.round(t.calories)) + " kcal");
         boolean hasGoal = plan != null && plan.calories > 0;
-        b.caloriesGoal.setText(hasGoal ? "/ " + Format.num(plan.calories) + " kcal" : "kcal");
-        b.caloriesRing.setProgressCompat(hasGoal ? percent(t.calories, plan.calories) : 0, true);
+        b.caloriesGoal.setText(hasGoal ? "摄入目标  " + Format.num(plan.calories) + " kcal" : "已摄入");
+        b.caloriesProgress.setVisibility(hasGoal ? View.VISIBLE : View.GONE);
+        if (hasGoal) b.caloriesProgress.setProgressCompat(percent(t.calories, plan.calories), true);
         macro(b.protein, t.proteinG, plan == null ? 0 : plan.proteinG);
         macro(b.carbs, t.carbsG, plan == null ? 0 : plan.carbsG);
         macro(b.fat, t.fatG, plan == null ? 0 : plan.fatG);
@@ -177,7 +178,7 @@ public class DietFragment extends Fragment {
         if (plan == null) {
             ItemPlanMealBinding row = ItemPlanMealBinding.inflate(inflater, b.planContainer, true);
             row.name.setVisibility(View.GONE);
-            row.foods.setText("还没有饮食计划。去「教练」让 AI 根据你的目标制定。");
+            row.foods.setText("还没有计划，可以请教练安排。");
             return;
         }
         for (int i = 0; i < plan.meals.size(); i++) {

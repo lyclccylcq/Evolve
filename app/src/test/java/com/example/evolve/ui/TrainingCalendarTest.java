@@ -40,7 +40,7 @@ public class TrainingCalendarTest {
         assertEquals("暂无训练计划", TrainingCalendar.headline(today, "2026-12-14"));
         today.hasProgram = true;
         today.planDay = week().week.get(0);
-        assertEquals("上肢", TrainingCalendar.headline(today, today.planDay.date));
+        assertEquals("胸部", TrainingCalendar.headline(today, today.planDay.date));
         assertEquals("上肢（胸+三头）", today.planDay.name);
         assertEquals("腿部", TrainingCalendar.title("腿部力量训练 (主项)\n教练说明", "力量"));
         assertEquals("胸+三头", TrainingCalendar.title("胸+三头训练", "力量"));
@@ -84,7 +84,7 @@ public class TrainingCalendarTest {
         assertEquals(31, days.size());
         assertEquals(6, TrainingCalendar.column(Format.parseDate(days.get(0).date)));
         assertEquals("休息", days.get(0).label);
-        assertEquals("上肢", days.get(1).label);
+        assertEquals("胸部", days.get(1).label);
         assertEquals("背部", days.get(30).label);
     }
 
@@ -97,7 +97,7 @@ public class TrainingCalendarTest {
         assertEquals("胸部", days.get(13).label);
         assertTrue(days.get(13).completed);
         assertEquals("取消", days.get(14).label);
-        assertEquals("上肢", days.get(20).label);
+        assertEquals("胸部", days.get(20).label);
         assertFalse(days.get(20).completed);
         assertEquals("背部", days.get(21).label);
         assertEquals("有氧", days.get(18).label);
@@ -126,7 +126,7 @@ public class TrainingCalendarTest {
         assertFalse(days.get(5).completed);
         assertEquals("腿部", days.get(8).label);
         assertFalse(days.get(8).completed);
-        assertEquals("上肢", days.get(13).label);
+        assertEquals("胸部", days.get(13).label);
         response.monthActivity = Collections.emptyMap();
         assertEquals("周计划", TrainingCalendar.month("2026-12-14", response).get(13).status);
     }
@@ -167,12 +167,12 @@ public class TrainingCalendarTest {
                 + "\"2026-12-28\":{\"plan\":{\"name\":\"休息\",\"type\":\"rest\"}}}}",
                 Models.ProgramResponse.class).monthActivity;
         List<TrainingCalendar.Day> days = TrainingCalendar.month("2026-12-14", response);
-        assertEquals("上肢", days.get(6).label);
+        assertEquals("胸部", days.get(6).label);
         assertEquals("背部", days.get(13).label);
         assertEquals("单日安排", days.get(13).status);
-        assertEquals("上肢", days.get(20).label);
+        assertEquals("胸部", days.get(20).label);
         assertEquals("休息", days.get(27).label);
-        assertEquals("上肢", TrainingCalendar.month("2027-01-01", response).get(3).label);
+        assertEquals("胸部", TrainingCalendar.month("2027-01-01", response).get(3).label);
         assertEquals("上肢（胸+三头）", response.program.days.get(0).name);
     }
 

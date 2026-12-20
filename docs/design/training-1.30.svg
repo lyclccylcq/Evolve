@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+    width="768" height="443" viewBox="0 0 832 480" role="img" aria-labelledby="title desc"
+    font-family="system-ui, PingFang SC, Noto Sans CJK SC, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+  <title id="title">Evolve 1.30 训练首页设计稿</title>
+  <desc id="desc">亮色的周三背部训练与暗色的周一胸部训练。周计划、月历在页头，七天等宽，圆形数字标记今天。</desc>
+  <rect width="832" height="480" fill="#DADDD8"/>
+  <g transform="translate(20 20)" fill="#1D211E">
+    <rect width="384" height="440" rx="20" fill="#FCFBF8"/>
+    <text x="20" y="41" font-size="13" fill="#5D655F">今天 · 12月16日 周三</text>
+    <text x="248" y="41" font-size="14">周计划</text>
+    <text x="336" y="41" font-size="14">月历</text>
+    <path transform="translate(314 27) scale(.72)" d="M6 5h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V8q0-3 3-3ZM3 10h18M8 3v4M16 3v4" stroke="#1D211E" stroke-width="1.9" fill="none"/>
+    <text x="20" y="148" font-weight="700" font-size="52">背部</text>
+    <text x="20" y="187" font-size="14" fill="#515953">今日动作</text>
+    <path d="M86 177l5 5-5 5" fill="none" stroke="#515953" stroke-width="1.8"/>
+    <g transform="translate(180 68) scale(.94)">
+      <g id="back">
+        <path fill="#1D211E" opacity="0.141" d="M97 6H85Q85 20 78 24L54 32Q35 32 28 49L24 69L18 91Q17 102 10 115L3 144L21 148L35 123L40 107Q51 99 55 79L58 90Q65 103 64 119L60 139Q80 155 97 155Z"/>
+        <path fill="#1D211E" opacity="0.141" d="M28 64Q30 34 54 35L72 38Q47 47 45 65Q34 66 25 74Z"/>
+        <path fill="#1D211E" opacity="0.141" d="M42 68Q46 93 28 108L21 97L26 78ZM21 106L30 114L11 143L6 142Z"/>
+        <path fill="#1D211E" opacity="0.141" d="M58 83L75 115L65 111ZM65 133L77 123L95 151Q83 151 65 138Z"/>
+        <path fill="#FF793E" opacity="0.882" d="M96.5 18C88 23 78 30 58 34C71 37 79 40 83 49C87 57 91 65 96.5 68Z"/>
+        <path fill="#FF793E" opacity="0.765" d="M52 57C56 48 63 43 72 41C81 43 84 61 94 70L83 77C76 69 65 63 52 57Z"/>
+        <path fill="#FF793E" opacity="0.980" d="M49 60Q65 66 82 80L95 72L93 100Q85 106 76 123C76 113 69 103 64 94L57 72Z"/>
+        <path fill="#FF793E" opacity="0.608" d="M94 104Q84 113 79 126L96 145Z"/>
+        <path fill="none" stroke="#1D211E" opacity="0.216" d="M93 28Q91 38 94 46M61 54Q72 57 79 64M68 75Q79 82 85 96M62 76L75 98M89 87L91 75"/>
+        <path fill="none" stroke="#1D211E" opacity="0.373" d="M85 6Q85 20 78 24L54 32Q35 32 28 49L24 69L18 91Q17 102 10 115L3 144M21 148L35 123L40 107Q51 99 55 79L58 90Q65 103 64 119L60 139M44 65Q48 44 69 39M57 73L51 64M47 70Q48 86 37 96M34 102Q37 110 31 119M16 117L8 137M63 138Q68 132 77 130M67 114L72 121"/>
+      </g>
+      <use xlink:href="#back" transform="translate(196 0) scale(-1 1)"/>
+    </g>
+    <path d="M20 244h344" stroke="#DCDFD9"/>
+    <g text-anchor="middle">
+      <circle cx="143" cy="300" r="17"/>
+      <g transform="translate(45 0)">
+        <text y="274" font-size="12" fill="#5D655F">一</text>
+        <text y="306" font-size="18" font-weight="700" fill="#1D211E">14</text>
+        <text y="335" font-size="12" fill="#515953">胸部</text>
+        <path d="M13 255l3 3 5-6" fill="none" stroke="#983907" stroke-width="1.8"/>
+      </g>
+      <g transform="translate(94 0)">
+        <text y="274" font-size="12" fill="#5D655F">二</text>
+        <text y="306" font-size="18" font-weight="700" fill="#1D211E">15</text>
+        <text y="335" font-size="12" fill="#515953">有氧</text>
+        <path d="M13 255l3 3 5-6" fill="none" stroke="#983907" stroke-width="1.8"/>
+      </g>
+      <g transform="translate(143 0)">
+        <text y="274" font-size="12" fill="#1D211E">三</text>
+        <text y="306" font-size="18" font-weight="700" fill="#FCFBF8">16</text>
+        <text y="335" font-size="12" fill="#1D211E">背部</text>
+      </g>
+      <g transform="translate(192 0)">
+        <text y="274" font-size="12" fill="#5D655F">四</text>
+        <text y="306" font-size="18" font-weight="700" fill="#1D211E">17</text>
+        <text y="335" font-size="12" fill="#515953">休息</text>
+      </g>
+      <g transform="translate(241 0)">
+        <text y="274" font-size="12" fill="#5D655F">五</text>
+        <text y="306" font-size="18" font-weight="700" fill="#1D211E">18</text>
+        <text y="335" font-size="12" fill="#515953">腿部</text>
+      </g>
+      <g transform="translate(290 0)">
+        <text y="274" font-size="12" fill="#5D655F">六</text>
+        <text y="306" font-size="18" font-weight="700" fill="#1D211E">19</text>
+        <text y="335" font-size="12" fill="#515953">肩部</text>
+      </g>
+      <g transform="translate(339 0)">
+        <text y="274" font-size="12" fill="#5D655F">日</text>
+        <text y="306" font-size="18" font-weight="700" fill="#1D211E">20</text>
+        <text y="335" font-size="12" fill="#515953">休息</text>
+      </g>
+      <rect x="20" y="364" width="344" height="52" rx="13" fill="#FF793E"/>
+      <text x="192" y="396" font-size="16" font-weight="700" fill="#201B17">开始训练</text>
+      <path transform="translate(324 379) scale(.92)" d="M4 12h16M13 5l7 7-7 7" stroke="#201B17" stroke-width="1.9" fill="none"/>
+    </g>
+  </g>
+  <g transform="translate(428 20)" fill="#F6F5ED">
+    <rect width="384" height="440" rx="20" fill="#181A19"/>
+    <text x="20" y="41" font-size="13" fill="#A7AFAA">今天 · 12月14日 周一</text>
+    <text x="248" y="41" font-size="14">周计划</text>
+    <text x="336" y="41" font-size="14">月历</text>
+    <path transform="translate(314 27) scale(.72)" d="M6 5h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V8q0-3 3-3ZM3 10h18M8 3v4M16 3v4" stroke="#F6F5ED" stroke-width="1.9" fill="none"/>
+    <text x="20" y="148" font-weight="700" font-size="52">胸部</text>
+    <text x="20" y="187" font-size="14" fill="#B8BDB9">今日动作</text>
+    <path d="M86 177l5 5-5 5" fill="none" stroke="#B8BDB9" stroke-width="1.8"/>
+    <g transform="translate(180 68) scale(.94)">
+      <g id="chest">
+        <path fill="#F6F5ED" opacity="0.141" d="M97 6H85Q85 20 78 24L54 32Q35 32 28 49L24 69L18 91Q17 102 10 115L3 144L21 148L35 123L40 107Q51 99 55 79L58 90Q65 103 64 119L60 139Q80 155 97 155Z"/>
+        <path fill="#F6F5ED" opacity="0.141" d="M28 64Q30 34 54 35L72 38Q47 47 45 65Q34 66 25 74Z"/>
+        <path fill="#F6F5ED" opacity="0.141" d="M42 68Q46 93 28 108L21 97L26 78ZM21 106L30 114L11 143L6 142Z"/>
+        <path fill="#F6F5ED" opacity="0.141" d="M58 83L75 115L65 111ZM65 133L77 123L95 151Q83 151 65 138Z"/>
+        <path fill="#F6F5ED" opacity="0.141" d="M58 34L80 26Q83 25 89 12L97 29V39Q76 34 58 34Z"/>
+        <path fill="#FF8B53" opacity="0.961" d="M96 43Q84 38 72 40Q55 45 50 60L59 66Q65 76 81 76Q93 76 96 70Z"/>
+        <path fill="#F6F5ED" opacity="0.141" d="M96 78Q89 80 80 79L78 91L96 90ZM96 93L78 94L78 106L96 104ZM96 107L79 109L81 120L96 119ZM96 122L82 123Q86 139 96 146Z"/>
+        <path fill="#F6F5ED" opacity="0.141" d="M58 72L77 80L75 92L63 86ZM64 90L74 96L76 107L67 102ZM67 106L77 112L80 123L67 117Z"/>
+        <path fill="none" stroke="#F6F5ED" opacity="0.216" d="M55 58Q74 53 89 57M56 60Q70 68 87 67M88 22L95 30M82 86L91 85M83 100L92 99M84 114L92 113"/>
+        <path fill="none" stroke="#F6F5ED" opacity="0.373" d="M85 6Q85 20 78 24L54 32Q35 32 28 49L24 69L18 91Q17 102 10 115L3 144M21 148L35 123L40 107Q51 99 55 79L58 90Q65 103 64 119L60 139M44 65Q48 44 69 39M57 73L51 64M47 70Q48 86 37 96M34 102Q37 110 31 119M16 117L8 137M63 138Q68 132 77 130M67 114L72 121"/>
+      </g>
+      <use xlink:href="#chest" transform="translate(196 0) scale(-1 1)"/>
+    </g>
+    <path d="M20 244h344" stroke="#404542"/>
+    <g text-anchor="middle">
+      <circle cx="45" cy="300" r="17"/>
+      <g transform="translate(45 0)">
+        <text y="274" font-size="12" fill="#F6F5ED">一</text>
+        <text y="306" font-size="18" font-weight="700" fill="#181A19">14</text>
+        <text y="335" font-size="12" fill="#F6F5ED">胸部</text>
+      </g>
+      <g transform="translate(94 0)">
+        <text y="274" font-size="12" fill="#A7AFAA">二</text>
+        <text y="306" font-size="18" font-weight="700" fill="#F6F5ED">15</text>
+        <text y="335" font-size="12" fill="#B8BDB9">有氧</text>
+      </g>
+      <g transform="translate(143 0)">
+        <text y="274" font-size="12" fill="#A7AFAA">三</text>
+        <text y="306" font-size="18" font-weight="700" fill="#F6F5ED">16</text>
+        <text y="335" font-size="12" fill="#B8BDB9">背部</text>
+      </g>
+      <g transform="translate(192 0)">
+        <text y="274" font-size="12" fill="#A7AFAA">四</text>
+        <text y="306" font-size="18" font-weight="700" fill="#F6F5ED">17</text>
+        <text y="335" font-size="12" fill="#B8BDB9">休息</text>
+      </g>
+      <g transform="translate(241 0)">
+        <text y="274" font-size="12" fill="#A7AFAA">五</text>
+        <text y="306" font-size="18" font-weight="700" fill="#F6F5ED">18</text>
+        <text y="335" font-size="12" fill="#B8BDB9">腿部</text>
+      </g>
+      <g transform="translate(290 0)">
+        <text y="274" font-size="12" fill="#A7AFAA">六</text>
+        <text y="306" font-size="18" font-weight="700" fill="#F6F5ED">19</text>
+        <text y="335" font-size="12" fill="#B8BDB9">肩部</text>
+      </g>
+      <g transform="translate(339 0)">
+        <text y="274" font-size="12" fill="#A7AFAA">日</text>
+        <text y="306" font-size="18" font-weight="700" fill="#F6F5ED">20</text>
+        <text y="335" font-size="12" fill="#B8BDB9">休息</text>
+      </g>
+      <rect x="20" y="364" width="344" height="52" rx="13" fill="#FF8B53"/>
+      <text x="192" y="396" font-size="16" font-weight="700" fill="#201B17">开始训练</text>
+      <path transform="translate(324 379) scale(.92)" d="M4 12h16M13 5l7 7-7 7" stroke="#201B17" stroke-width="1.9" fill="none"/>
+    </g>
+  </g>
+</svg>
