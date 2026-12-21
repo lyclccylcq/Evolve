@@ -18,10 +18,10 @@
    - A literal `exercise_id`, `meal_id` or `session_id` must already exist when the plan is made. An id that doesn't exist yet can only be a guess at a future row, so the plan becomes `clarify`.
    - The same happens if there are more than 20 actions.
 2. **Validate and execute.** The host checks the plan before executing its steps in order. Valid proposals need no further model call. All model work ends before the first write.
-   - A new full week, edits to distinct template weekdays, or edits to distinct dates can receive one correction request per turn. Only one of these operations may be present in the batch. Records, active sessions and mixed commands follow the ordinary execution path.
-   - The host sends the rejected drafts and their rule violations in one request. The only available tool, `repair_plan_days`, returns exercise lists keyed by the host's slot numbers. It cannot change the original tool, target, day type or other dates. It has no write capability.
+   - A new full week, edits to distinct template weekdays, or edits to distinct dates can receive up to two correction requests per turn. Only one of these operations may be present in the batch. Records, active sessions and mixed commands follow the ordinary execution path.
+   - Each round includes all remaining rejected drafts and their latest rule violations in one request. A date accepted in the first round stays fixed. Both rounds enforce the original limits on named movements and weights. The only available tool, `repair_plan_days`, returns exercise lists keyed by the host's slot numbers. It cannot change the original tool, target, day type or other dates. It has no write capability.
    - The host verifies the complete set of corrections before applying any to the draft. It checks the current plan, equipment and profile again, then checks the relevant revision inside the write transaction. Invalid corrections, conflicts, quota failures or a missed deadline cannot trigger a replay of the original batch.
-   - A correction uses the same 150-second model budget and normal per-account quota. A verified correction appears in the final reply and the affected action carries `repair_reasons`.
+   - Both rounds share the original 150-second model budget and each consumes the normal per-account quota. As soon as all dates pass, the server proceeds directly to execution. A verified correction appears in the final reply and the affected action carries `repair_reasons`.
    - A reference resolves only to the `produced` id of an earlier action the host has already verified. That id comes from diffing the host readback, not from the model's text. If the producing step fails, its dependants end `unexecuted`.
    - Actions on the same target (one exercise, meal, date, session, the program or the profile) run in plan order. `set_today_session` counts as the same target as any session or exercise edit, because it replaces unlogged exercises. If an earlier action on that target is permanently failed, the later one ends `unexecuted`.
    - Identical args in two planned actions run twice, once per action.
@@ -82,7 +82,7 @@
 - `backend/tests/test_coach_execution.py`:
   - the chat flow, binding mismatches and effect tracking
   - field-fault injection for every mutation family
-  - single-call execution of valid edits, one bounded pre-write repair for rejected plans, protected targets, stale writes, malformed responses and quota failures
+  - single-call execution of valid edits, up to two corrections before the first write, protected targets, stale writes, malformed responses and quota failures
   - schema validation: unknown fields, wrong types, empty patches, guessed new ids
   - completion-claim detection and recheck: claim then mutate, eight alternate claims, coaching kept, mutation attempts while answering
   - whole-session expectations: omitted deletion, lost logged set, duplicate names

@@ -531,6 +531,32 @@ class PlanRepairTest(Base):
         self.assertEqual(svc.get_active_program(), self.week)
         self.assertEqual(svc.get_active_session()["id"], self.session["id"])
 
+    def test_second_round_gets_only_latest_rejected_day_and_latest_rule(self):
+        svc.set_equipment(["barbell", "flat_bench", "power_rack"])
+        first = [dict(self.moves[0], name="快走")]
+        too_long = [dict(first[0], reps="32分钟")]
+        last = [dict(first[0], reps="25分钟")]
+        script = Script(plan("mutate", [self.whole]), repair(first, too_long), repair(last))
+        original = ai._run_tool
+        def run(name, args):
+            self.assertEqual(len(script.calls), 3)
+            self.assertEqual(svc.get_active_program(), self.week)
+            return original(name, args)
+
+        with mock.patch.object(ai, "_run_tool", side_effect=run) as save:
+            out = self.run_chat(script, "按现有器材和时间排一周")
+        self.assertEqual((out["execution_status"], save.call_count), ("completed", 1))
+        prompts = [json.loads(c["input"][-1]["content"]) for c in script.calls[1:]]
+        self.assertEqual([p["修正轮次"] for p in prompts], [1, 2])
+        self.assertEqual([x["code"] for x in prompts[0]["待修正"]], ["equipment_missing"] * 2)
+        [remaining] = prompts[1]["待修正"]
+        self.assertEqual((remaining["日期"], remaining["code"]), ("周六", "duration_limit"))
+        self.assertEqual(remaining["草稿"]["exercises"], too_long)
+        self.assertIn("38 分钟", remaining["原因"])
+        days = svc.get_active_program()["days"]
+        self.assertEqual((days[1]["exercises"], days[5]["exercises"]), (first, last))
+        self.assertEqual(len(svc.chat_history("coach")), 2)
+
     def test_rejects_wrong_tools_extra_fields_wrong_slots_and_another_invalid_plan(self):
         row = {"slot": 1, "exercises": self.moves}
         def result(changes):
@@ -538,7 +564,6 @@ class PlanRepairTest(Base):
         for i, attempt in enumerate((
             say("修改成功"), plan("mutate", [act("log_set", self.log())]), result([dict(row, day_index=2)]),
             result([dict(row, slot=True)]), result([dict(row, slot=2)]), result([row, row]),
-            result([dict(row, exercises=[dict(self.moves[0], weight=-1)])]), repair(WEEK[1]["exercises"]),
             repair([]), repair([BENCH]), repair([dict(self.moves[0], name="快走")]),
             calls(fc("repair_plan_days", {"changes": [row]}, "a"), fc("cancel_day", {"date": TODAY}, "b")),
         )):
@@ -595,15 +620,56 @@ class PlanRepairTest(Base):
 
     def test_rejected_second_correction_leaves_entire_batch_unwritten(self):
         script = Script(plan("mutate", [self.long, self.edit(2, WEEK[1])]),
-                        repair(self.moves, WEEK[1]["exercises"]))
+                        repair(self.moves, WEEK[1]["exercises"]), repair([dict(self.moves[0], reps="40分钟")]))
         with mock.patch.object(ai, "_run_tool") as run:
             out = self.run_chat(script)
         run.assert_not_called()
         self.assertEqual(svc.get_active_program(), self.week)
         self.assertEqual(out["actions"][0]["args"]["day"], WEEK[1])
-        self.assertIn("周三仍未通过", out["reply"])
+        self.assertEqual(len(script.calls), 3)
+        self.assertEqual(out["actions"][0]["blocked_by"], 2)
+        self.assertIn("周三", out["reply"])
+        self.assertIn("46 分钟", out["reply"])
+        self.assertIn("已自动调整 2 次", out["reply"])
+        self.assertNotIn("可以回复", out["reply"])
         self.assertEqual(out["reply"].count("仍未通过"), 1)
         self.assertIn("没有保存任何修改", out["reply"])
+
+    def test_second_round_cannot_switch_target_raise_load_or_change_named_duration(self):
+        invalid = [dict(self.moves[0], weight=-1, reps="30分钟")]
+        for final in (repair(self.moves), repair([dict(self.moves[0], weight=5)]),
+                      repair(self.moves, self.moves), plan("mutate", [act("log_set", self.log())]), repair(invalid)):
+            with self.subTest(final=final), mock.patch.object(ai, "_run_tool") as run:
+                script = Script(plan("mutate", [self.long]), repair(invalid), final)
+                out = self.run_chat(script, "必须保留椭圆机 30 分钟")
+                self.assertEqual(len(script.calls), 3)
+                self.assertFalse(out["changed"])
+                run.assert_not_called()
+                self.assertEqual(svc.get_active_program(), self.week)
+
+    def test_second_round_observes_shared_deadline_and_concurrent_edit(self):
+        with mock.patch.object(ai, "monotonic", return_value=1000) as timer:
+            replies = iter([plan("mutate", [self.long]), repair(WEEK[1]["exercises"]), repair(self.moves)])
+            remaining = []
+            def delayed(messages, **kwargs):
+                remaining.append(kwargs["timeout"].read)
+                timer.return_value += 51
+                return next(replies)
+            out = self.run_chat(delayed)
+        self.assertEqual(remaining[-1], 48)
+        self.assertFalse(out["changed"])
+        self.assertIn("超时", out["reply"])
+        self.assertEqual(svc.get_active_program(), self.week)
+
+        replies = iter([plan("mutate", [self.long]), repair(WEEK[1]["exercises"]), repair(self.moves)])
+        def race(messages, **kwargs):
+            if kwargs["tool_choice"]["name"] == "repair_plan_days" and json.loads(messages[-1]["content"])["修正轮次"] == 2:
+                svc.update_program_day(0, WEEK[3])
+            return next(replies)
+        out = self.run_chat(race)
+        self.assertFalse(out["changed"])
+        self.assertIn("刷新核对", out["reply"])
+        self.assertEqual(svc.get_active_program()["days"][0], WEEK[3])
 
     def test_invalid_optional_value_is_explained_before_estimating_time(self):
         day = dict(WEEK[1], exercises=[dict(self.moves[0], rest_sec=None)])

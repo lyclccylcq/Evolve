@@ -353,7 +353,8 @@ def _answer(messages: list, reader: agent.Executor, deadline: float) -> str:
     return ""
 
 
-REPAIR_PROMPT = """原计划尚未保存。按服务端校验原因修正训练安排，只调用 repair_plan_days。
+MAX_PLAN_REPAIRS = 2
+REPAIR_PROMPT = """原计划尚未保存。按服务端最新校验原因修正训练安排，只调用 repair_plan_days。
 每个 slot 提交一次该天的完整动作列表，只做必要的最小调整。保留训练目标、类型、伤病限制和用户明确要求的动作、组数、重量和时长。
 用现有器材做同类替换，不可增加负重。新增动作只用自重或无需负重的动作。若时间不足，优先精简非指定的动作或组数。
 计算时间时每次重复约 3 秒，每组之间另计休息，每个非拉伸动作加 30 秒转换时间。拉伸默认共 5 分钟，计入总时长。
@@ -363,7 +364,7 @@ REPAIR_PROMPT = """原计划尚未保存。按服务端校验原因修正训练�
 
 
 def _repair_plan(plan: agent.Plan, state, message: str, deadline: float) -> None:
-    """任何写入前集中修正一次。修正失败时保留原始拒绝原因，不提交半份计划。"""
+    """任何写入前最多修正两轮。修正失败时说明最后的原因，不提交半份计划。"""
     program, gear, profile = state
     issues = coach_actions.plan_issues(plan, program, gear, profile)
     if not issues:
@@ -372,52 +373,60 @@ def _repair_plan(plan: agent.Plan, state, message: str, deadline: float) -> None
     request = {
         "用户要求": message, "可用器材": _venue(gear),
         "限制": {key: profile[key] for key in ("goal", "injuries", "equipment", "session_minutes") if key in profile},
-        "待修正": [{"slot": i, "日期": item.target, "草稿": item.day, "code": item.error.code,
-                  "原因": item.error.reason} for i, item in enumerate(issues, 1)],
     }
-    remaining_issue = None
+    pending = issues
+    reason = ""
     try:
         revisions = coach_actions.repair_revisions(plan, program)
         if _planning_state() != state:
             raise svc.Conflict()
-        response = _chat_complete(
-            [{"role": "system", "content": REPAIR_PROMPT},
-             {"role": "user", "content": json.dumps(request, ensure_ascii=False)}],
-            deadline, tools=[tool], tool_choice={"type": "function", "name": tool["name"]})
-        calls = _function_calls(response)
-        if len(calls) != 1 or calls[0].name != tool["name"]:
-            raise ValueError()
-        data = json.loads(calls[0].arguments)
-        if _planning_state() != state or coach_actions.repair_revisions(plan, program) != revisions:
-            raise svc.Conflict()
-        if coach_actions.apply_repairs(issues, data, gear, profile, message):
-            for a, revision in zip(plan.actions, revisions):
-                a.revision = revision
-            return
-        reason = "自动调整未能同时满足要求和限制。"
+        for attempt in range(1, MAX_PLAN_REPAIRS + 1):
+            request["修正轮次"] = attempt
+            request["待修正"] = [
+                {"slot": i, "日期": item.target, "草稿": item.candidate or item.day,
+                 "code": item.problem.code, "原因": item.problem.reason}
+                for i, item in enumerate(pending, 1)
+            ]
+            response = _chat_complete(
+                [{"role": "system", "content": REPAIR_PROMPT},
+                 {"role": "user", "content": json.dumps(request, ensure_ascii=False)}],
+                deadline, tools=[tool], tool_choice={"type": "function", "name": tool["name"]})
+            calls = _function_calls(response)
+            if len(calls) != 1 or calls[0].name != tool["name"]:
+                raise ValueError()
+            data = json.loads(calls[0].arguments)
+            if _planning_state() != state or coach_actions.repair_revisions(plan, program) != revisions:
+                raise svc.Conflict()
+            if not coach_actions.check_repairs(pending, data, gear, profile, message):
+                reason = "自动调整未能同时满足要求和限制。"
+                break
+            pending = [item for item in pending if item.rejection]
+            if not pending:
+                coach_actions.apply_repairs(issues)
+                for a, revision in zip(plan.actions, revisions):
+                    a.revision = revision
+                return
     except (svc.Conflict, svc.NotFound):
         reason = "训练状态或计划已变化，请先刷新核对。"
     except QuotaExceeded:
         reason = "今日 AI 调用额度已用完，无法自动调整。"
     except ai_config.AIConfigError:
         reason = "自动调整超时。" if monotonic() >= deadline else "自动调整时未能取得 AI 回复。"
-    except rules.PlanIssue as error:
-        remaining_issue = "自动调整后，" + error.reason + error.suggestion
     except (ValueError, TypeError, AttributeError, OverflowError):
         reason = "自动调整的回复格式不符合要求。"
-    first = issues[0].action.id
+    first = pending[0].action.id
     for a in plan.actions:
-        own = [item for item in issues if item.action is a]
+        own = [item for item in pending if item.action is a]
         a.retryable = False
         if own:
             a.status = "failed"
-            a.reason_code = own[0].error.code
-            a.detail = "\n".join(f"{item.target} · {item.error.reason}" for item in own)
-            if remaining_issue:
-                if a.id == first:
-                    a.suggestion = remaining_issue
-            else:
-                a.suggestion = reason + own[0].error.suggestion
+            a.reason_code = own[0].problem.code
+            a.detail = "\n".join(f"{item.target} · {item.problem.reason}" for item in own)
+            advice = {
+                "duration_limit": "请确认哪些动作或组数可以精简，或核对个人资料里的单次训练时长。",
+                "equipment_missing": "请核对场地的器材清单，并确认哪些动作允许替换。",
+            }.get(a.reason_code, own[0].problem.suggestion)
+            a.suggestion = (reason or f"已自动调整 {MAX_PLAN_REPAIRS} 次，仍未通过检查。") + advice
             agent.log.info("tool %s action %s failed (effect=False, reason=%s)", a.tool, a.id, a.reason_code)
         else:
             a.status, a.blocked_by, a.reason_code = "unexecuted", first, "repair_blocked"

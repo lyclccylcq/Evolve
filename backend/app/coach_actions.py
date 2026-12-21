@@ -292,6 +292,13 @@ class DayIssue:
     target: str
     day: dict
     error: rules.PlanIssue
+    candidate: dict | None = None
+    rejection: rules.PlanIssue | None = None
+    summary: str = ""
+
+    @property
+    def problem(self) -> rules.PlanIssue:
+        return self.rejection or self.error
 
 
 def _validate_draft(day, gear, profile):
@@ -365,8 +372,8 @@ def _keeps_requests(old, moves, message: str) -> bool:
     return True
 
 
-def apply_repairs(issues: list[DayIssue], data, gear, profile, message: str) -> bool:
-    """整批校验通过才替换内存草稿，后续仍须走原执行与回读核对流程。"""
+def check_repairs(issues: list[DayIssue], data, gear, profile, message: str) -> bool:
+    """仅在隔离的草稿中记录本轮结果。越权、主动放弃或违背明确要求时停止。"""
     if not isinstance(data, dict) or set(data) != {"changes"} or not agent.valid(data, REPAIR_TOOL["parameters"]):
         return False
     changes = data["changes"]
@@ -375,15 +382,9 @@ def apply_repairs(issues: list[DayIssue], data, gear, profile, message: str) -> 
     edits = {c["slot"]: c["exercises"] for c in changes}
     if set(edits) != set(range(1, len(issues) + 1)):
         return False
-    summaries: dict[int, list[str]] = {}
     for index, item in enumerate(issues, 1):
         moves = edits[index]
-        candidate = {**item.day, "exercises": moves}
-        try:
-            normalized = _validate_draft(candidate, gear, profile)
-        except rules.PlanIssue as error:
-            raise rules.PlanIssue(error.code, f"{item.target}仍未通过检查。{error.reason}",
-                                  error.suggestion) from None
+        # 两轮都与初稿比对，防止第一次修正改变了第二次的限制。
         old = item.day["exercises"]
         # 不能通过清空主项、换成拉伸或删除用户点名要保留的动作来满足时长。
         primary = item.day["type"]
@@ -398,19 +399,33 @@ def apply_repairs(issues: list[DayIssue], data, gear, profile, message: str) -> 
             limit = max((e["weight"] for e in old if e["name"] == move["name"]), default=0)
             if move["weight"] > limit:
                 return False
-        minutes = svc.plan_timing(normalized)["estimated_minutes"]
-        summary = f"{item.target}预计 {minutes} 分钟"
-        if item.error.code == "equipment_missing":
-            summary += "（已按现有器材调整）"
-        elif item.error.code == "duration_limit":
-            summary += "（原安排超出时长限制）"
-        summaries.setdefault(item.action.id, []).append(summary)
     for index, item in enumerate(issues, 1):
-        item.day["exercises"] = edits[index]
+        item.candidate = {**item.day, "exercises": edits[index]}
+        try:
+            normalized = _validate_draft(item.candidate, gear, profile)
+        except rules.PlanIssue as error:
+            item.rejection = error
+            continue
+        item.rejection = None
+        minutes = svc.plan_timing(normalized)["estimated_minutes"]
+        item.summary = f"{item.target}预计 {minutes} 分钟"
+        if item.error.code == "equipment_missing":
+            item.summary += "（已按现有器材调整）"
+        elif item.error.code == "duration_limit":
+            item.summary += "（原安排超出时长限制）"
+    return True
+
+
+def apply_repairs(issues: list[DayIssue]) -> None:
+    """整批校验通过才替换执行计划，后续仍须走原执行与回读核对流程。"""
+    summaries: dict[int, list[str]] = {}
+    for item in issues:
+        summaries.setdefault(item.action.id, []).append(item.summary)
+    for item in issues:
+        item.day["exercises"] = item.candidate["exercises"]
         item.action.repair_reasons.append(item.error.code)
         # 原摘要可能说的是被拒绝的动作或旧时长，不能用来声称已完成。
         item.action.summary = "自动调整后，" + "、".join(summaries[item.action.id])
-    return True
 
 
 def _run_tool(name: str, args: dict) -> object:
