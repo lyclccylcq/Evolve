@@ -56,6 +56,44 @@ class PersonalApiTests(unittest.TestCase):
         self.assertEqual({}, self.client.get("/api/profile", headers={
             "Authorization": "Bearer " + TOKENS["alice"]}).json())
 
+    def test_owner_and_invited_users_rename_only_their_own_account(self):
+        owner_db = str(Path(tempfile.mkdtemp(dir=TMP)) / "owner.db")
+        registry = users.USERS_FILE.read_bytes()
+        original = self.request("POST", {})
+        self.request("PUT", {"avatar_id": "panda"})
+        self.request("PUT", {"title_id": "first"})
+        alice = {"Authorization": "Bearer " + TOKENS["alice"]}
+        owner = {"Authorization": "Bearer owner-fixture"}
+        with mock.patch.object(db, "DB_PATH", owner_db), mock.patch.object(users, "DB_PATH", owner_db):
+            before = self.client.get("/api/personal", headers=owner).json()
+            self.assertEqual("主用户", before["name"])
+            renamed = self.client.put("/api/personal/name", headers=owner, json={"name": "  阿星  "})
+            self.assertEqual(dict(before, name="阿星"), renamed.json())
+            self.assertEqual("小风", self.request()["name"])
+            for value in ("小路", "🏋" * 20):
+                response = self.client.put("/api/personal/name", headers=alice, json={"name": value})
+                self.assertEqual(dict(original, name=value, avatar_id="panda", title_id="first"), response.json())
+                self.assertEqual(value, self.request()["name"])
+                self.assertEqual("阿星", self.client.get("/api/personal", headers=owner).json()["name"])
+            board = self.client.get("/api/leaderboard?period=week", headers=owner).json()
+            self.assertEqual(["阿星"], [r["name"] for r in board["entries"] if r["is_me"]])
+            self.assertIn("🏋" * 20, [r["name"] for r in board["entries"]])
+            self.assertEqual("训练者", self.request(account="bob")["name"])
+            self.assertEqual({}, self.client.get("/api/profile", headers=alice).json())
+            self.assertEqual(registry, users.USERS_FILE.read_bytes())
+
+    def test_rename_rejects_missing_auth_cross_account_keys_and_invalid_names(self):
+        endpoint = "/api/personal/name"
+        self.assertEqual(401, self.client.put(endpoint, json={"name": "test"}).status_code)
+        headers = {"Authorization": "Bearer " + TOKENS["alice"]}
+        original = self.request()
+        invalid = ["", "　 ", "名" * 21, "A\nB", "a\u202eb", "\u200b", "\u200d", 123, None]
+        for body in [{"name": name} for name in invalid] + [
+                {}, {"name": "X", "user": "bob"}, {"name": "X", "avatar_id": "panda"}]:
+            with self.subTest(body=body):
+                self.assertIn(self.client.put(endpoint, headers=headers, json=body).status_code, (400, 422))
+        self.assertEqual(original, self.request())
+
     def test_reject_arbitrary_images_dates_and_locked_titles(self):
         original = self.request()
         for patch in ({"avatar_id": "https://fixture.invalid/x"}, {"avatar_id": "content://photos/1"},

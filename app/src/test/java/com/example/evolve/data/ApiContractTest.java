@@ -33,6 +33,13 @@ public class ApiContractTest {
         return JsonParser.parseString(buffer.readUtf8()).getAsJsonObject();
     }
 
+    @Test public void renameOnlySendsTheDisplayNameForTheCurrentAccount() throws Exception {
+        JsonObject data = body(assertRoute("PUT", "personal/name",
+                api.rename(Collections.singletonMap("name", "小风 🏋"))));
+        assertEquals(1, data.size());
+        assertEquals("小风 🏋", data.get("name").getAsString());
+    }
+
     @Test public void personalPreferencesAndCheckInsAreSeparateFromTrainingProfile() throws Exception {
         assertRoute("GET", "personal", api.personal());
         assertEquals(0, body(assertRoute("POST", "personal/check-in",

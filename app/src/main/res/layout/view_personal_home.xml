@@ -38,6 +38,9 @@
             <TextView
                 android:id="@+id/nickname"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="48dp" android:gravity="center_vertical"
+                android:background="?attr/selectableItemBackground"
+                android:drawableEnd="@drawable/ic_pixel_edit" android:drawablePadding="8dp"
                 android:text="训练者" android:maxLines="2" android:ellipsize="end"
                 android:textAppearance="@style/TextAppearance.Evolve.Title" android:textSize="23sp" />
             <com.google.android.material.button.MaterialButton
