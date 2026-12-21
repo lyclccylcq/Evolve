@@ -293,8 +293,14 @@ def _run(name: str, args: dict) -> object:
             days = [args]
         else:
             days = args['days'] if name == 'set_program' else [args['day']]
-        for day in days:
-            rules.check_coach_day(day, gear, profile)
+        for index, day in enumerate(days):
+            try:
+                rules.check_coach_day(day, gear, profile)
+            except rules.PlanIssue as issue:
+                if name != "set_program":
+                    raise
+                weekday = svc.WEEKDAY_NAMES[index]
+                raise rules.PlanIssue(issue.code, f"{weekday}的安排有问题。{issue.reason}", issue.suggestion) from None
     if name == "update_profile":
         return svc.update_profile(args)
     if name == "set_program":
@@ -331,7 +337,7 @@ def _run(name: str, args: dict) -> object:
     if name == "update_session_exercise":
         fields = {k: v for k, v in args.items() if k != "exercise_id"}
         if fields.get("name") and rules.unavailable(fields, svc.current_equipment()):
-            raise ValueError("当前场地缺少这个动作需要的器材，请换个动作")
+            raise rules.PlanIssue("equipment_missing", "当前场地缺少这个动作需要的器材。", "请换个动作或核对器材清单。")
         return svc.update_exercise(args["exercise_id"], fields)
     if name == "remove_session_exercise":
         return svc.remove_exercise(args["exercise_id"])

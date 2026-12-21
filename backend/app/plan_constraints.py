@@ -1,4 +1,5 @@
 """Structured coach proposals and deterministic future-plan constraints."""
+import math
 import re
 from copy import deepcopy
 from typing import Literal
@@ -263,14 +264,27 @@ def planned_moves(day):
     return main + stretching
 
 
+class PlanIssue(ValueError):
+    """固定原因码用于诊断。面向本人的原因与建议只进入回执。"""
+
+    def __init__(self, code: str, reason: str, suggestion: str):
+        self.code = code
+        self.reason = reason
+        self.suggestion = suggestion
+        super().__init__(reason + suggestion)
+
+
 def check_stretches(moves):
-    if sum(ex.get("kind") != "stretch" for ex in moves) > 14 or len(moves) > 17:
-        raise ValueError("每天最多 14 个常规动作，含拉伸最多 17 个")
-    for ex in moves:
+    regular = sum(ex.get("kind") != "stretch" for ex in moves)
+    if regular > 14 or len(moves) > 17:
+        raise PlanIssue("move_limit", f"安排了 {regular} 个常规动作，含拉伸共 {len(moves)} 个。",
+                        "请精简到每天最多 14 个常规动作，含拉伸最多 17 个。")
+    for index, ex in enumerate(moves, 1):
         if ex.get("kind") == "stretch" and (
                 ex.get("sets", 1) != 1 or ex.get("weight", 0) or ex.get("rest_sec", 0)
                 or not re.fullmatch(r"([1-9]\d?|1[01]\d|120)\s*分钟", str(ex.get("reps", "")))):
-            raise ValueError("每个拉伸填 1–120 分钟，1 组，重量和组间休息填 0")
+            raise PlanIssue("stretch_format", f"第 {index} 个动作的拉伸安排不符合要求。",
+                            "请改用整分钟安排拉伸，每项 1–120 分钟、1 组，重量和组间休息都填 0。")
 
 
 def with_stretches(day):
@@ -303,10 +317,19 @@ def check_coach_day(day, gear, profile):
     check_stretches(day.get("exercises", []))
     missing_names = missing(day, gear)
     if missing_names:
-        raise ValueError('当前场地缺少器材，请换掉' + '、'.join(missing_names))
+        names = "、".join(" ".join(name.split())[:40] for name in missing_names[:3])
+        if len(missing_names) > 3:
+            names += f"等 {len(missing_names)} 个动作"
+        raise PlanIssue("equipment_missing", f"当前场地缺少「{names}」所需的器材。",
+                        "可以回复「用现有器材替换这些动作」，或先核对场地的器材清单。")
     minutes = _number(profile.get('session_minutes'))
-    if minutes and minutes > 0 and day.get('type') != 'rest' and estimated_minutes(day) > minutes:
-        raise ValueError('算上练后拉伸，这次安排超过了可用时间，请缩短训练')
+    if minutes and minutes > 0 and day.get('type') != 'rest':
+        estimate = estimated_minutes(day)
+        if estimate > minutes:
+            raise PlanIssue("duration_limit",
+                            f"计入组间休息、动作转换和拉伸后，预计需要 {math.ceil(estimate)} 分钟，"
+                            f"超过了你设置的 {minutes:g} 分钟。",
+                            f"可以回复「精简动作或组数，含拉伸控制在 {minutes:g} 分钟内」。")
 
 
 def describe(day: dict) -> str:

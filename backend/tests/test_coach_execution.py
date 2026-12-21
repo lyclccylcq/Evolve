@@ -125,7 +125,7 @@ class ChatFlowTest(Base):
 
         def fail_65(name, args):
             if name == "log_set" and args["weight"] == 65:
-                raise ValueError("器械被占用")
+                raise svc.Conflict("器械被占用")
             return real(name, args)
 
         script = Script(plan("mutate", [act("log_set", self.log(), "第一组"), act("log_set", self.log(weight=65), "第二组")]))
@@ -136,7 +136,10 @@ class ChatFlowTest(Base):
         self.assertEqual(out["execution_status"], "partial")
         self.assertEqual([a["status"] for a in out["actions"]], ["verified", "failed"])
         self.assertIn("已保存并核对：\n- 第一组", out["reply"])
-        self.assertIn("没有完成：\n- 第二组（器械被占用）", out["reply"])
+        self.assertIn("第 2 步未完成 · 第二组", out["reply"])
+        self.assertIn("器械被占用", out["reply"])
+        self.assertIn("刷新", out["reply"])
+        self.assertNotIn("本次没有保存任何修改", out["reply"])
 
     def test_identical_planned_sets_are_both_logged(self):
         script = Script(plan("mutate", [act("log_set", self.log(), "第一组"), act("log_set", self.log(), "第二组")]))
@@ -371,6 +374,90 @@ class ChatFlowTest(Base):
         self.assertEqual(json.loads(plan_output["output"])["mode"], "read_only")
 
 
+class FailureReportTest(Base):
+    @staticmethod
+    def edit(index, day):
+        return act("update_program_day", {"day_index": index, "day": day}, "调整固定计划", long_term=True)
+
+    def test_duration_limit_points_to_first_step_and_groups_blocked_days(self):
+        svc.update_profile({"session_minutes": "35"})
+        original = svc.get_active_program()
+        actions = [self.edit(0, WEEK[1]), self.edit(2, WEEK[3]), self.edit(4, WEEK[3])]
+        script = Script(plan("mutate", actions))
+        with mock.patch.object(ai, "_run_tool", wraps=ai._run_tool) as run, \
+                self.assertLogs("evolve.agent", "INFO") as logs:
+            out = self.run_chat(script)
+        self.assertEqual((len(script.calls), run.call_count), (1, 1))
+        self.assertEqual(svc.get_active_program(), original)
+        self.assertEqual(out["execution_status"], "failed")
+        self.assertFalse(out["changed"])
+        failure, *skipped = out["actions"]
+        self.assertEqual(failure["reason_code"], "duration_limit")
+        self.assertIn("精简", failure["suggestion"])
+        self.assertEqual([a["blocked_by"] for a in skipped], [1, 1])
+        self.assertEqual([a["status"] for a in skipped], ["unexecuted"] * 2)
+        reply = out["reply"]
+        self.assertEqual(reply.count("已跳过"), 1)
+        for term in ("周一", "36 分钟", "35 分钟", "拉伸", "精简", "第 1 步未成功", "周三", "周五", "没有保存任何修改"):
+            self.assertIn(term, reply)
+        self.assertEqual(svc.chat_history("coach")[-1]["content"], reply)
+        self.assertIn("reason=duration_limit", logs.output[0])
+        self.assertNotIn("35", logs.output[0])
+        self.assertNotIn("调整固定计划", logs.output[0])
+
+    def test_equipment_failure_names_the_move_only_in_personal_reply(self):
+        svc.set_equipment([])
+        with self.assertLogs("evolve.agent", "INFO") as logs:
+            out = self.run_chat(Script(plan("mutate", [self.edit(2, WEEK[0])])))
+        self.assertIn("杠铃卧推", out["reply"])
+        self.assertIn("替换", out["reply"])
+        self.assertIn("周三", out["reply"])
+        self.assertIn("reason=equipment_missing", logs.output[0])
+        self.assertNotIn("杠铃卧推", str(logs.output))
+        self.assertFalse(out["changed"])
+
+    def test_missing_week_is_distinct_from_invalid_index_and_invalid_day(self):
+        bad_stretch = dict(BENCH, kind="stretch", reps="20秒")
+        cases = [
+            (self.edit(8, WEEK[3]), "weekday_range", "周几"),
+            (self.edit(1, dict(WEEK[1], exercises=[BENCH])), "day_type", "有氧日"),
+            (self.edit(1, dict(WEEK[0], exercises=[])), "empty_day", "补充动作"),
+            (self.edit(1, dict(WEEK[0], exercises=[bad_stretch])), "stretch_format", "整分钟"),
+            (self.edit(1, dict(WEEK[0], exercises=[BENCH] * 15)), "move_limit", "14 个"),
+        ]
+        for edit, code, phrase in cases:
+            with self.subTest(code=code):
+                out = self.run_chat(Script(plan("mutate", [edit])))
+                self.assertEqual(out["actions"][0]["reason_code"], code)
+                self.assertIn(phrase, out["reply"])
+                self.assertFalse(out["changed"])
+        fresh_db()
+        out = self.run_chat(Script(plan("mutate", [self.edit(2, WEEK[3])])))
+        self.assertEqual(out["actions"][0]["reason_code"], "no_weekly_plan")
+        self.assertIn("制定一周计划", out["reply"])
+        self.assertIn("具体日期", out["reply"])
+        self.assertIsNone(svc.get_active_program())
+
+    def test_whole_week_names_the_conflicting_day(self):
+        svc.update_profile({"session_minutes": "20"})
+        action = act("set_program", {"name": "新计划", "description": "合成", "days": WEEK}, long_term=True)
+        out = self.run_chat(Script(plan("mutate", [action])))
+        self.assertIn("周二", out["reply"])
+        self.assertIn("20 分钟", out["reply"])
+        self.assertFalse(out["changed"])
+
+    def test_empty_and_internal_errors_have_a_safe_reason_and_guidance(self):
+        for error in (RuntimeError(), RuntimeError("sensitive-marker"), ValueError("sensitive-marker")):
+            with self.subTest(error=type(error)), self.assertLogs("evolve.agent", "INFO") as logs, \
+                    mock.patch.object(ai, "_run_tool", side_effect=error):
+                out = self.run_chat(Script(plan("mutate", [self.edit(2, WEEK[3])])))
+            failed = out["actions"][0]
+            self.assertTrue(failed["detail"] and failed["suggestion"])
+            self.assertIn(failed["detail"], out["reply"])
+            self.assertIn(failed["suggestion"], out["reply"])
+            self.assertNotIn("sensitive-marker", str(out) + str(logs.output))
+
+
 class EffectTrackingTest(Base):
     def run_with(self, run):
         calls_made = []
@@ -399,6 +486,8 @@ class EffectTrackingTest(Base):
         self.assertEqual(out["actions"][0]["status"], "failed")
         self.assertFalse(out["changed"])
         self.assertEqual(attempts, 1)
+        self.assertIn("核对", out["reply"])
+        self.assertNotIn("没有保存任何修改", out["reply"])
 
     def test_exception_after_partial_write_is_reported(self):
         real = ai._run_tool
@@ -411,6 +500,8 @@ class EffectTrackingTest(Base):
 
         out, attempts = self.run_with(write_then_fail)
         self.assertEqual((self.sets(), attempts), (1, 1))  # 已经写入，不再重试
+        self.assertIn("不要重复提交", out["reply"])
+        self.assertNotIn("稍后重试", out["reply"])
         self.assertTrue(out["changed"])
         self.assertTrue(out["actions"][0]["uncertain"])
 
@@ -426,6 +517,8 @@ class EffectTrackingTest(Base):
         out, attempts = self.run_with(flaky)
         self.assertEqual((self.sets(), attempts), (1, 2))
         self.assertEqual(out["actions"][0]["status"], "verified")
+        self.assertNotIn("reason_code", out["actions"][0])
+        self.assertNotIn("suggestion", out["actions"][0])
 
 
 class WholeSessionTest(Base):
@@ -547,6 +640,8 @@ class ReferenceTest(Base):
             out = self.run_chat(script)
         self.assertEqual([a["status"] for a in out["actions"]], ["failed", "unexecuted"])
         self.assertIn("依赖", out["actions"][1]["detail"])
+        self.assertEqual(out["actions"][1]["blocked_by"], 1)
+        self.assertIn("依赖第 1 步", out["reply"])
         self.assertEqual((self.new_ids(), self.sets(self.ex_id)), ([], 0))
 
     def test_duplicate_names_resolve_to_their_own_rows(self):
@@ -602,7 +697,11 @@ class OrderingTest(Base):
         self.assertEqual(order, [("update_session_exercise", 70)] * 2)
         self.assertEqual(svc.get_exercise(self.ex_id)["target_weight"], 60)
         self.assertEqual([a["status"] for a in out["actions"]], ["failed", "unexecuted"])
-        self.assertIn("没有执行：\n- 改成 80（同一个目标上前面的步骤没有成功）", out["reply"])
+        self.assertIn("已跳过", out["reply"])
+        self.assertIn("第 2 步 · 改成 80", out["reply"])
+        self.assertIn("第 1 步未成功", out["reply"])
+        self.assertIn("同一条记录", out["reply"])
+        self.assertEqual(out["actions"][1]["blocked_by"], 1)
         self.assertEqual(out["execution_status"], "failed")
 
     def test_failed_replan_blocks_later_edits_of_the_session(self):
