@@ -9,6 +9,7 @@ import com.google.gson.JsonParser;
 import org.junit.Test;
 
 import java.io.IOException;
+import java.util.Collections;
 
 import okhttp3.Request;
 import okio.Buffer;
@@ -30,6 +31,19 @@ public class ApiContractTest {
         Buffer buffer = new Buffer();
         request.body().writeTo(buffer);
         return JsonParser.parseString(buffer.readUtf8()).getAsJsonObject();
+    }
+
+    @Test public void personalPreferencesAndCheckInsAreSeparateFromTrainingProfile() throws Exception {
+        assertRoute("GET", "personal", api.personal());
+        assertEquals(0, body(assertRoute("POST", "personal/check-in",
+                api.checkIn(Collections.emptyMap()))).size());
+        JsonObject avatar = body(assertRoute("PUT", "personal/appearance",
+                api.equip(Collections.singletonMap("avatar_id", "panda"))));
+        assertEquals(1, avatar.size());
+        assertEquals("panda", avatar.get("avatar_id").getAsString());
+        JsonObject title = body(api.equip(Collections.singletonMap("title_id", "first")).request());
+        assertEquals(1, title.size());
+        assertEquals("first", title.get("title_id").getAsString());
     }
 
     @Test public void singleDayAndWeeklyTemplateUseSeparateReadAndWriteRoutes() throws Exception {

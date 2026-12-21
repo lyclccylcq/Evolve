@@ -247,6 +247,11 @@ CREATE TABLE IF NOT EXISTS next_target (
     UNIQUE (exercise, iso_week)
 );
 
+-- 个人签到只记录业务日期，不创建训练记录
+CREATE TABLE IF NOT EXISTS daily_check_in (
+    day TEXT PRIMARY KEY NOT NULL
+);
+
 -- 简单的键值设置，例如用户设备的时区
 CREATE TABLE IF NOT EXISTS app_setting (
     key   TEXT PRIMARY KEY,

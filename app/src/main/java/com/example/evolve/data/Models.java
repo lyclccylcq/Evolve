@@ -10,6 +10,53 @@ import java.util.Map;
 public final class Models {
     private Models() {}
 
+    public static class Personal {
+        public String name;
+        public String avatarId;
+        public String titleId;
+        public String today;
+        public int todayIndex;
+        public boolean[] week;
+        public int totalDays;
+        public int streak;
+        public List<PersonalTitle> titles = new ArrayList<>();
+
+        public boolean checkedIn() {
+            return week[todayIndex];
+        }
+
+        public PersonalTitle currentTitle() {
+            if (titles != null) {
+                for (PersonalTitle title : titles) {
+                    if (title != null && title.id != null && title.id.equals(titleId)) return title;
+                }
+            }
+            return null;
+        }
+
+        public PersonalTitle nextTitle() {
+            for (PersonalTitle title : titles) {
+                if (title.days > totalDays) return title;
+            }
+            return null;
+        }
+
+        public boolean isComplete() {
+            if (week == null || week.length != 7 || todayIndex < 0 || todayIndex >= 7
+                    || Format.isBlank(today) || Format.isBlank(name) || currentTitle() == null) return false;
+            for (PersonalTitle title : titles) {
+                if (title == null || Format.isBlank(title.id) || Format.isBlank(title.name)) return false;
+            }
+            return true;
+        }
+    }
+
+    public static class PersonalTitle {
+        public String id;
+        public String name;
+        public int days;
+    }
+
     public static class SetLog {
         public long id;
         public double weight;

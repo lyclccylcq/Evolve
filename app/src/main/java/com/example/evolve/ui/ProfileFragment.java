@@ -10,6 +10,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
@@ -38,7 +39,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 我的：训练资料分三类 —— 身体（健康和身体数据）、力量（各动作当前重量）、器材。 */
+/** 个人主页与训练资料二级页面。引导可直接打开身体或器材。 */
 public class ProfileFragment extends Fragment {
     /** 身体页里显示的文字资料：key、名称、单位 */
     private static final String[][] DETAILS = {
@@ -52,6 +53,10 @@ public class ProfileFragment extends Fragment {
     private static final String KEY_SECTION = "section";
 
     private FragmentProfileBinding b;
+    private PersonalHome home;
+    private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
+        @Override public void handleOnBackPressed() { openPage(View.NO_ID); }
+    };
     private final LatestRequest profileRead = new LatestRequest();
     private final LatestRequest strengthRead = new LatestRequest();
     private final LatestRequest equipmentRead = new LatestRequest();
@@ -77,18 +82,25 @@ public class ProfileFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         account = ApiClient.accountKey(requireContext());
-        b.settingsButton.setOnClickListener(v -> startActivity(new Intent(requireContext(), SettingsActivity.class)));
-        b.planReviewButton.setOnClickListener(v -> startActivity(PlanReviewActivity.intent(requireContext(), 0)));
+        home = new PersonalHome(this, b.home, b.swipe);
+        b.home.settingsButton.setOnClickListener(v -> startActivity(new Intent(requireContext(), SettingsActivity.class)));
+        b.home.planReviewButton.setOnClickListener(v -> startActivity(PlanReviewActivity.intent(requireContext(), 0)));
+        b.home.bodyButton.setOnClickListener(v -> openPage(R.id.chip_body));
+        b.home.strengthButton.setOnClickListener(v -> openPage(R.id.chip_strength));
+        b.home.gearButton.setOnClickListener(v -> openPage(R.id.chip_gear));
+        b.backButton.setOnClickListener(v -> openPage(View.NO_ID));
+        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), back);
         b.swipe.setOnRefreshListener(this::refresh);
-
-        // 三个分类切换
         b.sectionGroup.setOnCheckedStateChangeListener((group, ids) -> {
             if (!ids.isEmpty()) showSection(ids.get(0));
         });
-        b.sectionGroup.check(savedInstanceState != null
-                ? savedInstanceState.getInt(KEY_SECTION, R.id.chip_body)
-                : getArguments() != null && getArguments().getBoolean(MainActivity.EXTRA_EQUIPMENT)
-                ? R.id.chip_gear : R.id.chip_body);
+        int initial = View.NO_ID;
+        if (savedInstanceState != null) initial = savedInstanceState.getInt(KEY_SECTION, View.NO_ID);
+        else if (getArguments() != null) {
+            if (getArguments().getBoolean(MainActivity.EXTRA_EQUIPMENT)) initial = R.id.chip_gear;
+            else if (getArguments().getBoolean(MainActivity.EXTRA_BODY)) initial = R.id.chip_body;
+        }
+        showPage(initial);
 
         // 身体
         b.statHeight.value.setTextSize(28);
@@ -143,7 +155,7 @@ public class ProfileFragment extends Fragment {
                     updateVenueButton();
                 }
                 @Override public void onSuccess(Models.CoachReviewState state) {
-                    if (state.latest != null && !isHidden() && !equipmentDirty && !savingEquipment)
+                    if (state.latest != null && inDetails() && !isHidden() && !equipmentDirty && !savingEquipment)
                         startActivity(PlanReviewActivity.intent(requireContext(), state.latest.id));
                 }
             });
@@ -158,7 +170,7 @@ public class ProfileFragment extends Fragment {
     @Override
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
-        if (b != null) outState.putInt(KEY_SECTION, b.sectionGroup.getCheckedChipId());
+        if (b != null && inDetails()) outState.putInt(KEY_SECTION, b.sectionGroup.getCheckedChipId());
     }
 
     @Override
@@ -168,13 +180,24 @@ public class ProfileFragment extends Fragment {
     }
 
     @Override
+    public void onPause() {
+        home.pause();
+        super.onPause();
+    }
+
+    @Override
     public void onHiddenChanged(boolean hidden) {
-        if (!hidden && b != null) refresh();
-        if (hidden && b != null && equipmentDirty) saveEquipment();
+        if (b == null) return;
+        back.setEnabled(!hidden && inDetails());
+        if (hidden) home.pause();
+        else if (isResumed()) refresh();
+        if (hidden && equipmentDirty) saveEquipment();
     }
 
     @Override
     public void onDestroyView() {
+        home.pause();
+        home = null;
         profileRead.cancel();
         strengthRead.cancel();
         equipmentRead.cancel();
@@ -190,6 +213,31 @@ public class ProfileFragment extends Fragment {
         return ApiClient.get(requireContext());
     }
 
+    private boolean inDetails() {
+        return b.details.getVisibility() == View.VISIBLE;
+    }
+
+    private void openPage(int section) {
+        if (inDetails()) {
+            if (equipmentDirty) saveEquipment();
+            reviewAfterSave = false;
+            stopProfileRead();
+        } else {
+            home.pause();
+        }
+        showPage(section);
+        b.scroll.scrollTo(0, 0);
+        refresh();
+    }
+
+    private void showPage(int section) {
+        boolean details = section != View.NO_ID;
+        b.home.getRoot().setVisibility(details ? View.GONE : View.VISIBLE);
+        b.details.setVisibility(details ? View.VISIBLE : View.GONE);
+        back.setEnabled(details && !isHidden());
+        if (details) b.sectionGroup.check(section);
+    }
+
     private void showSection(int chipId) {
         b.bodySection.setVisibility(chipId == R.id.chip_body ? View.VISIBLE : View.GONE);
         b.strengthSection.setVisibility(chipId == R.id.chip_strength ? View.VISIBLE : View.GONE);
@@ -197,7 +245,11 @@ public class ProfileFragment extends Fragment {
     }
 
     private void refresh() {
-        if (!ApiClient.isConfigured(requireContext())) return;
+        if (!ApiClient.isConfigured(requireContext()) || !account.equals(ApiClient.accountKey(requireContext()))) return;
+        if (!inDetails()) {
+            home.refresh();
+            return;
+        }
         b.swipe.setRefreshing(true);
         profileRead.enqueue(api().profile(), new ApiCallback<Map<String, String>>(this) {
             @Override
@@ -292,7 +344,7 @@ public class ProfileFragment extends Fragment {
 
     private void stopProfileRead() {
         profileRead.cancel();
-        b.swipe.setRefreshing(false);
+        if (inDetails()) b.swipe.setRefreshing(false);
     }
 
     private void saveProfile(Map<String, String> patch) {

@@ -6,7 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import (
-    ai, ai_config, chat_store, clock, coach_review, equipment, leaderboard,
+    ai, ai_config, chat_store, clock, coach_review, equipment, leaderboard, personal,
     services as svc, stats, training, training_review as review,
 )
 
@@ -14,6 +14,32 @@ router = APIRouter()
 
 
 # ---------- 资料 & 规划 ----------
+
+@router.get("/personal")
+def personal_home() -> dict:
+    return personal.home()
+
+
+class CheckInBody(BaseModel):
+    # 客户端只提交签到意图，不接收自选日期或累计数。
+    model_config = ConfigDict(extra="forbid")
+
+
+@router.post("/personal/check-in")
+def check_in(body: CheckInBody) -> dict:
+    return personal.check_in()
+
+
+class AppearanceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    avatar_id: str | None = Field(default=None, max_length=32)
+    title_id: str | None = Field(default=None, max_length=32)
+
+
+@router.put("/personal/appearance")
+def equip(body: AppearanceBody) -> dict:
+    return personal.equip(body.avatar_id, body.title_id)
+
 
 @router.get("/profile")
 def get_profile() -> dict:
