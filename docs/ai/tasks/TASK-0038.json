@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0038",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "所有账号含主用户均可修改用户名",
+  "objective": "在「我的」修改本人显示的用户名，个人主页和容量榜同步使用新名字。主用户享有相同入口。原口令、账号身份、训练和签到数据保持不变。",
+  "architecture": [
+    "Codex 在独立主线克隆实现。新增认证接口 PUT /personal/name，按请求账号在原有 app_setting 保存名称。未修改时沿用注册名或主用户等原默认值。榜单在既有只读连接中只额外读取显示名。",
+    "Android 主页点用户名编辑，说明榜单可见，支持取消、输入校验、保存和失败重试。沿用账号隔离、过期读取保护和正式签名，按 minimal 范围验证后合并部署。"
+  ],
+  "non_goals": ["不改用户编号、文件名、注册索引、口令与权限，不开放代改入口，不操作生产账号数据，不引入全站唯一名要求。"],
+  "allowed_paths": [
+    "docs/ai/tasks/TASK-0038.json",
+    "docs/verification/personal-home.md",
+    "docs/verification/training-leaderboard.md",
+    "app/build.gradle.kts",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/ui/PersonalHome.java",
+    "app/src/main/java/com/example/evolve/ui/DisplayName.java",
+    "app/src/main/res/layout/view_personal_home.xml",
+    "app/src/main/res/layout/dialog_display_name.xml",
+    "app/src/test/java/com/example/evolve/data/ApiContractTest.java",
+    "app/src/test/java/com/example/evolve/ui/DisplayNameTest.java",
+    "backend/app/personal.py",
+    "backend/app/leaderboard.py",
+    "backend/app/training_api.py",
+    "backend/tests/test_personal.py",
+    "backend/tests/test_leaderboard.py"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {"id": "AC-1", "requirement": "主账号及邀请账号都能查看、修改自己的用户名，切换账号后互不影响。", "verification": "临时主用户及多用户认证 API 回归，检查旧数据、签到、持久化及非法请求。"},
+    {"id": "AC-2", "requirement": "榜单和主页显示修改后的用户名，不泄露其他设置，不修改其他数据库。", "verification": "包含零记录、历史周期、重名、旧数据库及只读文件检查。"},
+    {"id": "AC-3", "requirement": "客户端入口易发现，预填当前值，支持取消、校验及保存失败后重试。", "verification": "Android 调试与正式构建、JVM 请求及名字校验用例、生命周期审查和实机清单。"}
+  ],
+  "checks": [
+    {"id": "CHECK-1", "command": "python3 scripts/verify_project.py minimal", "required": true},
+    {"id": "CHECK-2", "command": "git diff --check", "required": true}
+  ],
+  "risks": ["用户名在榜单对其他已登录用户可见。保留旧版默认名，按真实账号而非名字区分同名用户。"],
+  "rollback": "恢复备份的客户端入口和服务模块。保留账号新设置，旧版可直接忽略。已安装客户端按更高版本修正。",
+  "review_budget": {"max_diff_bytes": 72000}
+}

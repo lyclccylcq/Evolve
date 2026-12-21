@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from . import clock, db, stats, users
+from . import clock, db, personal, stats, users
 
 
 class Unavailable(Exception):
@@ -27,16 +27,19 @@ def _accounts() -> list[tuple[Path, str]]:
     return accounts
 
 
-def _totals(path: Path, start: str, end: str) -> dict | None:
+def _entry(path: Path, name: str, start: str, end: str) -> dict:
+    result = {"name": name, "volume": 0.0, "sets": 0, "sessions": 0}
     if not path.is_file():
-        return None  # 还没用过的账号不创建数据库
+        return result  # 还没用过的账号不创建数据库
     try:
         # as_uri 正确转义文件名；mode=ro 确保不建表、不迁移、不改 peers 的数据。
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=3)) as conn:
             conn.row_factory = sqlite3.Row
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "app_setting" in tables:
+                result["name"] = personal.saved_name(conn) or name
             if not {"session", "session_exercise", "set_log"} <= tables:
-                return None  # 尚未建立训练表的旧账号
+                return result  # 尚未建立训练表的旧账号
             has_kind = any(r["name"] == "kind" for r in conn.execute("PRAGMA table_info(session_exercise)"))
             row = conn.execute(
                 "SELECT COUNT(*) AS sets, COUNT(DISTINCT s.id) AS sessions, "
@@ -47,7 +50,10 @@ def _totals(path: Path, start: str, end: str) -> dict | None:
                 + (" AND e.kind != 'stretch'" if has_kind else ""),
                 (start, end),
             ).fetchone()
-            return dict(row) if row["sets"] else None
+            if row["sets"]:
+                result.update(row)
+                result["volume"] = round(result["volume"], 2)
+            return result
     except sqlite3.Error:
         raise Unavailable("榜单暂时不可用，请稍后重试") from None
 
@@ -62,15 +68,10 @@ def summarize(period: str = "week", offset: int = 0) -> dict:
     current = Path(db.current_path()).resolve()
     rows = []
     for path, name in _accounts():
-        totals = _totals(path, start, end)
-        if totals is None:
-            if period == "day":
-                continue
-            # 小范围测试：周／月保留现有账号，没有本期记录时容量、组数和次数均为 0。
-            totals = {"volume": 0.0, "sets": 0, "sessions": 0}
-        rows.append({"name": name, "volume": round(totals["volume"], 2),
-                     "sets": totals["sets"], "sessions": totals["sessions"],
-                     "is_me": path == current, "_key": str(path)})
+        entry = _entry(path, name, start, end)
+        if period == "day" and not entry["sets"]:
+            continue
+        rows.append({**entry, "is_me": path == current, "_key": str(path)})
     rows.sort(key=lambda row: (-row["volume"], row["name"].casefold(), row["_key"]))
     previous = None
     rank = 0

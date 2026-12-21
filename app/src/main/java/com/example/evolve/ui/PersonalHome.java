@@ -38,7 +38,9 @@ final class PersonalHome {
     private final LatestRequest read = new LatestRequest();
     private final Runnable midnight = this::refresh;
     private Models.Personal state;
+    private enum Action { READ, CHECK_IN, EQUIP, RENAME }
     private PersonalSheet sheet;
+    private DisplayName editor;
     private boolean active;
     private boolean saving;
 
@@ -48,13 +50,20 @@ final class PersonalHome {
         this.swipe = swipe;
         context = owner.requireContext();
         account = ApiClient.accountKey(context);
+        b.nickname.setOnClickListener(v -> {
+            if (!canEdit()) return;
+            editor = new DisplayName(context, state.name, name -> {
+                if (canEdit()) submit(ApiClient.get(context).rename(Collections.singletonMap("name", name)), Action.RENAME);
+                else closeEditor();
+            });
+        });
         b.avatarButton.setOnClickListener(v -> choose(true));
         b.titleButton.setOnClickListener(v -> choose(false));
         b.titles.setOnClickListener(v -> choose(false));
         b.checkIn.setOnClickListener(v -> {
             if (state == null) refresh();
             else if (canEdit() && !state.checkedIn()) {
-                submit(ApiClient.get(context).checkIn(Collections.emptyMap()), true);
+                submit(ApiClient.get(context).checkIn(Collections.emptyMap()), Action.CHECK_IN);
             }
         });
         enableActions(false);
@@ -73,11 +82,12 @@ final class PersonalHome {
             b.checkIn.setEnabled(false);
         }
         swipe.setRefreshing(true);
-        read.enqueue(ApiClient.get(context).personal(), callback(false, false));
+        read.enqueue(ApiClient.get(context).personal(), callback(Action.READ));
     }
 
     void pause() {
         active = false;
+        closeEditor();
         read.cancel();
         b.getRoot().removeCallbacks(midnight);
         if (sheet != null) {
@@ -87,6 +97,11 @@ final class PersonalHome {
         swipe.setRefreshing(false);
     }
 
+    private void closeEditor() {
+        if (editor != null) editor.dismiss();
+        editor = null;
+    }
+
     private boolean canEdit() {
         return active && state != null && !saving && account.equals(ApiClient.accountKey(context));
     }
@@ -94,29 +109,32 @@ final class PersonalHome {
     private void choose(boolean avatar) {
         if (!canEdit()) return;
         sheet = new PersonalSheet(context, (key, id) -> {
-            if (canEdit()) submit(ApiClient.get(context).equip(Collections.singletonMap(key, id)), false);
+            if (canEdit()) submit(ApiClient.get(context).equip(Collections.singletonMap(key, id)), Action.EQUIP);
         });
         if (avatar) sheet.avatars(avatars, state.avatarId);
         else sheet.titles(state);
     }
 
     private void enableActions(boolean enabled) {
+        b.nickname.setEnabled(enabled);
         b.avatarButton.setEnabled(enabled);
         b.titleButton.setEnabled(enabled);
         b.titles.setEnabled(enabled);
         b.checkIn.setEnabled(enabled && state != null && !state.checkedIn());
     }
 
-    private void submit(Call<Models.Personal> call, boolean checkIn) {
+    private void submit(Call<Models.Personal> call, Action action) {
         saving = true;
         read.cancel();
         enableActions(false);
-        if (checkIn) b.checkIn.setText("签到中…");
+        if (action == Action.CHECK_IN) b.checkIn.setText("签到中…");
         swipe.setRefreshing(true);
-        call.enqueue(callback(true, checkIn));
+        call.enqueue(callback(action));
     }
 
-    private ApiCallback<Models.Personal> callback(boolean write, boolean checkIn) {
+    private ApiCallback<Models.Personal> callback(Action action) {
+        boolean write = action != Action.READ;
+        boolean checkIn = action == Action.CHECK_IN;
         return new ApiCallback<Models.Personal>(owner) {
             @Override public void onFinally() {
                 if (write) saving = false;
@@ -132,7 +150,10 @@ final class PersonalHome {
                 Models.PersonalTitle next = state == null ? null : state.nextTitle();
                 state = body;
                 render();
-                if (checkIn && next != null && next.days <= body.totalDays) {
+                if (action == Action.RENAME) {
+                    closeEditor();
+                    Toast.makeText(context, "用户名已更新", Toast.LENGTH_SHORT).show();
+                } else if (checkIn && next != null && next.days <= body.totalDays) {
                     b.nextTitle.setText("已解锁「" + next.name + "」，去佩戴");
                     Toast.makeText(context, "签到成功，解锁「" + next.name + "」", Toast.LENGTH_SHORT).show();
                 } else if (write) {
@@ -142,10 +163,17 @@ final class PersonalHome {
 
             @Override public void onError(String message) {
                 if (!active) return;
+                if (action == Action.RENAME && editor != null) {
+                    enableActions(true);
+                    editor.failed(message);
+                    return;
+                }
+                closeEditor();
                 state = null;
                 enableActions(false);
                 b.getRoot().removeCallbacks(midnight);
                 b.nickname.setText("训练者");
+                b.nickname.setContentDescription(null);
                 avatars.bind(b.avatar, 0);
                 b.avatarButton.setContentDescription("选择像素头像");
                 b.titleButton.setText("称号馆");
@@ -169,6 +197,7 @@ final class PersonalHome {
         avatars.bind(b.avatar, index);
         b.avatarButton.setContentDescription("更换头像，当前为" + PixelAvatars.name(index));
         b.nickname.setText(state.name);
+        b.nickname.setContentDescription("修改用户名，当前为" + state.name);
         b.titleButton.setText(state.currentTitle().name);
         b.titleButton.setContentDescription("更换称号，当前为" + state.currentTitle().name);
         b.streak.setText("连续签到 " + state.streak + " 天");

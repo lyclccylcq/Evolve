@@ -91,6 +91,9 @@ public interface Api {
     @GET("personal")
     Call<Models.Personal> personal();
 
+    @PUT("personal/name")
+    Call<Models.Personal> rename(@Body Map<String, String> name);
+
     @POST("personal/check-in")
     Call<Models.Personal> checkIn(@Body Map<String, String> empty);
 

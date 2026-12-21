@@ -1,5 +1,6 @@
 """个人主页。签到与训练记录相互独立，所有读写使用当前请求的账号与时区。"""
 import re
+import unicodedata
 from datetime import timedelta
 
 from . import clock, db, users
@@ -16,7 +17,7 @@ TITLES = (
 )
 
 
-def _nickname() -> str:
+def _default_name() -> str:
     path = db.current_path()
     if path == db.DB_PATH:
         return "主用户"
@@ -27,6 +28,28 @@ def _nickname() -> str:
                 return label
             break
     return "训练者"
+
+
+def saved_name(conn) -> str | None:
+    """榜单可用已有只读连接取这一个公开字段，不读取其他设置。"""
+    row = conn.execute("SELECT value FROM app_setting WHERE key = 'personal_name'").fetchone()
+    return row[0] if row else None
+
+
+def rename(name: str) -> dict:
+    name = name.strip()
+    if not 1 <= len(name) <= 20:
+        raise ValueError("用户名需要 1–20 个字符")
+    # 允许 emoji 的连接符，拒绝控制字符、换行、双向覆盖符和纯不可见名称。
+    if any(unicodedata.category(c) in {"Cc", "Cs", "Zl", "Zp", "Cf"} and c != "\u200d" for c in name):
+        raise ValueError("用户名不能包含换行或控制字符")
+    if not any(unicodedata.category(c)[0] in "LNPS" for c in name):
+        raise ValueError("请填写可见的用户名")
+    with db.connect() as conn:
+        db.write_lock(conn)
+        conn.execute("INSERT INTO app_setting(key, value) VALUES ('personal_name', ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (name,))
+        return _summary(conn)
 
 
 def _summary(conn) -> dict:
@@ -49,7 +72,7 @@ def _summary(conn) -> dict:
     if not any(key == title and len(days) >= threshold for key, _, threshold in TITLES):
         title = TITLES[0][0]
     return {
-        "name": _nickname(), "avatar_id": avatar if avatar in AVATARS else AVATARS[0],
+        "name": saved_name(conn) or _default_name(), "avatar_id": avatar if avatar in AVATARS else AVATARS[0],
         "title_id": title, "titles": [{"id": key, "name": label, "days": n} for key, label, n in TITLES],
         "today": today.isoformat(), "today_index": today.weekday(), "week": week,
         "total_days": len(days), "streak": streak,

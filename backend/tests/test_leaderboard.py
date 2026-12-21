@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import TMP, clock, db, svc  # noqa: E402
-from app import leaderboard, main, users  # noqa: E402
+from app import leaderboard, main, personal, users  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=ZoneInfo("Asia/Shanghai"))
@@ -172,6 +172,24 @@ class LeaderboardTest(unittest.TestCase):
             self.assertEqual(prior["my_rank"], 1)
             self.assertEqual(prior["participants"], 4)
         self.assertFalse(unused.exists())
+
+    def test_renamed_peers_and_owner_use_current_names_even_for_empty_periods(self):
+        alice = self.account("alice", "旧昵称")
+        self.session(alice, "2026-12-11", [(20, 10)])
+        self.session(self.owner, "2026-12-11", [(10, 10)])
+        personal.rename("新昵称")
+        with db_context(alice):
+            personal.rename("新昵称")
+            svc.set_setting("private_setting", "private-value")
+        before = alice.read_bytes()
+        for period, offset in (("day", 0), ("week", 0), ("month", -1)):
+            rows = leaderboard.summarize(period, offset)["entries"]
+            self.assertEqual(["新昵称", "新昵称"], [r["name"] for r in rows])
+            self.assertEqual(1, sum(r["is_me"] for r in rows))
+            self.assertEqual(0 if offset else 100, next(r["volume"] for r in rows if r["is_me"]))
+            self.assertNotIn("private-value", str(rows))
+        self.assertEqual(before, alice.read_bytes())
+        self.assertEqual(db.current_path(), str(self.owner))
 
     def test_precision_ties_owner_and_current_user(self):
         alice, bob = self.account("alice", "A"), self.account("bob", "B")

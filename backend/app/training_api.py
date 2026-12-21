@@ -20,6 +20,16 @@ def personal_home() -> dict:
     return personal.home()
 
 
+class PersonalNameBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=20)
+
+
+@router.put("/personal/name")
+def rename_personal(body: PersonalNameBody) -> dict:
+    return personal.rename(body.name)
+
+
 class CheckInBody(BaseModel):
     # 客户端只提交签到意图，不接收自选日期或累计数。
     model_config = ConfigDict(extra="forbid")
