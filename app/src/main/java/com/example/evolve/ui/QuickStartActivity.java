@@ -34,6 +34,6 @@ public class QuickStartActivity extends AppCompatActivity {
             Toast.makeText(this, "无法保存引导进度，请稍后重试", Toast.LENGTH_LONG).show();
             return;
         }
-        AccountSession.openHome(this, tab, equipment);
+        AccountSession.openHome(this, tab, equipment, tab == MainActivity.TAB_PROFILE && !equipment);
     }
 }

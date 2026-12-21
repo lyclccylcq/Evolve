@@ -6,331 +6,324 @@
     android:layout_height="match_parent">
 
     <androidx.core.widget.NestedScrollView
+        android:id="@+id/scroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:fillViewport="true">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingBottom="28dp">
+        <FrameLayout
+            android:layout_width="match_parent" android:layout_height="wrap_content">
 
-            <LinearLayout style="@style/Evolve.Header">
+            <include android:id="@+id/home" layout="@layout/view_personal_home" />
 
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="训练资料"
-                    android:textAppearance="@style/TextAppearance.Evolve.Display" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/plan_review_button"
-                    style="@style/Widget.Evolve.Button.Text.Header"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:contentDescription="计划复核与自动适配"
-                    android:text="计划复核" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/settings_button"
-                    style="@style/Widget.Evolve.IconButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:contentDescription="设置"
-                    app:icon="@drawable/ic_settings"
-                    app:iconTint="@color/ink3" />
-            </LinearLayout>
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/section_group"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="12dp"
-                app:chipSpacingHorizontal="8dp"
-                app:selectionRequired="true"
-                app:singleSelection="true">
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chip_body"
-                    style="@style/Widget.Evolve.Chip.Choice"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minWidth="72dp"
-                    android:text="身体" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chip_strength"
-                    style="@style/Widget.Evolve.Chip.Choice"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minWidth="72dp"
-                    android:text="力量" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chip_gear"
-                    style="@style/Widget.Evolve.Chip.Choice"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minWidth="72dp"
-                    android:text="器材" />
-            </com.google.android.material.chip.ChipGroup>
-
-            <!-- ========== 身体 ========== -->
             <LinearLayout
-                android:id="@+id/body_section"
+                android:id="@+id/details"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:paddingBottom="28dp"
+                android:visibility="gone">
 
-                <com.google.android.material.card.MaterialCardView
+                <LinearLayout style="@style/Evolve.Header" android:paddingStart="8dp">
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/back_button" style="@style/Widget.Evolve.IconButton"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:contentDescription="返回我的主页" app:icon="@drawable/ic_arrow_back" />
+                    <TextView
+                        android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:text="训练资料"
+                        android:textAppearance="@style/TextAppearance.Evolve.Title" />
+                </LinearLayout>
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/section_group"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="20dp"
-                    android:layout_marginTop="16dp">
+                    android:layout_marginTop="12dp"
+                    app:chipSpacingHorizontal="8dp"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
 
-                    <LinearLayout
-                        android:layout_width="match_parent"
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_body"
+                        style="@style/Widget.Evolve.Chip.Choice"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:paddingTop="18dp"
-                        android:paddingBottom="18dp">
+                        android:minWidth="72dp"
+                        android:text="身体" />
 
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="horizontal">
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_strength"
+                        style="@style/Widget.Evolve.Chip.Choice"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="72dp"
+                        android:text="力量" />
 
-                            <include android:id="@+id/stat_height" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_gear"
+                        style="@style/Widget.Evolve.Chip.Choice"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="72dp"
+                        android:text="器材" />
+                </com.google.android.material.chip.ChipGroup>
 
-                            <include android:id="@+id/stat_weight" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="16dp"
-                            android:orientation="horizontal">
-
-                            <include android:id="@+id/stat_age" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
-
-                            <include android:id="@+id/stat_sex" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="16dp"
-                            android:orientation="horizontal">
-
-                            <include android:id="@+id/stat_bmi" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
-
-                            <include android:id="@+id/stat_body_fat" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
-
-                            <include android:id="@+id/stat_resting_hr" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <TextView
-                    style="@style/Evolve.SectionLabel"
-                    android:text="训练背景" />
-
+                <!-- ========== 身体 ========== -->
                 <LinearLayout
+                    android:id="@+id/body_section"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="20dp"
                     android:orientation="vertical">
 
-                    <LinearLayout
-                        android:id="@+id/detail_container"
+                    <com.google.android.material.card.MaterialCardView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:paddingVertical="6dp" />
+                        android:layout_marginHorizontal="20dp"
+                        android:layout_marginTop="16dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:paddingTop="18dp"
+                            android:paddingBottom="18dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal">
+
+                                <include android:id="@+id/stat_height" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+
+                                <include android:id="@+id/stat_weight" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="16dp"
+                                android:orientation="horizontal">
+
+                                <include android:id="@+id/stat_age" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+
+                                <include android:id="@+id/stat_sex" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="16dp"
+                                android:orientation="horizontal">
+
+                                <include android:id="@+id/stat_bmi" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+
+                                <include android:id="@+id/stat_body_fat" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+
+                                <include android:id="@+id/stat_resting_hr" layout="@layout/view_stat" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <TextView
+                        style="@style/Evolve.SectionLabel"
+                        android:text="训练背景" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="20dp"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:id="@+id/detail_container"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:paddingVertical="6dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/edit_profile_button"
+                            style="@style/Widget.Evolve.Button.Soft"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:minHeight="48dp"
+                            android:text="编辑资料"
+                            android:textSize="15sp"
+                            app:cornerRadius="12dp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="20dp"
+                        android:layout_marginTop="8dp"
+                        android:lineSpacingExtra="3dp"
+                        android:text="教练会参考这里的资料、力量记录和可用器材。"
+                        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+                </LinearLayout>
+
+                <!-- ========== 力量 ========== -->
+                <LinearLayout
+                    android:id="@+id/strength_section"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:baselineAligned="false"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="20dp"
+                        android:paddingEnd="8dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:lineSpacingExtra="3dp"
+                            android:text="每次练完，自动更新本次最佳组。"
+                            android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/add_strength_button"
+                            style="@style/Widget.Evolve.Button.Text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="添加"
+                            android:textColor="@color/ink"
+                            app:icon="@drawable/ic_add"
+                            app:iconSize="18dp"
+                            app:iconTint="@color/ink" />
+                    </LinearLayout>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="20dp">
+
+                        <FrameLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <androidx.recyclerview.widget.RecyclerView
+                                android:id="@+id/strength_list"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:nestedScrollingEnabled="false" />
+
+                            <TextView
+                                android:id="@+id/strength_empty"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:lineSpacingExtra="3dp"
+                                android:padding="18dp"
+                                android:text="完成训练后会自动记录，也可以手动添加。"
+                                android:textAppearance="@style/TextAppearance.Evolve.Secondary"
+                                android:visibility="gone" />
+                        </FrameLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="20dp"
+                        android:layout_marginTop="8dp"
+                        android:text="点一项可以手动修改。"
+                        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+                </LinearLayout>
+
+                <!-- ========== 器材 ========== -->
+                <LinearLayout
+                    android:id="@+id/gear_section"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/gear_summary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="20dp"
+                        android:layout_marginTop="16dp"
+                        android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/edit_profile_button"
+                        android:id="@+id/venue_review"
                         style="@style/Widget.Evolve.Button.Soft"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="10dp"
-                        android:minHeight="48dp"
-                        android:text="编辑资料"
-                        android:textSize="15sp"
-                        app:cornerRadius="12dp" />
-                </LinearLayout>
+                        android:layout_marginHorizontal="20dp"
+                        android:layout_marginTop="10dp"
+                        android:text="按现在的器材重看周计划" />
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="20dp"
-                    android:layout_marginTop="8dp"
-                    android:lineSpacingExtra="3dp"
-                    android:text="教练会参考这里的资料、力量记录和可用器材。"
-                    android:textAppearance="@style/TextAppearance.Evolve.Caption" />
-            </LinearLayout>
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:scrollbars="none">
 
-            <!-- ========== 力量 ========== -->
-            <LinearLayout
-                android:id="@+id/strength_section"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="gone">
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/preset_group"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="20dp"
+                            app:chipSpacingHorizontal="8dp"
+                            app:singleLine="true" />
+                    </HorizontalScrollView>
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:baselineAligned="false"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="20dp"
-                    android:paddingEnd="8dp">
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/gear_list"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:clipToPadding="false"
+                        android:nestedScrollingEnabled="false"
+                        android:paddingHorizontal="16dp" />
 
                     <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:lineSpacingExtra="3dp"
-                        android:text="每次练完，自动更新本次最佳组。"
-                        android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+                        style="@style/Evolve.SectionLabel"
+                        android:text="补充说明" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/add_strength_button"
-                        style="@style/Widget.Evolve.Button.Text"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="添加"
-                        android:textColor="@color/ink"
-                        app:icon="@drawable/ic_add"
-                        app:iconSize="18dp"
-                        app:iconTint="@color/ink" />
-                </LinearLayout>
-
-                <com.google.android.material.card.MaterialCardView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="20dp">
-
-                    <FrameLayout
+                    <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
-
-                        <androidx.recyclerview.widget.RecyclerView
-                            android:id="@+id/strength_list"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:nestedScrollingEnabled="false" />
-
-                        <TextView
-                            android:id="@+id/strength_empty"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:lineSpacingExtra="3dp"
-                            android:padding="18dp"
-                            android:text="完成训练后会自动记录，也可以手动添加。"
-                            android:textAppearance="@style/TextAppearance.Evolve.Secondary"
-                            android:visibility="gone" />
-                    </FrameLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="20dp"
-                    android:layout_marginTop="8dp"
-                    android:text="点一项可以手动修改。"
-                    android:textAppearance="@style/TextAppearance.Evolve.Caption" />
-            </LinearLayout>
-
-            <!-- ========== 器材 ========== -->
-            <LinearLayout
-                android:id="@+id/gear_section"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/gear_summary"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="20dp"
-                    android:layout_marginTop="16dp"
-                    android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/venue_review"
-                    style="@style/Widget.Evolve.Button.Soft"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="20dp"
-                    android:layout_marginTop="10dp"
-                    android:text="按现在的器材重看周计划" />
-
-                <HorizontalScrollView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:scrollbars="none">
-
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/preset_group"
-                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:paddingHorizontal="20dp"
-                        app:chipSpacingHorizontal="8dp"
-                        app:singleLine="true" />
-                </HorizontalScrollView>
+                        android:layout_marginHorizontal="20dp"
+                        android:baselineAligned="false"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/gear_list"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:clipToPadding="false"
-                    android:nestedScrollingEnabled="false"
-                    android:paddingHorizontal="16dp" />
-
-                <TextView
-                    style="@style/Evolve.SectionLabel"
-                    android:text="补充说明" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="20dp"
-                    android:baselineAligned="false"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.textfield.TextInputLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:hint="其他器材或场地（可选）">
-
-                        <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/gear_note_input"
-                            android:layout_width="match_parent"
+                        <com.google.android.material.textfield.TextInputLayout
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:inputType="textMultiLine" />
-                    </com.google.android.material.textfield.TextInputLayout>
+                            android:layout_weight="1"
+                            android:hint="其他器材或场地（可选）">
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/gear_note_save"
-                        style="@style/Widget.Evolve.Button.Text"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:text="保存"
-                        android:textColor="@color/ink" />
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/gear_note_input"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:inputType="textMultiLine" />
+                        </com.google.android.material.textfield.TextInputLayout>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/gear_note_save"
+                            style="@style/Widget.Evolve.Button.Text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:text="保存"
+                            android:textColor="@color/ink" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
-        </LinearLayout>
+        </FrameLayout>
     </androidx.core.widget.NestedScrollView>
 </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>

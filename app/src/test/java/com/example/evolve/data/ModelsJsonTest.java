@@ -13,6 +13,27 @@ import static org.junit.Assert.assertTrue;
 
 /** 新增的力量事实 / 下次目标字段能解析；旧服务器不带这些字段时照常可用 */
 public class ModelsJsonTest {
+    @Test public void personalCalendarUsesTheServerDayAndUnlocksWithoutAutoEquipping() {
+        Models.Personal data = GSON.fromJson("{\"name\":\"测试\",\"avatar_id\":\"wolf\",\"title_id\":\"rookie\","
+                + "\"today\":\"2026-12-20\",\"today_index\":6,\"total_days\":1,\"streak\":1,"
+                + "\"week\":[false,false,false,false,false,false,true],"
+                + "\"titles\":[{\"id\":\"rookie\",\"name\":\"初来乍到\",\"days\":0},"
+                + "{\"id\":\"first\",\"name\":\"迈出第一步\",\"days\":1},"
+                + "{\"id\":\"spark\",\"name\":\"三日火花\",\"days\":3}]}", Models.Personal.class);
+        assertTrue(data.isComplete());
+        assertEquals("wolf", data.avatarId);
+        assertTrue(data.checkedIn());
+        assertEquals("rookie", data.currentTitle().id);
+        assertEquals("spark", data.nextTitle().id);
+        data.totalDays = 3;
+        assertNull(data.nextTitle());
+        data.todayIndex = 0;
+        assertFalse(data.checkedIn());
+        data.todayIndex = 7;
+        assertFalse(data.isComplete());
+        assertFalse(GSON.fromJson("{}", Models.Personal.class).isComplete());
+    }
+
     @Test public void venuePreviewAndStretchTimingAreOptionalAndSeparateFromThePlan() {
         Models.PlanDetail data = GSON.fromJson("{\"equipment_conflicts\":[\"腿举机\"],"
                 + "\"equipment_suggestion\":{\"name\":\"下肢\"},\"stretch_minutes\":5,\"estimated_minutes\":36}",

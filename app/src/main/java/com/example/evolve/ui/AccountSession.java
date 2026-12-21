@@ -40,7 +40,12 @@ final class AccountSession {
     }
 
     static void openHome(Activity activity, int tab, boolean equipment) {
+        openHome(activity, tab, equipment, false);
+    }
+
+    static void openHome(Activity activity, int tab, boolean equipment, boolean body) {
         activity.startActivity(new Intent(activity, MainActivity.class)
+                .putExtra(MainActivity.EXTRA_BODY, body)
                 .putExtra(MainActivity.EXTRA_TAB, tab)
                 .putExtra(MainActivity.EXTRA_EQUIPMENT, equipment)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));

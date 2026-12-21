@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0037",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "我的主页、像素头像、签到与称号",
+  "objective": "把「我的」整理成个人主页，用户能选择预设像素头像、每日签到、解锁和佩戴称号，并能分别进入原有的训练资料。",
+  "architecture": [
+    "Android 保留底部导航、引导直达和原训练资料编辑逻辑。主页展示账号昵称、由一张 3 × 3 PNG 图集提供的九款内置像素头像、称号与本周签到。详情可返回主页，支持下拉刷新、重试、账号与视图隔离。",
+    "认证接口在各自 SQLite 内用业务时区和服务端时钟按自然日去重。签到日期单独建表，外观使用独立设置。累计解锁、手动佩戴，服务端校验。不写入教练资料或训练统计。",
+    "Codex 直接执行。按测试标准验证本次相关客户端和后端。沿用正式签名，先部署服务再更新安装包。"
+  ],
+  "non_goals": [
+    "不允许上传、外链或相册头像。不增加公开个人信息、补签、推送、真实用户数据测试或模型调用。"
+  ],
+  "allowed_paths": [
+    "docs/ai/tasks/TASK-0037.json",
+    "docs/verification/personal-home.md",
+    "app/build.gradle.kts",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/ui/MainActivity.java",
+    "app/src/main/java/com/example/evolve/ui/QuickStartActivity.java",
+    "app/src/main/java/com/example/evolve/ui/AccountSession.java",
+    "app/src/main/java/com/example/evolve/ui/SettingsActivity.java",
+    "app/src/main/java/com/example/evolve/ui/ProfileFragment.java",
+    "app/src/main/java/com/example/evolve/ui/PersonalHome.java",
+    "app/src/main/java/com/example/evolve/ui/PersonalSheet.java",
+    "app/src/main/java/com/example/evolve/ui/PixelAvatars.java",
+    "app/src/main/res/layout/fragment_profile.xml",
+    "app/src/main/res/layout/view_personal_home.xml",
+    "app/src/main/res/layout/sheet_personal.xml",
+    "app/src/main/res/layout/item_personal_title.xml",
+    "app/src/main/res/drawable-nodpi/pixel_avatars.png",
+    "app/src/main/res/drawable/ic_pixel_crown.xml",
+    "app/src/main/res/drawable/ic_pixel_edit.xml",
+    "app/src/main/res/drawable/ic_pixel_stamp.xml",
+    "app/src/main/res/values/styles.xml",
+    "app/src/test/java/com/example/evolve/data/ApiContractTest.java",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "app/src/test/java/com/example/evolve/ui/PixelAvatarsTest.java",
+    "backend/app/personal.py",
+    "backend/app/db.py",
+    "backend/app/services.py",
+    "backend/app/training_api.py",
+    "backend/tests/test_personal.py"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {"id": "AC-1", "requirement": "头像只能选择九款内置素材，显示当前账号的昵称，外观按账号持久化。", "verification": "检查图集及索引，测试非法 ID、账户隔离、刷新和鉴权。"},
+    {"id": "AC-2", "requirement": "签到按日去重，展示本周、连续和累计天数，达到门槛后可佩戴称号。", "verification": "隔离回归覆盖重试并发、时区与跨周、断签、称号门槛及旧资料兼容。"},
+    {"id": "AC-3", "requirement": "身体、力量、器材、复核与设置均可从主页进入，保留引导直达和返回。", "verification": "编译、关联 JVM 测试、布局与回调审查，列出实机验收点。"},
+    {"id": "AC-4", "requirement": "只交付本次相关文件，服务和客户端保持向后兼容。", "verification": "检查合并范围、签名、备份和回退，验证线上健康、鉴权与下载摘要。"}
+  ],
+  "checks": [
+    {"id": "CHECK-1", "command": "python3 scripts/verify_project.py minimal", "required": true},
+    {"id": "CHECK-2", "command": "git diff --check", "required": true}
+  ],
+  "risks": [
+    "设备时区切换以各自然日为准。重复请求必须幂等。资料接口失败时保留原功能入口。",
+    "仅检查代码与发布链路，实机效果待用户验收。"
+  ],
+  "rollback": "先恢复原更新信息，后恢复备份的服务模块并核对健康。保留新增表与设置，已安装的客户端可通过更高版本修复。",
+  "review_budget": {"max_diff_bytes": 1250000}
+}

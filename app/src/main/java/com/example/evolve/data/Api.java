@@ -88,6 +88,15 @@ public interface Api {
     @DELETE("exercises/{id}")
     Call<Models.Session> removeExercise(@Path("id") long exerciseId);
 
+    @GET("personal")
+    Call<Models.Personal> personal();
+
+    @POST("personal/check-in")
+    Call<Models.Personal> checkIn(@Body Map<String, String> empty);
+
+    @PUT("personal/appearance")
+    Call<Models.Personal> equip(@Body Map<String, String> selection);
+
     @GET("profile")
     Call<Map<String, String>> profile();
 

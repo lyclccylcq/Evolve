@@ -28,6 +28,7 @@ public class MainActivity extends AppCompatActivity {
 
     static final int TAB_PROFILE = 4;
     static final String EXTRA_TAB = "start_tab";
+    static final String EXTRA_BODY = "start_body";
     static final String EXTRA_EQUIPMENT = "start_equipment";
 
     private static final String[] TAGS = {"today", "diet", "coach", "stats", "profile"};
@@ -66,9 +67,12 @@ public class MainActivity extends AppCompatActivity {
             tabs[2] = ChatFragment.newInstance(ChatFragment.THREAD_COACH, null);
             tabs[3] = new StatsFragment();
             tabs[4] = new ProfileFragment();
-            if (getIntent().getBooleanExtra(EXTRA_EQUIPMENT, false)) {
+            boolean gear = getIntent().getBooleanExtra(EXTRA_EQUIPMENT, false);
+            boolean body = getIntent().getBooleanExtra(EXTRA_BODY, false);
+            if (gear || body) {
                 Bundle args = new Bundle();
-                args.putBoolean(EXTRA_EQUIPMENT, true);
+                args.putBoolean(EXTRA_EQUIPMENT, gear);
+                args.putBoolean(EXTRA_BODY, body);
                 tabs[4].setArguments(args);
             }
             current = getIntent().getIntExtra(EXTRA_TAB, TAB_TODAY);

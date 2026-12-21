@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingBottom="24dp">
+
+    <LinearLayout style="@style/Evolve.Header">
+        <TextView
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="我的" android:textAppearance="@style/TextAppearance.Evolve.Display" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/settings_button" style="@style/Widget.Evolve.IconButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:contentDescription="设置" app:icon="@drawable/ic_settings" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginStart="20dp" android:layout_marginEnd="20dp" android:layout_marginTop="12dp"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <FrameLayout
+            android:id="@+id/avatar_button"
+            android:layout_width="84dp" android:layout_height="84dp"
+            android:contentDescription="选择像素头像" android:enabled="false"
+            android:foreground="?attr/selectableItemBackgroundBorderless">
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/avatar"
+                android:layout_width="80dp" android:layout_height="80dp"
+                android:contentDescription="@null"
+                app:shapeAppearanceOverlay="@style/ShapeAppearance.Evolve.Avatar" />
+            <ImageView
+                android:layout_width="28dp" android:layout_height="28dp" android:layout_gravity="bottom|end"
+                android:contentDescription="@null" android:src="@drawable/ic_pixel_edit" />
+        </FrameLayout>
+        <LinearLayout
+            android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="16dp" android:orientation="vertical">
+            <TextView
+                android:id="@+id/nickname"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="训练者" android:maxLines="2" android:ellipsize="end"
+                android:textAppearance="@style/TextAppearance.Evolve.Title" android:textSize="23sp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/title_button" style="@style/Widget.Evolve.Button.Text.Header"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:enabled="false" android:insetTop="6dp" android:insetBottom="6dp"
+                android:paddingStart="12dp" android:paddingEnd="12dp" android:text="称号馆" android:textStyle="bold"
+                android:textColor="@color/accent" app:backgroundTint="@color/accent_soft"
+                app:cornerRadius="9dp" app:icon="@drawable/ic_pixel_crown" app:iconTint="@color/accent" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginStart="20dp" android:layout_marginEnd="20dp" android:layout_marginTop="18dp"
+        android:background="@drawable/bg_training_target" android:orientation="vertical"
+        android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="16dp" android:paddingBottom="4dp">
+        <LinearLayout
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:orientation="horizontal">
+            <LinearLayout
+                android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:layout_marginEnd="8dp" android:orientation="vertical">
+                <TextView
+                    android:id="@+id/streak" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="每日签到" android:textAppearance="@style/TextAppearance.Evolve.Title"
+                    android:textColor="@color/training_panel_ink" android:textSize="20sp" />
+                <TextView
+                    android:id="@+id/total" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp" android:text="正在加载…"
+                    android:textAppearance="@style/TextAppearance.Evolve.Caption"
+                    android:textColor="@color/training_panel_secondary" />
+            </LinearLayout>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/check_in" style="@style/Widget.Evolve.Button"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:enabled="false" android:minHeight="48dp" android:paddingStart="16dp" android:paddingEnd="16dp"
+                android:text="今日签到" android:textSize="15sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/week"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="18dp" android:layout_marginBottom="14dp"
+            android:baselineAligned="false" android:orientation="horizontal" />
+        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#28FFFFFF" />
+
+        <LinearLayout
+            android:id="@+id/titles"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground" android:gravity="center_vertical"
+            android:minHeight="52dp" android:orientation="horizontal">
+            <TextView
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="称号馆" android:textAppearance="@style/TextAppearance.Evolve.Label"
+                android:textColor="@color/training_panel_ink" android:textSize="14sp" />
+            <TextView
+                android:id="@+id/next_title"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="8dp" android:gravity="end" android:paddingTop="8dp" android:paddingBottom="8dp"
+                android:textAppearance="@style/TextAppearance.Evolve.Caption"
+                android:textColor="@color/training_panel_secondary" />
+            <ImageView
+                android:layout_width="18dp" android:layout_height="18dp"
+                android:contentDescription="@null" android:src="@drawable/ic_chevron_right"
+                app:tint="@color/training_panel_secondary" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView style="@style/Evolve.SectionLabel" android:text="训练资料" />
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginStart="20dp" android:layout_marginEnd="20dp" android:background="@drawable/bg_slot_done"
+        android:backgroundTint="@color/card" android:orientation="vertical">
+        <TextView
+            android:id="@+id/body_button" style="@style/Evolve.ProfileRow"
+            android:drawableStart="@drawable/ic_person" android:text="身体与训练目标" />
+        <View style="@style/Evolve.Divider" android:layout_marginStart="52dp" />
+        <TextView
+            android:id="@+id/strength_button" style="@style/Evolve.ProfileRow"
+            android:drawableStart="@drawable/ic_chart" android:text="力量数据" />
+        <View style="@style/Evolve.Divider" android:layout_marginStart="52dp" />
+        <TextView
+            android:id="@+id/gear_button" style="@style/Evolve.ProfileRow"
+            android:drawableStart="@drawable/ic_fitness" android:text="器材与场地" />
+        <View style="@style/Evolve.Divider" android:layout_marginStart="52dp" />
+        <TextView
+            android:id="@+id/plan_review_button" style="@style/Evolve.ProfileRow"
+            android:drawableStart="@drawable/ic_sparkle" android:text="计划复核与自动适配" />
+    </LinearLayout>
+</LinearLayout>
