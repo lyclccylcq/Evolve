@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0039",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "教练修改失败时解释原因与处理方法",
+  "objective": "区分连接测试与业务执行。周计划或其他操作失败时，直接说明失败步骤、原因、可用的处理方法、未执行的依赖和已保存的结果。",
+  "architecture": [
+    "Codex 以 1.32 主线为基线。后端生成可直接显示和持久保存的中文回执，旧客户端通过 reply 显示。动作结果保留原状态与详情，按需补充固定的原因代码和依赖步骤。",
+    "在已有服务校验处标注错误类别，以 ValueError 子类保持原有 API 状态码。保留计划验证、按序写入、写后核对、同目标阻断、模型调用次数和时限。明确的计划规则冲突不按原参数重试，暂时性故障仍须确认没有变更后方可重试一次。",
+    "按小版本 minimal 验证，比较隔离环境中连接测试成功、周计划规则拒绝与合法修改成功。仅发布后端。"
+  ],
+  "non_goals": [
+    "不放宽训练规则或擅自替换用户动作，不自动增加模型调用，不改变客户端、账户、数据库结构和旧消息。不读取真实配置、对话和训练数据。"
+  ],
+  "allowed_paths": [
+    "docs/ai/tasks/TASK-0039.json",
+    "docs/api.md",
+    "backend/app/agent_execution.py",
+    "backend/app/plan_constraints.py",
+    "backend/app/coach_actions.py",
+    "backend/app/services.py",
+    "backend/tests/test_coach_execution.py"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {"id":"AC-1","requirement":"修改周计划失败时说明哪一天、哪项限制或服务错误，以及如何处理。未知异常和空原因也有明确回执，日志不记录原始异常内容、计划或身份。","verification":"隔离复现时长、器材、拉伸、周计划不存在和异常情况，核对消息、日志与历史。"},
+    {"id":"AC-2","requirement":"跳过的动作指出直接依赖或同一目标的阻断步骤。部分成功与可能已写入时明确提示，避免重复提交。","verification":"验证多步周模板、跨目标、引用、部分写入、读回失败及临时错误恢复。"},
+    {"id":"AC-3","requirement":"保留连接测试、既有教练调用预算与旧版兼容性。","verification":"执行相关项目检查与合成 API 对照，审查合并树，验证备份、服务、接口与现有客户端更新入口。"}
+  ],
+  "checks": [
+    {"id":"CHECK-1","command":"python3 scripts/verify_project.py minimal","required":true},
+    {"id":"CHECK-2","command":"git diff --check","required":true}
+  ],
+  "risks": ["此前未分类的历史故障无法从匿名日志推断某一条具体规则。实机模型输出与真实执行效果待验收。"],
+  "rollback":"恢复发布前的后端模块后重启并核对健康、认证和下载，保留全部用户数据及现有 APK。",
+  "review_budget":{"max_diff_bytes":65000}
+}

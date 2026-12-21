@@ -14,6 +14,7 @@
 import copy
 import json
 import logging
+import sqlite3
 from dataclasses import dataclass, field
 
 from . import clock, nutrition, plan_constraints, services as svc, workout
@@ -26,7 +27,7 @@ LONG_TERM_TOOLS = {"set_program", "update_program_day"}
 MODES = ("read_only", "clarify", "mutate")
 # 一次最多执行几步；超过时整个计划都不执行，请用户分几次说（不会只做前面一部分却显示完成）
 MAX_ACTIONS = 20
-# 同一个动作最多尝试几次（只有工具报错、而且数据确认没有变化时才允许重试）
+# 临时故障且确认没有变化时才允许重试，规则冲突不重复提交。
 MAX_ATTEMPTS = 2
 # 必须是整数的目标 id
 _ID_KEYS = ("exercise_id", "meal_id", "session_id", "day_index")
@@ -70,6 +71,9 @@ PLAN_PROMPT = f"""先不要调用任何修改数据的工具。判断用户这�
   不要同时改周模板或创建训练。日期不明确时先澄清。
 - 用户说某一天不练了、取消某天的训练：用 cancel_day 并在 args 里填 date，不要改周计划；恢复某天用 restore_day。
 - set_program / update_program_day 会改以后每周的模板，只有用户明确说以后都这样、长期调整计划时才列入，并把 long_term 设为 true。
+- 没有周模板时不要调用 update_program_day，先问用户要为具体日期安排，还是要创建完整周计划。
+- 安排训练前逐天核对器材和单次时长。每个常规动作另计 30 秒转换时间，算上组间休息和默认 5 分钟拉伸，
+  不超过资料里的可用时间。每天最多 14 个常规动作，含拉伸最多 17 个。有冲突且不能满足用户要求时先问清楚。
 - 同一个目标的多次修改按顺序执行，前面一步没成功后面的不会执行。
 - 用户的请求清楚时直接列入计划执行，不要再问确认。一次最多 {MAX_ACTIONS} 项，更多的请用户分几次说。"""
 
@@ -208,16 +212,29 @@ class Action:
     attempts: int = 0
     # 核对过的新记录 id，后面的步骤可以引用
     produced: dict = field(default_factory=dict)
+    reason_code: str = ""
+    suggestion: str = ""
+    blocked_by: int | None = None
+    retryable: bool = True
 
     def label(self) -> str:
         text = self.summary.strip() or TOOL_LABELS.get(self.tool, self.tool)
         return f"{text}（{self.date}）" if self.date and self.date not in text else text
+
+    def step_label(self) -> str:
+        # 摘要来自模型，可能很长或没写明星期。按实际目标指明出错的固定计划。
+        if self.tool == "update_program_day" and self.args["day_index"] in range(7):
+            return svc.WEEKDAY_NAMES[self.args["day_index"]] + "的固定计划"
+        return " ".join(self.label().split())
 
     def receipt(self) -> dict:
         return {
             "id": self.id, "tool": self.tool, "target": self.target, "date": self.date, "args": self.args,
             "summary": self.summary, "status": self.status, "detail": self.detail,
             "changed": self.effect, "uncertain": self.uncertain, "produced": self.produced,
+            **({"reason_code": self.reason_code} if self.reason_code else {}),
+            **({"suggestion": self.suggestion} if self.suggestion else {}),
+            **({"blocked_by": self.blocked_by} if self.blocked_by is not None else {}),
         }
 
 
@@ -620,6 +637,27 @@ def _verify(tool: str, args: dict, result, before, expect, produced: dict) -> st
     return "没有核对方法"
 
 
+def _tool_failure(tool: str, error: Exception) -> tuple[str, str, str]:
+    """只向用户解释已知业务规则，未知服务异常不回显原文。"""
+    if isinstance(error, plan_constraints.PlanIssue):
+        return error.code, error.reason, error.suggestion
+    if isinstance(error, svc.NotFound):
+        if tool == "update_program_day":
+            return ("no_weekly_plan", "还没有可修改的周计划。",
+                    "可以回复「制定一周计划」。如果只安排一天，请直接告诉我具体日期。")
+        return "record_missing", "找不到需要修改的记录。", "请刷新后重新选择要修改的记录。"
+    if isinstance(error, svc.Conflict):
+        return "conflict", str(error) or "记录已变化。", "请刷新后核对最新内容，再决定如何修改。"
+    if isinstance(error, sqlite3.OperationalError) and getattr(error, "sqlite_errorcode", None) in (
+            sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        return "storage_busy", "其他操作正在写入数据。", "请稍后再试。"
+    if isinstance(error, ValueError):
+        if tool == "log_meal" and str(error) == "营养数值须为非负有限数":
+            return "nutrition_value", "营养数值超出有效范围。", "请检查热量和营养素数值，不能填写负数。"
+        return "invalid_input", "这一步的参数没有通过校验。", "请说明要修改的具体项目和目标值，再单独提交这一步。"
+    return "execution_error", "服务器执行这一步时出错。", "请稍后重试。如果再次失败，请反馈发生时间和步骤编号。"
+
+
 class Executor:
     """服务端按计划执行修改；回答问题时模型只能调用查询工具"""
 
@@ -633,7 +671,8 @@ class Executor:
 
     def pending(self) -> list[Action]:
         return [a for a in self.plan.actions
-                if a.status == "planned" or (a.status == "failed" and not a.uncertain and a.attempts < MAX_ATTEMPTS)]
+                if a.status == "planned" or (a.status == "failed" and a.retryable
+                                             and not a.uncertain and a.attempts < MAX_ATTEMPTS)]
 
     def resolve(self, action: Action) -> dict | None:
         """把引用换成前面步骤核对过的新记录 id；前面那步还没核对通过时返回 None"""
@@ -657,7 +696,7 @@ class Executor:
         return None
 
     def run(self) -> None:
-        """按计划顺序逐步执行。工具报错、而且确认数据没有变化时重试一次；
+        """按计划顺序逐步执行。临时故障且确认数据没有变化时重试一次；
         依赖的前面步骤没成功、或者同一个目标上前面的步骤没成功时，这一步不执行"""
         if self.plan.mode != "mutate":
             return
@@ -710,10 +749,11 @@ class Executor:
         try:
             scope = _scope(name, args)
             before = _snapshot(scope)
-        except Exception as e:
+        except Exception:
             # 执行前读不到数据：不执行，数据没变，可以重试
             action.status, action.detail = "failed", "执行前读取数据失败，没有执行"
-            log.info("tool %s action %s preflight failed: %s", name, action.id, type(e).__name__)
+            action.reason_code, action.suggestion = "preflight", "请刷新后再试。"
+            log.info("tool %s action %s failed (effect=False, reason=preflight)", name, action.id)
             return
         try:
             expect = _expectation(name, args, before)
@@ -732,16 +772,21 @@ class Executor:
             except Exception:
                 effect, unknown = True, True
             action.status = "failed"
-            action.detail = str(e)[:200] + ("；之后无法回读确认数据是否有改动" if unknown else "")
+            action.reason_code, action.detail, action.suggestion = _tool_failure(name, e)
+            action.retryable = action.reason_code in ("storage_busy", "execution_error")
+            if unknown:
+                action.detail += " 保存后无法回读确认结果。"
+            if effect:
+                action.suggestion = ""
             action.effect = action.effect or effect
             action.uncertain = action.uncertain or effect
-            log.info("tool %s action %s failed (effect=%s)", name, action.id, effect)
+            log.info("tool %s action %s failed (effect=%s, reason=%s)", name, action.id, effect, action.reason_code)
             return
         produced: dict = {}
         try:
             detail = _verify(name, args, result, before, expect, produced)
-        except Exception as e:
-            detail = f"回读核对失败（{type(e).__name__}）"
+        except Exception:
+            detail = "服务器无法回读核对保存结果"
         try:
             effect = not _same(_snapshot(scope), before)
         except Exception:
@@ -749,13 +794,16 @@ class Executor:
             effect = True
             detail = detail or "执行后无法回读确认"
         action.effect = action.effect or effect
+        action.reason_code, action.suggestion = "", ""
         if not detail:
             action.status, action.detail = ("verified" if effect else "noop"), ""
             action.produced = produced
         else:
             # 回读对不上：不管有没有写入都不再重试，避免重复插入；写入了的照实报告
             action.status, action.detail, action.uncertain = "failed", detail, True
-        log.info("tool %s action %s %s (effect=%s)", name, action.id, action.status, effect)
+            action.reason_code = "verification_failed"
+        log.info("tool %s action %s %s (effect=%s, reason=%s)", name, action.id, action.status, effect,
+                 action.reason_code or "ok")
 
     def finish(self) -> None:
         for a in self.plan.actions:
@@ -764,9 +812,15 @@ class Executor:
             a.status = "unexecuted"
             resolved = self.resolve(a)
             if resolved is None:
-                a.detail = "依赖的前面步骤没有成功"
-            elif self._blocker(a, resolved) is not None:
-                a.detail = "同一个目标上前面的步骤没有成功"
+                a.blocked_by = next(n for key, n in a.refs.items()
+                                    if self.by_id[n].status != "verified" or key not in self.by_id[n].produced)
+                a.reason_code = "dependency_failed"
+                a.detail = f"这一步依赖第 {a.blocked_by} 步产生的记录，暂时无法继续。"
+            elif blocker := self._blocker(a, resolved):
+                a.blocked_by = blocker.id
+                a.reason_code = "target_blocked"
+                target = "同一份周计划" if a.tool in LONG_TERM_TOOLS else "同一条记录"
+                a.detail = f"第 {blocker.id} 步未成功。为避免覆盖{target}，已暂停后续修改。"
 
     def changed(self) -> bool:
         """数据库里确实有变化或可能有变化（包括没完全按要求写对的），App 要刷新"""
@@ -785,17 +839,27 @@ class Executor:
 
     def report(self) -> str:
         """服务端按核对结果写的说明；改了什么只以这里为准"""
-        def failed(a: Action) -> str:
-            text = a.label() + (f"（{a.detail}）" if a.detail else "")
-            return text + ("，数据可能已经有部分改动，请在 App 里核对" if a.effect else "")
-
-        def skipped(a: Action) -> str:
-            return a.label() + (f"（{a.detail}）" if a.detail else "")
-
-        groups = [
-            ("已保存并核对：", [a.label() for a in self.plan.actions if a.status == "verified"]),
-            ("本来就是这样，不需要改：", [a.label() for a in self.plan.actions if a.status == "noop"]),
-            ("没有完成：", [failed(a) for a in self.plan.actions if a.status == "failed"]),
-            ("没有执行：", [skipped(a) for a in self.plan.actions if a.status == "unexecuted"]),
-        ]
-        return "\n".join(title + "\n" + "\n".join(f"- {x}" for x in items) for title, items in groups if items)
+        sections = []
+        skipped: dict[str, list[str]] = {}
+        for a in self.plan.actions:
+            if a.status == "failed":
+                state = "待核对" if a.uncertain else "未完成"
+                lines = [f"**第 {a.id} 步{state} · {a.step_label()}**", a.detail]
+                if a.effect:
+                    lines.append("数据可能已有部分改动。请先在 App 里核对，不要重复提交。")
+                elif a.uncertain:
+                    lines.append("请先刷新并核对结果，再决定是否需要重新提交。")
+                elif a.suggestion:
+                    lines.append(a.suggestion)
+                sections.append("\n".join(lines))
+            elif a.status == "unexecuted":
+                skipped.setdefault(a.detail, []).append(f"第 {a.id} 步 · {a.step_label()}")
+        for detail, names in skipped.items():
+            sections.append("**已跳过**\n" + detail + "\n" + "\n".join(f"- {name}" for name in names))
+        if sections and not self.changed() and not any(a.uncertain for a in self.plan.actions):
+            sections.append("本次没有保存任何修改。")
+        for status, title in (("verified", "已保存并核对："), ("noop", "本来就是这样，不需要改：")):
+            items = [a.label() for a in self.plan.actions if a.status == status]
+            if items:
+                sections.append(title + "\n" + "\n".join(f"- {item}" for item in items))
+        return "\n\n".join(sections)

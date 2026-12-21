@@ -9,6 +9,7 @@ from typing import Any
 
 from . import clock, plan_constraints, profile_store, review_queue, training_review
 from .db import Conflict, NotFound, connect, read_snapshot, write_lock as _write_lock
+from .plan_constraints import PlanIssue
 
 # 兼容已有调用方。独立的数据访问模块不依赖本服务，也不自行触发复评或模型调用。
 from .chat_store import add_chat_exchange, add_chat_message, chat_history, clear_chat, is_daily_thread
@@ -89,9 +90,9 @@ def _check_day(day: dict) -> None:
     if day.get("type") not in DAY_TYPES:
         raise ValueError(f"「{day.get('name')}」的 type 必须是 {DAY_TYPES} 之一")
     if day["type"] != "rest" and not day.get("exercises"):
-        raise ValueError(f"「{day.get('name')}」不是休息日，需要安排动作")
+        raise PlanIssue("empty_day", f"「{day.get('name')}」是训练日，却没有安排动作。", "请补充动作，或指定这天为休息日。")
     if day["type"] == "cardio" and any(e.get("kind") == "strength" for e in day.get("exercises", [])):
-        raise ValueError(f"「{day.get('name')}」是有氧日，不要安排力量动作")
+        raise PlanIssue("day_type", f"「{day.get('name')}」是有氧日，计划中却有力量动作。", "请把这天改为力量日，或移除力量动作。")
 
 
 def set_program(name: str, description: str, days: list[dict]) -> dict:
@@ -139,7 +140,7 @@ def update_program_day(day_index: int, day: dict, revision: str | None = None) -
         if revision is not None and program_slot(program, day_index)["revision"] != revision:
             raise Conflict("周计划已更新，请重新打开后再修改")
         if not 0 <= day_index < len(program["days"]):
-            raise ValueError(f"day_index 超出范围 (0..{len(program['days']) - 1})")
+            raise PlanIssue("weekday_range", "指定的星期不在现有计划内。", "请核对周计划，并明确要修改的是周几。")
         day.setdefault("exercises", [])
         if is_weekly(program):
             day.setdefault("type", program["days"][day_index].get("type", "strength"))
@@ -164,10 +165,11 @@ def normalize_day_plan(plan: dict) -> dict:
             moves.append({"rest_sec": rest, "notes": "", **ex})
         result = plan_constraints.SingleDay.model_validate({**plan, "exercises": moves}).model_dump()
     except (TypeError, KeyError, ValueError):
-        raise ValueError("请检查训练名称和动作处方，含拉伸最多 17 个动作，组数 1–20，重量 0–1000 kg，休息 0–600 秒") from None
+        raise PlanIssue("day_format", "训练名称或动作安排不符合要求。",
+                        "请检查名称和动作，含拉伸最多 17 个动作，组数 1–20，重量 0–1000 kg，休息 0–600 秒。") from None
     _check_day(result)
     if result["type"] == "rest" and result["exercises"]:
-        raise ValueError("休息日不能安排动作")
+        raise PlanIssue("rest_day", "休息日不能安排动作。", "请移除动作或把这天改为训练日。")
     return plan_constraints.with_stretches(result)
 
 
@@ -355,7 +357,7 @@ def cancel_day(day: str, reason: str = "") -> dict:
             "SELECT 1 FROM set_log l JOIN session_exercise e ON e.id = l.exercise_id WHERE e.session_id = ? LIMIT 1",
             (r["id"],)).fetchone()]
         if logged:
-            raise ValueError(f"{day} 的训练（session_id={logged[0]}）已经记录了内容，不能直接取消；先在训练页点「完成训练」")
+            raise PlanIssue("logged_session", f"{day} 的训练已经有记录，无法直接取消。", "请先在训练页点「完成训练」。")
         existed = conn.execute("SELECT 1 FROM day_override WHERE date = ?", (day,)).fetchone() is not None
         if not existed:
             conn.execute("INSERT INTO day_override (date, status, reason, created_at) VALUES (?, 'cancelled', ?, ?)",
@@ -382,7 +384,7 @@ def _require_open(conn, session_id: int) -> None:
     """取消了的训练不能再记录（记进去也会被历史和统计过滤掉，等于丢了）"""
     row = conn.execute("SELECT status, date FROM session WHERE id = ?", (session_id,)).fetchone()
     if row and row["status"] == "cancelled":
-        raise ValueError(f"这次训练（{row['date']}）已经取消了，不能再记录；先恢复那天、重新开始训练")
+        raise PlanIssue("cancelled_session", f"{row['date']} 的训练已经取消，无法继续记录。", "请先恢复这一天的训练。")
 
 
 # ---------- 训练记录 ----------
@@ -439,8 +441,8 @@ def replan_session(session_id: int, title: str, exercises: list[dict], notes: st
         ).fetchall()
         logged = [dict(r) for r in rows if r["logged_sets"]]
         if keep_logged_day and logged and session["date"] != today():
-            raise ValueError(f"进行中的训练是 {session['date']} 开始的，已经记录了内容但还没点完成。"
-                             "先让用户在训练页点「完成训练」，再安排今天的")
+            raise PlanIssue("unfinished_session", f"{session['date']} 开始的训练已有记录，尚未结束。",
+                            "请先在训练页点「完成训练」，再安排今天的训练。")
         conn.execute(
             f"DELETE FROM session_exercise WHERE session_id = ? AND id NOT IN ({','.join('?' * len(logged))})",
             (session_id, *(ex["id"] for ex in logged)),
@@ -452,7 +454,7 @@ def replan_session(session_id: int, title: str, exercises: list[dict], notes: st
         for i, (ex, row) in enumerate(zip(exercises, matched), start=len(kept)):
             if row is not None:
                 if (row["kind"] == "stretch") != (_kind_of(ex) == "stretch"):
-                    raise ValueError("不能改变已记录拉伸的计时方式")
+                    raise PlanIssue("stretch_recorded", "不能改变已记录拉伸的计时方式。", "请保留原动作类型。")
                 # 目标换成了新的安排，不再是周计划原来的处方
                 conn.execute(
                     "UPDATE session_exercise SET position = ?, target_sets = ?, target_reps = ?, target_weight = ?, "
@@ -552,7 +554,7 @@ def update_exercise(exercise_id: int, fields: dict) -> dict:
             new = dict(row) | updates
             if (new["kind"] == "stretch") != (row["kind"] == "stretch") and conn.execute(
                     "SELECT 1 FROM set_log WHERE exercise_id=?", (exercise_id,)).fetchone():
-                raise ValueError("不能改变已记录拉伸的计时方式")
+                raise PlanIssue("stretch_recorded", "不能改变已记录拉伸的计时方式。", "请保留原动作类型。")
             if new["kind"] == "stretch":
                 plan_constraints.check_stretches([dict(name=new["name"], kind="stretch", sets=new["target_sets"],
                                                        reps=new["target_reps"], weight=new["target_weight"],
@@ -594,7 +596,7 @@ def log_set(exercise_id: int, weight: float, reps: int, rpe: float | None = None
             raise NotFound(f"动作 {exercise_id} 不存在")
         _require_open(conn, row["session_id"])
         if row["kind"] == "stretch" and (weight or type(reps) is not int or not 1 <= reps <= 120):
-            raise ValueError("拉伸只记分钟数，范围 1–120")
+            raise PlanIssue("stretch_minutes", "拉伸只记录分钟数。", "请填写 1–120 的整数分钟，重量填 0。")
         conn.execute(
             "INSERT INTO set_log (exercise_id, weight, reps, rpe, created_at) VALUES (?, ?, ?, ?, ?)",
             (exercise_id, weight, reps, rpe, clock.stamp()),
