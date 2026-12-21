@@ -216,6 +216,9 @@ class Action:
     suggestion: str = ""
     blocked_by: int | None = None
     retryable: bool = True
+    # 仅由服务端在修正前绑定。模型不能指定版本或成功状态。
+    revision: str | None = None
+    repair_reasons: list[str] = field(default_factory=list)
 
     def label(self) -> str:
         text = self.summary.strip() or TOOL_LABELS.get(self.tool, self.tool)
@@ -235,6 +238,7 @@ class Action:
             **({"reason_code": self.reason_code} if self.reason_code else {}),
             **({"suggestion": self.suggestion} if self.suggestion else {}),
             **({"blocked_by": self.blocked_by} if self.blocked_by is not None else {}),
+            **({"repair_reasons": self.repair_reasons} if self.repair_reasons else {}),
         }
 
 
@@ -761,7 +765,9 @@ class Executor:
             expect = None
         try:
             values = copy.deepcopy(args)
-            if name == "set_day_plan" and before:
+            if action.revision is not None:
+                values["revision"] = action.revision
+            elif name == "set_day_plan" and before:
                 values["revision"] = before["revision"]
             result = self.run_tool(name, values)
         except Exception as e:

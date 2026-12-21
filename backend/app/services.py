@@ -95,7 +95,12 @@ def _check_day(day: dict) -> None:
         raise PlanIssue("day_type", f"「{day.get('name')}」是有氧日，计划中却有力量动作。", "请把这天改为力量日，或移除力量动作。")
 
 
-def set_program(name: str, description: str, days: list[dict]) -> dict:
+def program_revision(program: dict | None) -> str:
+    """区分没有周计划、整周替换和原计划的单日编辑。"""
+    return hashlib.sha256(json.dumps(program, sort_keys=True).encode()).hexdigest()
+
+
+def set_program(name: str, description: str, days: list[dict], *, revision: str | None = None) -> dict:
     """周计划：按周一到周日顺序的 7 天，每天是力量日、有氧日或休息日"""
     if len(days) != 7:
         raise ValueError(f"周计划必须正好 7 天（周一到周日），现在是 {len(days)} 天")
@@ -104,6 +109,10 @@ def set_program(name: str, description: str, days: list[dict]) -> dict:
         _check_day(day)
     days = _clean_days(days)
     with connect() as conn:
+        if revision is not None:
+            _write_lock(conn)
+            if program_revision(_active_program(conn)) != revision:
+                raise Conflict("周计划已更新，请先核对最新内容")
         conn.execute("UPDATE program SET active = 0")
         conn.execute(
             "INSERT INTO program (name, description, days) VALUES (?, ?, ?)",

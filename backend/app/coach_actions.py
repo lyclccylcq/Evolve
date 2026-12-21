@@ -1,4 +1,7 @@
 """教练工具定义与执行。参数校验和回读由 agent_execution 负责，这里不调用模型。"""
+import re
+from dataclasses import dataclass
+
 from . import (
     agent_execution as agent, equipment, nutrition, plan_constraints as rules,
     services as svc, training, training_review as review,
@@ -273,6 +276,142 @@ MUTATING_TOOLS = [t["name"] for t in TOOLS if t["name"] not in READ_ONLY_TOOLS]
 # 计划里每个修改工具的参数定义（字段名、类型、必填），计划按它校验
 MUTATING_SCHEMAS = {t["name"]: t["parameters"] for t in TOOLS if t["name"] in MUTATING_TOOLS}
 
+# 修正只提交出错日的动作清单，不接受工具名、日期、周模板或写入指令。
+# 不放入 TOOLS，正常规划和只读回答看不到这个工具。
+REPAIR_TOOL = _tool("repair_plan_days", "只修正校验失败的动作安排。无法满足明确要求时返回空数组。", {
+    "changes": {"type": "array", "items": {"type": "object", "properties": {
+        "slot": {"type": "integer", "description": "照抄待修正项的 slot"},
+        "exercises": _DAY_SCHEMA["properties"]["exercises"],
+    }, "required": ["slot", "exercises"]}},
+}, ["changes"])
+
+
+@dataclass
+class DayIssue:
+    action: agent.Action
+    target: str
+    day: dict
+    error: rules.PlanIssue
+
+
+def _validate_draft(day, gear, profile):
+    # 先检查结构和数值，再估时。保留动作数量和拉伸的具体错误。
+    rules.check_stretches(day["exercises"])
+    normalized = svc.normalize_day_plan(day)
+    rules.check_coach_day(day, gear, profile)
+    rules.check_coach_day(normalized, gear, profile)
+    return normalized
+
+
+def plan_issues(plan: agent.Plan, program, gear, profile) -> list[DayIssue]:
+    """只检查尚未执行、目标互不重叠的训练计划。混合写入可能先改变器材或资料。"""
+    kinds = {a.tool for a in plan.actions}
+    if plan.mode != "mutate" or plan.notes or len(kinds) != 1:
+        return []
+    tool = next(iter(kinds))
+    if tool == "set_program":
+        if len(plan.actions) != 1:
+            return []
+        days = [(plan.actions[0], svc.WEEKDAY_NAMES[i], d) for i, d in enumerate(plan.actions[0].args["days"])]
+    elif tool == "update_program_day":
+        if not svc.is_weekly(program) or any(a.args["day_index"] not in range(7) for a in plan.actions):
+            return []
+        days = [(a, svc.WEEKDAY_NAMES[a.args["day_index"]], a.args["day"]) for a in plan.actions]
+    elif tool == "set_day_plan":
+        days = [(a, a.args["date"], a.args["day"]) for a in plan.actions]
+    else:
+        return []
+    if len({target for _, target, _ in days}) != len(days):
+        return []
+    errors = []
+    for action, target, day in days:
+        try:
+            _validate_draft(day, gear, profile)
+        except rules.PlanIssue as issue:
+            errors.append(DayIssue(action, target, day, issue))
+    return errors
+
+
+def repair_revisions(plan: agent.Plan, program) -> list[str]:
+    """在模型修正前后比较，写入时还会在数据库写锁内再核对一次。"""
+    revisions = []
+    for a in plan.actions:
+        if a.tool == "set_program":
+            revisions.append(svc.program_revision(program))
+        elif a.tool == "update_program_day":
+            revisions.append(svc.program_slot(program, a.args["day_index"])["revision"])
+        else:
+            current = svc.get_day_plan(a.args["date"])
+            svc.check_day_edit(current, None)
+            revisions.append(current["revision"])
+    return revisions
+
+
+def _keeps_requests(old, moves, message: str) -> bool:
+    """对用户直接点名的动作和数字再做一次硬校验，避免靠删减指定内容过关。"""
+    text = re.sub(r"\s+", "", message.lower())
+    for ex in old:
+        name = re.sub(r"\s+", "", ex["name"].lower())
+        if not name or name not in text:
+            continue
+        matching = [m for m in moves if m["name"] == ex["name"] and m["kind"] == ex["kind"]]
+        reps = re.sub(r"\s+", "", ex["reps"].lower())
+        values = {"sets": [f"{ex['sets']}组"], "weight": [f"{ex['weight']:g}kg", f"{ex['weight']:g}公斤"],
+                  "reps": [reps + "次" if reps.isdigit() else reps]}
+        locked = [key for key, terms in values.items()
+                  if any(t and re.search(r"(?<!\d)" + re.escape(t), text) for t in terms)]
+        if not any(all(m[k] == ex[k] for k in locked) for m in matching):
+            return False
+    return True
+
+
+def apply_repairs(issues: list[DayIssue], data, gear, profile, message: str) -> bool:
+    """整批校验通过才替换内存草稿，后续仍须走原执行与回读核对流程。"""
+    if not isinstance(data, dict) or set(data) != {"changes"} or not agent.valid(data, REPAIR_TOOL["parameters"]):
+        return False
+    changes = data["changes"]
+    if len(changes) != len(issues) or any(set(c) != {"slot", "exercises"} for c in changes):
+        return False
+    edits = {c["slot"]: c["exercises"] for c in changes}
+    if set(edits) != set(range(1, len(issues) + 1)):
+        return False
+    summaries: dict[int, list[str]] = {}
+    for index, item in enumerate(issues, 1):
+        moves = edits[index]
+        candidate = {**item.day, "exercises": moves}
+        try:
+            normalized = _validate_draft(candidate, gear, profile)
+        except rules.PlanIssue as error:
+            raise rules.PlanIssue(error.code, f"{item.target}仍未通过检查。{error.reason}",
+                                  error.suggestion) from None
+        old = item.day["exercises"]
+        # 不能通过清空主项、换成拉伸或删除用户点名要保留的动作来满足时长。
+        primary = item.day["type"]
+        if primary != "rest" and not any(ex["kind"] != "stretch" for ex in moves):
+            return False
+        if any(ex["kind"] == primary for ex in old) and not any(ex["kind"] == primary for ex in moves):
+            return False
+        if not _keeps_requests(old, moves, message):
+            return False
+        # 替换器材不得擅自沿用原负重，也不能用加重来补偿缩短时间。
+        for move in moves:
+            limit = max((e["weight"] for e in old if e["name"] == move["name"]), default=0)
+            if move["weight"] > limit:
+                return False
+        minutes = svc.plan_timing(normalized)["estimated_minutes"]
+        summary = f"{item.target}预计 {minutes} 分钟"
+        if item.error.code == "equipment_missing":
+            summary += "（已按现有器材调整）"
+        elif item.error.code == "duration_limit":
+            summary += "（原安排超出时长限制）"
+        summaries.setdefault(item.action.id, []).append(summary)
+    for index, item in enumerate(issues, 1):
+        item.day["exercises"] = edits[index]
+        item.action.repair_reasons.append(item.error.code)
+        # 原摘要可能说的是被拒绝的动作或旧时长，不能用来声称已完成。
+        item.action.summary = "自动调整后，" + "、".join(summaries[item.action.id])
+    return True
+
 
 def _run_tool(name: str, args: dict) -> object:
     result = _run(name, args)
@@ -304,9 +443,9 @@ def _run(name: str, args: dict) -> object:
     if name == "update_profile":
         return svc.update_profile(args)
     if name == "set_program":
-        return svc.set_program(args["name"], args.get("description", ""), args["days"])
+        return svc.set_program(args["name"], args.get("description", ""), args["days"], revision=args.get("revision"))
     if name == "update_program_day":
-        return svc.update_program_day(args["day_index"], args["day"])
+        return svc.update_program_day(args["day_index"], args["day"], args.get("revision"))
     if name == "get_day_plan":
         current = svc.get_day_plan(args["date"])
         current.pop("revision")
