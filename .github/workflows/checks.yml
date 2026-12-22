@@ -83,6 +83,8 @@ jobs:
       - name: Install test dependencies only when a runtime check is selected
         if: needs['verification-plan'].outputs.backend_runtime == 'true'
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libjpeg-dev zlib1g-dev
           python3 -m pip --isolated install --index-url https://pypi.org/simple --upgrade 'pip>=26.2.0'
           python3 -m pip --isolated install --index-url https://pypi.org/simple -r backend/requirements.txt httpx
       - name: Run selected isolated backend checks
