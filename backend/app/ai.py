@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from time import monotonic
 
 from . import (
-    agent_execution as agent, ai_config, ai_protocol, clock, coach_actions, equipment, goals, muscles,
+    agent_execution as agent, ai_config, ai_protocol, clock, coach_actions, coach_review, db, equipment, goals, muscles, plan_history,
     plan_constraints as rules, profile_store, services as svc, stats, training_review as review,
 )
 from .coach_actions import (
@@ -455,11 +455,52 @@ def _repair_plan(plan: agent.Plan, state, message: str, deadline: float, progres
     return diagnosis
 
 
+# 只接受不附带日期、其他目标或否定词的完整指令。“恢复明天训练”仍是恢复取消状态。
+_UNDO = re.compile(
+    r"(?:请)?(?:帮我|给我)?(?:"
+    r"(?:恢复|回退|还原|改回|换回)(?:到|成)?(?:之前|原来|原本|原先|上一个版本|上一版|修改前|原)的?(?:训练)?计划"
+    r"|(?:撤销|回退|取消)(?:刚才的?|刚刚的?|上一次的?|上次的?|最近一次的?)?(?:训练)?计划(?:的)?(?:修改|调整|变更)"
+    r"|把(?:我的)?(?:训练)?计划(?:恢复|还原|回退|改回)(?:到|成)?(?:修改前|之前|上一版|原来|原计划)(?:的样子)?"
+    r")(?:吧)?[。！!]*"
+)
+
+
+def _undo_chat(thread, message, progress):
+    progress("execute")
+    changed = False
+    with db.write_batch() as conn:
+        versions = plan_history.history()
+        if not versions:
+            reply = "暂无可撤销的修改。只能恢复启用快照后保存的计划。"
+        elif conn.execute("SELECT 1 FROM app_setting WHERE key='plan_chat_undo' AND value=?",
+                          (versions[0]["revision"],)).fetchone():
+            reply = "上一条回退已经完成。如要继续撤销，请在训练页打开「计划版本」核对后操作。"
+        elif versions[0]["creates_week"]:
+            reply = "之前还没有周计划。如果要撤销首次创建，请在训练页打开「计划版本」确认。"
+        else:
+            try:
+                reply = coach_review.undo_plan(versions[0]["revision"])["message"]
+                changed = True
+                remaining = plan_history.history()
+                if remaining:
+                    conn.execute("INSERT OR REPLACE INTO app_setting(key,value) VALUES('plan_chat_undo',?)",
+                                 (remaining[0]["revision"],))
+                reply += "\n" + versions[0]["details"]
+            except (db.Conflict, db.NotFound, ValueError) as error:
+                reply = "计划没有回退。" + str(error)
+        progress("history")
+        svc.add_chat_exchange(thread, message, reply, day=svc.today())
+    return {"reply": reply, "changed": changed, "execution_status": "completed" if changed else "read_only",
+            "interrupted": False, "actions": [], "rejected": []}
+
+
 def chat(thread: str, user_message: str, *, progress=_no_progress) -> dict:
     """计划 → 服务端执行 → 回读核对。改数据只由服务端按计划执行，回复里改了什么以核对结果为准"""
     deadline = monotonic() + CHAT_MODEL_SECONDS
     request_ns = time.time_ns()
     progress("prepare")
+    if _UNDO.fullmatch("".join(user_message.split())):
+        return _undo_chat(thread, user_message, progress)
     day = svc.today()
     history = svc.chat_history(thread, limit=30, day=day)
     state = _planning_state()
@@ -498,7 +539,14 @@ def chat(thread: str, user_message: str, *, progress=_no_progress) -> dict:
     if ex.pending():
         _chat_time_left(deadline)
         progress("execute")
-        ex.run()  # 一旦开始执行，后续不再调用模型
+        try:
+            with plan_history.batch(plan.actions, request_ns):
+                ex.run()  # 一旦开始执行，后续不再调用模型
+        except db.Conflict as error:
+            reply = "本次没有保存修改。" + str(error)
+            svc.add_chat_exchange(thread, user_message, reply, day=day)
+            return {"reply": reply, "changed": False, "execution_status": "failed", "diagnosis": "conflict",
+                    "interrupted": False, "actions": [], "rejected": []}
     if plan.mode == "mutate":
         reply = ex.report()
     elif {"unclear_action", "too_many_actions"} & set(plan.notes):

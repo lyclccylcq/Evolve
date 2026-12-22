@@ -27,6 +27,18 @@ public class ApiContractTest {
         return request;
     }
 
+    @Test public void planHistoryAndResumeUseVersionAndByteOffset() throws Exception {
+        assertRoute("GET", "program/history", api.planHistory());
+        JsonObject undo = body(assertRoute("POST", "program/undo",
+                api.undoPlan(Collections.singletonMap("revision", "fixture"))));
+        assertEquals(1, undo.size());
+        assertEquals("fixture", undo.get("revision").getAsString());
+        Request full = assertRoute("GET", "app/download", api.downloadApp(null));
+        assertEquals(null, full.header("Range"));
+        assertEquals("identity", full.header("Accept-Encoding"));
+        assertEquals("bytes=1234-", api.downloadApp("bytes=1234-").request().header("Range"));
+    }
+
     private static JsonObject body(Request request) throws IOException {
         Buffer buffer = new Buffer();
         request.body().writeTo(buffer);

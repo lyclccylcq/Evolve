@@ -296,6 +296,15 @@ public final class Models {
         public List<ProgramDay> days = new ArrayList<>();
     }
 
+    public static class PlanVersion {
+        public String revision, time, source, label, details;
+    }
+
+    public static class PlanUndo {
+        public boolean changed;
+        public String message;
+    }
+
     public static class ProgramResponse {
         public Program program;
         public Integer todayIndex;

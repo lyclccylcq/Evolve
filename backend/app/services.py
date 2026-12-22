@@ -7,7 +7,7 @@ import time
 from datetime import date, timedelta
 from typing import Any
 
-from . import clock, plan_constraints, profile_store, review_queue, training_review
+from . import clock, plan_constraints, plan_history, profile_store, review_queue, training_review
 from .db import Conflict, NotFound, connect, read_snapshot, write_lock as _write_lock
 from .plan_constraints import PlanIssue
 
@@ -108,9 +108,8 @@ def set_program(name: str, description: str, days: list[dict], *, revision: str 
         day.setdefault("exercises", [])
         _check_day(day)
     days = _clean_days(days)
-    with connect() as conn:
+    with plan_history.edit("week") as conn:
         if revision is not None:
-            _write_lock(conn)
             if program_revision(_active_program(conn)) != revision:
                 raise Conflict("周计划已更新，请先核对最新内容")
         conn.execute("UPDATE program SET active = 0")
@@ -141,8 +140,7 @@ def plan_timing(day: dict, *, snapshot=False) -> dict:
 
 
 def update_program_day(day_index: int, day: dict, revision: str | None = None) -> dict:
-    with connect() as conn:
-        _write_lock(conn)
+    with plan_history.edit("week") as conn:
         program = _active_program(conn)
         if not program:
             raise NotFound("还没有训练规划")
@@ -259,8 +257,7 @@ def save_day_plan(day: str, plan: dict, revision: str | None = None, *, request_
     """只写入所选日期，不更新周模板、取消状态或训练会话。"""
     day = clock.parse_day(day)
     value = normalize_day_plan(plan)
-    with connect() as conn:
-        _write_lock(conn)
+    with plan_history.edit(day) as conn:
         check_day_edit(_read_day_plan(conn, day), revision)
         # 普通教练对话只有在模型返回后才知道目标日期。防止覆盖生成期间手动保存的新内容。
         if request_ns is not None and conn.execute(
@@ -754,7 +751,7 @@ RESET_SCOPES = {
                  "DELETE FROM weekly_review", "DELETE FROM next_target"],
     "meals": ["DELETE FROM meal_log"],
     "chat": ["DELETE FROM chat_message"],
-    "plans": ["DELETE FROM program", "DELETE FROM day_plan", "DELETE FROM diet_plan", "DELETE FROM next_target"],
+    "plans": ["DELETE FROM app_setting WHERE key='plan_chat_undo'", "DELETE FROM plan_snapshot", "DELETE FROM program", "DELETE FROM day_plan", "DELETE FROM diet_plan", "DELETE FROM next_target"],
     "strength": ["DELETE FROM strength"],
     "profile": ["DELETE FROM profile", "DELETE FROM body_weight", "DELETE FROM equipment_owned",
                 "DELETE FROM app_setting WHERE key='personal_title' AND value GLOB 'bmi_*'",
@@ -772,6 +769,8 @@ def reset(scope: str) -> None:
     with connect() as conn:
         for sql in statements:
             conn.execute(sql)
+        if scope in ("all", "plans"):
+            plan_history.mark_restore(conn)
         if scope == "all":
             conn.execute("DELETE FROM daily_check_in")
             conn.execute("DELETE FROM app_setting WHERE key IN ('ai_provider_v1', 'personal_avatar', 'personal_title')")
@@ -779,6 +778,7 @@ def reset(scope: str) -> None:
             # Review snapshots must not retain data the user explicitly removed.
             conn.execute("DELETE FROM coach_job")
             conn.execute("DELETE FROM coach_plan_version")
+            conn.execute("DELETE FROM plan_snapshot WHERE review_id IS NOT NULL")
             conn.execute("UPDATE session_report SET status='outdated',coach_job_id=NULL WHERE coach_job_id IS NOT NULL")
 
 
