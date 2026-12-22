@@ -1,9 +1,12 @@
 """教练复评、动作指导和对话接口。"""
+import asyncio
+import json
 import logging
+import threading
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from . import (
@@ -98,8 +101,61 @@ class ChatBody(BaseModel):
     message: str
 
 
+def _stream_chat(work, *args) -> StreamingResponse:
+    """仅在本次已认证的连接中报告阶段。模型与写入仍在同一个工作线程顺序执行。"""
+    async def events():
+        loop = asyncio.get_running_loop()
+        # 每个事件对应一个有限的业务步骤，不按 token 或计时器发送。
+        queue = asyncio.Queue()
+        disconnected = threading.Event()
+
+        def report(stage: str, attempt: int = 0, limit: int = 0):
+            # 已经开始的同步工作可能在手机断开后才返回，不再向旧连接投递。
+            if disconnected.is_set():
+                return
+            frame = {"type": "progress", "stage": stage}
+            if attempt:
+                frame.update(attempt=attempt, limit=limit)
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, frame)
+            except RuntimeError:
+                # 事件循环已关闭，进度通道不可影响执行和回读。
+                disconnected.set()
+
+        async def produce():
+            try:
+                reply = await run_in_threadpool(work, *args, progress=report)
+                frame = {"type": "result", "reply": reply}
+            except ai.QuotaExceeded:
+                frame = {"type": "error", "status": 429, "code": "evolve_daily_limit"}
+            except ai_config.AIConfigError as e:
+                frame = {"type": "error", "status": e.status, "code": e.code, "diagnosis": e.diagnosis}
+            except Exception as e:
+                logging.warning("streaming chat failed (%s)", type(e).__name__)
+                frame = {"type": "error", "status": 502, "code": "coach_server_error"}
+            queue.put_nowait(frame)
+
+        worker = asyncio.create_task(produce())
+        try:
+            while True:
+                frame = await queue.get()
+                yield "data: " + json.dumps(frame, ensure_ascii=False, separators=(",", ":")) + "\n\n"
+                if frame["type"] != "progress":
+                    break
+        finally:
+            disconnected.set()
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={
+        "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", "Vary": "Accept",
+    })
+
+
 @router.post("/chat/{thread}")
-def post_chat(thread: str, body: ChatBody) -> dict:
+def post_chat(thread: str, body: ChatBody, request: Request) -> dict:
+    if request.headers.get("accept") == "text/event-stream":
+        return _stream_chat(ai.chat, thread, body.message)
     try:
         return ai.chat(thread, body.message)
     except (ai.QuotaExceeded, ai_config.AIConfigError):
@@ -115,6 +171,8 @@ async def post_chat_photo(thread: str, request: Request) -> dict:
     await run_in_threadpool(chat_photo.check_thread, thread)
     body = await chat_photo.read_body(request)
     message, image = await run_in_threadpool(chat_photo.validate, body)
+    if request.headers.get("accept") == "text/event-stream":
+        return _stream_chat(ai.chat_photo, thread, message, image)
     try:
         return await run_in_threadpool(ai.chat_photo, thread, message, image)
     except (ai.QuotaExceeded, ai_config.AIConfigError):

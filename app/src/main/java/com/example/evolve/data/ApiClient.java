@@ -97,6 +97,7 @@ public final class ApiClient {
                     if (zone != null) req.header("X-Timezone", zone);
                     return chain.proceed(req.build());
                 })
+                .addInterceptor(new ChatStream())
                 .build();
     }
 

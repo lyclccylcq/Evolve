@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0042",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "教练等待期间显示真实步骤和自动修正轮次",
+  "objective": "发送文字或照片后，用户能区分等待服务、等待模型、方案校验、具体修正轮次和执行核对，知道当前一步已等多久。",
+  "architecture": [
+    "Codex 基于 1.33 独立实现。沿用已认证的聊天 POST，按 Accept 协商 SSE，在同一个请求中推送固定进度事件与单份终态。默认保留 JSON 响应和原错误分类。",
+    "Android 1.34 的单次请求通过本地回调显示实时步骤。只使用固定文案、修正次数和单调时钟，在日常、训练和教练拍照对话复用。进度不入历史，页面切换不重发。",
+    "按 minimal 做隔离检查、流式到达与兼容验证、签名构建、合并和发布。"
+  ],
+  "non_goals": [
+    "不展示模型思维过程，不改变自动修正限制、数据写入、超时或额度。无额外模型调用和轮询。不记录用户内容或原始异常，不访问生产数据。"
+  ],
+  "allowed_paths": [
+    "app/build.gradle.kts",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/data/ApiClient.java",
+    "app/src/main/java/com/example/evolve/data/ChatStream.java",
+    "app/src/main/java/com/example/evolve/ui/ChatAdapter.java",
+    "app/src/main/java/com/example/evolve/ui/ChatFragment.java",
+    "app/src/main/java/com/example/evolve/ui/ChatProgress.java",
+    "app/src/main/java/com/example/evolve/ui/ChatViewModel.java",
+    "app/src/main/res/layout/fragment_chat.xml",
+    "app/src/test/java/com/example/evolve/data/ChatStreamTest.java",
+    "app/src/test/java/com/example/evolve/ui/ChatProgressTest.java",
+    "backend/app/ai.py",
+    "backend/app/coach_api.py",
+    "backend/tests/test_coach_execution.py",
+    "backend/tests/test_chat_progress.py",
+    "docs/ai/tasks/TASK-0042.json",
+    "docs/api.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "按实际调用进度呈现模型、校验、修正和执行。只有真实修正时显示轮次。",
+      "verification": "阻塞模拟模型，在最终答复前检查步骤到达。测试无修正、两次修正、照片和异常。核对写入及调用计数。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "进度不泄漏、无串台，结束后清除。兼容旧版，报错分类和草稿保留。",
+      "verification": "旧客户端 JSON、流中失败、断流、旧服务器、鉴权和生命周期审查。JVM 验证白名单、本步与总计时。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "同签升级，先服务后客户端。",
+      "verification": "项目与安全检查、主线树、备份回退演练、线上健康鉴权和完整包对照。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "网络代理可能延迟转发事件。快速校验可能一闪而过。中断后不能推断已保存或自动重发。"
+  ],
+  "rollback": "恢复 1.33 更新入口和备份模块，保留账号数据与 Python 环境。",
+  "review_budget": {
+    "max_diff_bytes": 96000
+  }
+}

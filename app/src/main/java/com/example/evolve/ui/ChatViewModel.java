@@ -12,8 +12,10 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.SavedStateHandle;
 
+import com.example.evolve.data.AccountScope;
 import com.example.evolve.data.Api;
 import com.example.evolve.data.ApiClient;
+import com.example.evolve.data.ChatStream;
 import com.example.evolve.data.Models;
 
 import java.io.File;
@@ -31,6 +33,7 @@ import retrofit2.Response;
 public class ChatViewModel extends AndroidViewModel {
     private final SavedStateHandle saved;
     private final MutableLiveData<Integer> updates = new MutableLiveData<>(0);
+    private final MutableLiveData<ChatProgress> progress = new MutableLiveData<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService images = Executors.newSingleThreadExecutor();
     private final List<Models.ChatMessage> messages = new ArrayList<>();
@@ -53,6 +56,7 @@ public class ChatViewModel extends AndroidViewModel {
     private String sendingDay;
     private Call<?> historyCall;
     private Call<Models.ChatReply> sendCall;
+    private int sendSequence;
 
     public ChatViewModel(@NonNull Application application, SavedStateHandle savedState) {
         super(application);
@@ -85,6 +89,7 @@ public class ChatViewModel extends AndroidViewModel {
     }
 
     LiveData<Integer> updates() { return updates; }
+    LiveData<ChatProgress> progress() { return progress; }
     List<Models.ChatMessage> messages() { return messages; }
     Bitmap preview() { return preview; }
     boolean hasPhoto() { return photo != null; }
@@ -92,7 +97,6 @@ public class ChatViewModel extends AndroidViewModel {
     boolean sending() { return sending; }
     boolean busy() { return sending || processing || capture != null; }
     boolean canClear() { return !sending && !loading; }
-    boolean showTyping() { return sending && sendingDay.equals(day); }
     boolean canSend() { return !busy() && !loading && (!text.trim().isEmpty() || hasPhoto()); }
     String text() { return text; }
     CoachIssue issue() { return sendIssue != null ? sendIssue : historyIssue; }
@@ -291,6 +295,19 @@ public class ChatViewModel extends AndroidViewModel {
         sending = true;
         sendIssue = historyIssue = null;
         startedMs = SystemClock.elapsedRealtime();
+        int sequence = ++sendSequence;
+        String account = AccountScope.forIntent(getApplication());
+        progress.setValue(ChatProgress.start(startedMs, attachment != null));
+        ChatStream.Listener listener = (stage, attempt, limit) -> {
+            long received = SystemClock.elapsedRealtime();
+            main.post(() -> {
+                if (!currentSend(sequence, account)) return;
+                ChatProgress step = progress.getValue();
+                if (step == null) return;
+                ChatProgress next = step.next(stage, attempt, limit, received);
+                if (step != next) progress.setValue(next);
+            });
+        };
         sendingDay = day;
         saved.set("uploading", true);
         saved.set("retry_text", question);
@@ -300,28 +317,39 @@ public class ChatViewModel extends AndroidViewModel {
         messages.add(optimistic);
         publish();
         if (attachment == null) {
-            enqueue(api().chat(thread, new Models.ChatRequest(question)), question, null, optimistic);
+            enqueue(api().chat(thread, new Models.ChatRequest(question), listener),
+                    question, null, optimistic, sequence, account);
         } else {
             images.execute(() -> {
                 try {
                     String encoded = ChatPhoto.base64(attachment);
                     main.post(() -> {
-                        if (active) enqueue(api().chatPhoto(thread, new Models.PhotoChatRequest(question, encoded)),
-                                question, attachment, optimistic);
+                        if (!currentSend(sequence, account)) return;
+                        ChatProgress current = progress.getValue();
+                        if (current != null) progress.setValue(current.sendingPhoto(SystemClock.elapsedRealtime()));
+                        enqueue(api().chatPhoto(thread, new Models.PhotoChatRequest(question, encoded), listener),
+                                question, attachment, optimistic, sequence, account);
                     });
                 } catch (IOException error) {
-                    main.post(() -> failed(question, optimistic, CoachIssue.photoRead()));
+                    main.post(() -> {
+                        if (currentSend(sequence, account)) failed(question, optimistic, CoachIssue.photoRead());
+                    });
                 }
             });
         }
     }
 
-    private void enqueue(Call<Models.ChatReply> call, String question, File attachment, Models.ChatMessage optimistic) {
+    private boolean currentSend(int sequence, String account) {
+        return active && sending && sequence == sendSequence && account.equals(AccountScope.forIntent(getApplication()));
+    }
+
+    private void enqueue(Call<Models.ChatReply> call, String question, File attachment, Models.ChatMessage optimistic,
+                         int sequence, String account) {
         sendCall = call;
         call.enqueue(new Callback<Models.ChatReply>() {
             @Override public void onResponse(@NonNull Call<Models.ChatReply> request,
                                              @NonNull Response<Models.ChatReply> response) {
-                if (!active) return;
+                if (!currentSend(sequence, account)) return;
                 Models.ChatReply reply = response.body();
                 if (!response.isSuccessful() || reply == null || reply.reply == null || reply.reply.trim().isEmpty()) {
                     failed(question, optimistic, CoachIssue.http(response));
@@ -344,7 +372,7 @@ public class ChatViewModel extends AndroidViewModel {
             }
 
             @Override public void onFailure(@NonNull Call<Models.ChatReply> request, @NonNull Throwable error) {
-                failed(question, optimistic, CoachIssue.connection(error));
+                if (currentSend(sequence, account)) failed(question, optimistic, CoachIssue.connection(error));
             }
         });
     }
@@ -352,6 +380,7 @@ public class ChatViewModel extends AndroidViewModel {
     private void finishSending() {
         elapsedMs = SystemClock.elapsedRealtime() - startedMs;
         sending = false;
+        progress.setValue(null);
         sendCall = null;
         saved.set("uploading", false);
         saved.set("retry_text", null);
