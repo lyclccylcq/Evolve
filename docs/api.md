@@ -76,9 +76,23 @@
 
 HTTP 200 时仍检查 `execution_status`、`actions[].reason_code`、`changed` 和 `uncertain`。训练时长、器材等限制由具体步骤说明。自动修正遇到超时、额度或冲突时，顶层 `diagnosis` 补充本次中断原因，原计划的拒绝原因仍在回执中。部分完成和保存结果不确定时，先核对已保存内容。客户端不展示原始异常、代理响应或未经识别的错误码。
 
+## 教练对话的实时进度
+
+从 1.34 起，文字和照片两个教练 POST 可以发送 `Accept: text/event-stream`。请求体、鉴权、账号和时区绑定不变。未指定该请求头时仍返回原有 JSON。旧服务返回 JSON 时新版客户端直接读取结果，无须重新发送。
+
+认证、输入及照片校验失败仍直接返回 HTTP 错误。流开始后，每个事件由一行 `data: ` 加 JSON 和一个空行组成。每条请求使用独立连接内的事件序列，无须轮询。阶段事件只包含固定阶段名以及修正时的次数，不包含原始问题、草稿、照片、模型推理或密钥。
+
+| 事件 | 内容 |
+| --- | --- |
+| `type=progress` | `stage` 为 `prepare`、`model`、`answer`、`lookup`、`recheck`、`photo`、`validate`、`repair`、`validate_repair`、`execute` 或 `history`。两个修正阶段还带从 1 开始的 `attempt` 与本次上限 `limit` |
+| `type=result` | `reply` 是原版完整 JSON 回复对象，包含实际保存状态和回执 |
+| `type=error` | `status`、`code` 与可选的 `diagnosis` 沿用原有错误分类，省略异常文本 |
+
+流正常结束前只发送一个结果或错误。流的 HTTP 200 仅表示连接已建立。中断或缺少终态时先核对最新记录，客户端不重发。手机总等待时间从点击发送算起，本步时间从收到阶段通知算起，可能包含网络和排队时间。阶段通知不写入历史，也不额外调用模型。
+
 ## 教练对话的等待与重试
 
-「测试连接」只验证模型能否按要求调用测试函数，不会执行训练工具。教练对话返回 HTTP 200 表示收到了回复，保存结果需看 `execution_status`。例如模型给出了计划，但实际时长超过可用时间时，整轮可能为 `failed` 或 `partial`。
+「测试连接」只验证模型能否按要求调用测试函数，不会执行训练工具。教练对话收到普通 JSON 回复或流式结果后，保存状态需看 `execution_status`。例如模型给出了计划，但实际时长超过可用时间时，整轮可能为 `failed` 或 `partial`。
 
 新回复在 `reply` 中列出失败步骤、原因、建议、跳过的步骤和已经核对的结果。历史记录保留这份回复。每个 `actions` 元素仍有原来的 `status`、`detail`、`changed` 和 `uncertain`。失败时可附带 `reason_code` 和 `suggestion`，被跳过的步骤用 `blocked_by` 指向前一步的 `id`。例如 `duration_limit` 表示时长超限，`target_blocked` 表示前面修改同一目标的步骤尚未成功。
 

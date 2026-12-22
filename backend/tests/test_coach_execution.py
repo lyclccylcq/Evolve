@@ -543,8 +543,15 @@ class PlanRepairTest(Base):
             self.assertEqual(svc.get_active_program(), self.week)
             return original(name, args)
 
-        with mock.patch.object(ai, "_run_tool", side_effect=run) as save:
-            out = self.run_chat(script, "按现有器材和时间排一周")
+        stages = []
+        with mock.patch.object(ai, "_run_tool", side_effect=run) as save, mock.patch.object(ai, "_complete", script):
+            out = ai.chat("coach", "按现有器材和时间排一周", progress=lambda *step: stages.append(step))
+        self.assertEqual(stages, [
+            ("prepare",), ("model",), ("validate",),
+            ("repair", 1, 2), ("validate_repair", 1, 2),
+            ("repair", 2, 2), ("validate_repair", 2, 2),
+            ("execute",), ("history",),
+        ])
         self.assertEqual((out["execution_status"], save.call_count), ("completed", 1))
         prompts = [json.loads(c["input"][-1]["content"]) for c in script.calls[1:]]
         self.assertEqual([p["修正轮次"] for p in prompts], [1, 2])

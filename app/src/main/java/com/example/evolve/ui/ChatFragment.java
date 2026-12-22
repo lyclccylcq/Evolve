@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.TypedValue;
@@ -56,6 +57,15 @@ public class ChatFragment extends Fragment {
     private ChatViewModel model;
     private boolean compactLayout;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable progressTick = new Runnable() {
+        @Override public void run() {
+            if (b == null || !isResumed() || isHidden()) return;
+            ChatProgress step = model.progress().getValue();
+            if (step == null) return;
+            b.progressTime.setText(step.elapsed(SystemClock.elapsedRealtime()));
+            handler.postDelayed(this, 1000);
+        }
+    };
     private final ActivityResultLauncher<android.net.Uri> camera = registerForActivityResult(
             new ActivityResultContracts.TakePicture(), success -> model.captured(success));
     private final Runnable dayCheck = new Runnable() {
@@ -138,6 +148,21 @@ public class ChatFragment extends Fragment {
         b.getRoot().addOnLayoutChangeListener((root, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
                 updateCompactLayout(bottom - top));
         model.updates().observe(getViewLifecycleOwner(), ignored -> render());
+        model.progress().observe(getViewLifecycleOwner(), ignored -> renderProgress());
+    }
+
+    private void renderProgress() {
+        handler.removeCallbacks(progressTick);
+        ChatProgress step = model.progress().getValue();
+        b.progressPanel.setVisibility(step == null ? View.GONE : View.VISIBLE);
+        if (step == null) return;
+        b.progressTitle.setText(step.title);
+        progressTick.run();
+    }
+
+    private void updateSuggestions() {
+        b.suggestionStrip.setVisibility(compactLayout || model.sending() || model.issue() != null
+                ? View.GONE : View.VISIBLE);
     }
 
     private void updateCompactLayout(int height) {
@@ -148,14 +173,14 @@ public class ChatFragment extends Fragment {
         b.headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 20 : 30);
         b.chatHeader.setPaddingRelative(b.chatHeader.getPaddingStart(), dp(compact ? 0 : 20),
                 b.chatHeader.getPaddingEnd(), dp(compact ? 0 : 8));
-        b.suggestionStrip.setVisibility(compact || model.issue() != null ? View.GONE : View.VISIBLE);
+        updateSuggestions();
         b.photoUsage.setVisibility(compact ? View.GONE : View.VISIBLE);
         ViewGroup.LayoutParams previewSize = b.photoPreview.getLayoutParams();
         previewSize.width = dp(compact ? 48 : 80);
         previewSize.height = previewSize.width;
         b.photoPreview.setLayoutParams(previewSize);
         b.input.setMaxLines(compact ? 2 : 5);
-        b.emptyView.setVisibility(!compact && adapter.messageCount() == 0 ? View.VISIBLE : View.GONE);
+        b.emptyView.setVisibility(!compact && adapter.getItemCount() == 0 && !model.sending() ? View.VISIBLE : View.GONE);
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
@@ -186,14 +211,13 @@ public class ChatFragment extends Fragment {
     private void render() {
         CoachIssue issue = model.issue();
         b.issuePanel.setVisibility(issue == null ? View.GONE : View.VISIBLE);
-        b.suggestionStrip.setVisibility(compactLayout || issue != null ? View.GONE : View.VISIBLE);
+        updateSuggestions();
         if (issue != null) {
             b.issueTitle.setText(issue.title);
             b.issueHint.setText("查看详情  ·  " + model.issueResult());
         }
         adapter.setMessages(model.messages());
-        adapter.setTyping(model.showTyping());
-        b.emptyView.setVisibility(!compactLayout && adapter.messageCount() == 0 ? View.VISIBLE : View.GONE);
+        b.emptyView.setVisibility(!compactLayout && adapter.getItemCount() == 0 && !model.sending() ? View.VISIBLE : View.GONE);
         if (!b.input.getText().toString().equals(model.text())) {
             b.input.setText(model.text());
             b.input.setSelection(b.input.length());
@@ -230,19 +254,26 @@ public class ChatFragment extends Fragment {
     @Override public void onResume() {
         super.onResume();
         if (!isHidden()) model.refresh();
+        renderProgress();
         handler.postDelayed(dayCheck, DAY_CHECK_MS);
     }
 
     @Override public void onPause() {
+        handler.removeCallbacks(progressTick);
         handler.removeCallbacks(dayCheck);
         super.onPause();
     }
 
     @Override public void onHiddenChanged(boolean hidden) {
-        if (!hidden && b != null) model.refresh();
+        if (hidden) handler.removeCallbacks(progressTick);
+        else if (b != null) {
+            model.refresh();
+            renderProgress();
+        }
     }
 
     @Override public void onDestroyView() {
+        handler.removeCallbacks(progressTick);
         handler.removeCallbacks(dayCheck);
         b = null;
         super.onDestroyView();

@@ -13,6 +13,7 @@ import retrofit2.http.PUT;
 import retrofit2.http.Path;
 import retrofit2.http.Query;
 import retrofit2.http.Streaming;
+import retrofit2.http.Tag;
 
 public interface Api {
     @GET("today")
@@ -188,10 +189,12 @@ public interface Api {
     Call<List<Models.ChatMessage>> chatHistory(@Path("thread") String thread);
 
     @POST("chat/{thread}")
-    Call<Models.ChatReply> chat(@Path("thread") String thread, @Body Models.ChatRequest body);
+    Call<Models.ChatReply> chat(@Path("thread") String thread, @Body Models.ChatRequest body,
+                                @Tag ChatStream.Listener progress);
 
     @POST("chat/{thread}/photo")
-    Call<Models.ChatReply> chatPhoto(@Path("thread") String thread, @Body Models.PhotoChatRequest body);
+    Call<Models.ChatReply> chatPhoto(@Path("thread") String thread, @Body Models.PhotoChatRequest body,
+                                     @Tag ChatStream.Listener progress);
 
     @DELETE("chat/{thread}")
     Call<Models.Ok> clearChat(@Path("thread") String thread);
