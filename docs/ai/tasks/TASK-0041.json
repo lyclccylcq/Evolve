@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0041",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "教练和 AI 设置提供可排查的错误提示",
+  "objective": "用户能在教练聊天、拍照和 AI 配置失败时看清问题来源、原因、处理动作和修改状态。",
+  "architecture": [
+    "Codex 直接实现，基于主线 1.32 独立工作。保留现有 detail、code 和 HTTP 状态，补足区分上游超时、限流、配置和后端错误的诊断码。自动调整失败时保留计划原因与修正中断原因。",
+    "Android 1.33 通过固定分类显示原因和建议，在输入框上方保留可查看详情的提示，保留草稿。处理 HTTP 200 内的 failed、partial 和 uncertain，复用 AI 设置页的状态区。",
+    "小版本按 minimal 检查，隔离回归和正式签名发版。先后端后更新入口，留回退备份。",
+    "发布检查命中 GHSA-rr9w-vmjp-9cg9。临时将 Pillow 固定在官方修复提交和归档 SHA-256，补齐构建前提。保留所有依赖安全检查。"
+  ],
+  "non_goals": [
+    "不自动重发，不改变训练规则、调用次数、模型设置和账号。不记录或展示原始异常、地址、密钥及响应正文，不读取真实数据库。"
+  ],
+  "allowed_paths": [
+    "app/build.gradle.kts",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/ui/CoachIssue.java",
+    "app/src/main/java/com/example/evolve/ui/ChatViewModel.java",
+    "app/src/main/java/com/example/evolve/ui/ChatFragment.java",
+    "app/src/main/java/com/example/evolve/ui/AiSettingsActivity.java",
+    "app/src/main/res/layout/fragment_chat.xml",
+    "app/src/test/java/com/example/evolve/ui/CoachIssueTest.java",
+    "backend/app/ai.py",
+    "backend/app/ai_config.py",
+    "backend/app/ai_protocol.py",
+    "backend/app/coach_api.py",
+    "backend/app/main.py",
+    "backend/tests/test_ai_config_api.py",
+    "backend/tests/test_ai_protocol.py",
+    "backend/tests/test_coach_execution.py",
+    "backend/tests/test_chat_photo.py",
+    "docs/ai/tasks/TASK-0041.json",
+    "docs/api.md",
+    "backend/requirements.txt",
+    "deploy/server/install.sh",
+    "docs/development.md",
+    ".github/workflows/checks.yml",
+    ".github/workflows/security.yml"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "区分 AI 配置、提供商拒绝或超时、Evolve 问题、连接故障、规则校验。无法确认时如实标注。",
+      "verification": "模拟 401、429、502、超时、非法响应及来源未知等情况。核对旧字段兼容和无敏感原文。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "发送失败后保留输入，错误可查看和关闭，部分成功及保存不确定时提示先核对。设置测试失败提供同类提示。",
+      "verification": "JVM 分类、界面生命周期审查、后端隔离回归。实机观察两种聊天和 AI 设置。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "发版兼容旧客户端，正式同签升级。",
+      "verification": "合并和主线检查，后端冒烟与认证，安装包摘要及签名，回退演练。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "固定照片库的上游修复，保证照片方向、大小限制和元数据清理不变。",
+      "verification": "核验源码摘要与修复，隔离运行照片回归，复验项目和安全检查，备份并演练运行环境回退。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "手机超时、网关错误无法确定最终保存状态，必须避免过度归因。",
+    "临时固定的是上游开发版本。正式修复版发布后需重新核验公告、照片测试和部署环境。"
+  ],
+  "rollback": "恢复旧更新入口、备份代码及原 Python 运行环境，保留所有账号数据。",
+  "review_budget": {
+    "max_diff_bytes": 95000
+  }
+}

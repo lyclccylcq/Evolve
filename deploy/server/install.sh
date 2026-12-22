@@ -6,9 +6,16 @@ SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 APP=/opt/evolve
 
 echo "==> 系统依赖"
-if ! command -v caddy >/dev/null || ! command -v sqlite3 >/dev/null; then
+packages=(python3 python3-venv sqlite3 caddy cron build-essential python3-dev libjpeg-dev zlib1g-dev)
+missing=()
+for package in "${packages[@]}"; do
+    if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed'; then
+        missing+=("$package")
+    fi
+done
+if (( ${#missing[@]} )); then
     apt-get update -q
-    apt-get install -y -q python3 python3-venv sqlite3 caddy cron
+    apt-get install -y -q "${missing[@]}"
 fi
 id evolve >/dev/null 2>&1 || useradd --system --home-dir "$APP" --shell /usr/sbin/nologin evolve
 mkdir -p "$APP/data"
@@ -25,7 +32,7 @@ cp -r "$SRC/backend/app" "$APP/app"
 cp "$SRC/backend/requirements.txt" "$APP/requirements.txt"
 [ -d "$APP/.venv" ] || python3 -m venv "$APP/.venv"
 "$APP/.venv/bin/pip" install -q --upgrade 'pip>=26.2.0'
-"$APP/.venv/bin/pip" install -q -r "$APP/requirements.txt"
+MAX_CONCURRENCY=1 "$APP/.venv/bin/pip" install -q -r "$APP/requirements.txt"
 
 cp "$SRC/deploy/server/start.sh" "$SRC/deploy/server/fetch_secrets.py" "$APP/"
 

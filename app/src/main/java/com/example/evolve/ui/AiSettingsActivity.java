@@ -1,15 +1,16 @@
 package com.example.evolve.ui;
 
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.WindowManager;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import com.example.evolve.data.Api;
-import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
 import com.example.evolve.data.Models;
 import com.example.evolve.databinding.ActivityAiSettingsBinding;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import java.util.function.Consumer;
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
@@ -102,31 +103,47 @@ public final class AiSettingsActivity extends AppCompatActivity {
 
     private void load() {
         setBusy(true);
-        Call<Models.AiConfigStatus> call = api().aiConfig(); pending = call;
-        call.enqueue(new Callback<Models.AiConfigStatus>() {
-            @Override public void onResponse(Call<Models.AiConfigStatus> request, Response<Models.AiConfigStatus> response) {
-                if (!alive() || request.isCanceled() || request != pending) return;
+        request(api().aiConfig(), status -> {
+            loaded = true;
+            render(status, !restoredDraft);
+            restoredDraft = false;
+        });
+    }
+
+    private void showError(String message) {
+        b.statusText.setText(message);
+        b.statusText.post(() -> {
+            if (alive()) b.statusText.requestRectangleOnScreen(
+                    new Rect(0, 0, b.statusText.getWidth(), b.statusText.getHeight()));
+        });
+    }
+
+    private <T> void request(Call<T> call, Consumer<T> success) {
+        pending = call;
+        call.enqueue(new Callback<T>() {
+            private boolean finishRequest() {
+                if (!alive() || call.isCanceled() || call != pending) return false;
                 pending = null;
-                if (response.isSuccessful() && response.body() != null) {
-                    loaded = true;
-                    render(response.body(), !restoredDraft);
-                    restoredDraft = false;
-                } else {
-                    b.statusText.setText(response.code() == 404 ? "当前服务器尚未支持个人 AI 配置，请联系维护者升级服务器"
-                            : "无法读取 AI 配置，请返回后重试");
-                }
                 setBusy(false);
+                return true;
             }
-            @Override public void onFailure(Call<Models.AiConfigStatus> request, Throwable error) {
-                if (!alive() || request.isCanceled() || request != pending) return;
-                pending = null; b.statusText.setText("连接 Evolve 服务器失败，请返回后重试"); setBusy(false);
+
+            @Override public void onResponse(Call<T> request, Response<T> response) {
+                if (!finishRequest()) return;
+                if (response.isSuccessful() && response.body() != null) success.accept(response.body());
+                else showError(CoachIssue.http(response).settingsText());
+            }
+
+            @Override public void onFailure(Call<T> request, Throwable error) {
+                if (finishRequest()) showError(CoachIssue.connection(error).settingsText());
             }
         });
     }
 
     private void render(Models.AiConfigStatus status, boolean fill) {
         configured = status.configured; available = status.available; savedUrl = status.baseUrl;
-        b.statusText.setText(status.message == null ? "" : status.message);
+        if (available) b.statusText.setText(status.message == null ? "" : status.message);
+        else showError(CoachIssue.unavailable(status.diagnosis).settingsText());
         b.keyLayout.setHelperText(status.apiKeySaved ? "Key 已加密保存；留空保留，更换地址时需重新填写" : "填写你自己的 API Key，费用由对应服务商计费");
         if (fill) {
             b.urlInput.setText(status.baseUrl == null ? "" : status.baseUrl);
@@ -141,7 +158,7 @@ public final class AiSettingsActivity extends AppCompatActivity {
     private Models.AiConfigRequest form() {
         String url = text(b.urlInput.getText()), model = text(b.modelInput.getText()), key = text(b.keyInput.getText());
         String error = AiSettingsForm.error(url, model, key, configured, savedUrl);
-        if (error != null) { b.statusText.setText(error); return null; }
+        if (error != null) { showError("AI 设置 · " + error); return null; }
         return AiSettingsForm.request(url, model, key, b.chatProtocol.isChecked(), b.visionSwitch.isChecked());
     }
 
@@ -150,22 +167,15 @@ public final class AiSettingsActivity extends AppCompatActivity {
         Models.AiConfigRequest body = form(); if (body == null) return;
         setBusy(true); b.statusText.setText(save ? "正在测试并保存…" : "正在测试连接与工具能力…");
         if (save) {
-            Call<Models.AiConfigStatus> call = api().saveAiConfig(body); pending = call;
-            call.enqueue(new ApiCallback<Models.AiConfigStatus>(this) {
-                @Override public void onFinally() { pending = null; setBusy(false); }
-                @Override public void onSuccess(Models.AiConfigStatus status) {
-                    if (status == null) { b.statusText.setText("未收到保存结果，请返回页面确认配置"); loaded = false; return; }
-                    render(status, true);
-                    Toast.makeText(AiSettingsActivity.this, "个人 AI 配置已保存", Toast.LENGTH_SHORT).show();
-                }
-                @Override public void onError(String message) { b.statusText.setText(message); }
+            request(api().saveAiConfig(body), status -> {
+                render(status, true);
+                if (status.available && status.configured)
+                    Toast.makeText(this, "个人 AI 配置已保存", Toast.LENGTH_SHORT).show();
             });
         } else {
-            Call<Models.AiConfigTest> call = api().testAiConfig(body); pending = call;
-            call.enqueue(new ApiCallback<Models.AiConfigTest>(this) {
-                @Override public void onFinally() { pending = null; setBusy(false); }
-                @Override public void onSuccess(Models.AiConfigTest result) { b.statusText.setText(result == null ? "未收到测试结果" : result.message); }
-                @Override public void onError(String message) { b.statusText.setText(message); }
+            request(api().testAiConfig(body), result -> {
+                if (result.ok) b.statusText.setText(result.message);
+                else showError("AI 服务 · 连接测试未通过，请核对配置后重试。");
             });
         }
     }
@@ -173,11 +183,6 @@ public final class AiSettingsActivity extends AppCompatActivity {
     private void deleteConfig() {
         if (busy) return;
         setBusy(true);
-        Call<Models.AiConfigStatus> call = api().deleteAiConfig(); pending = call;
-        call.enqueue(new ApiCallback<Models.AiConfigStatus>(this) {
-            @Override public void onFinally() { pending = null; setBusy(false); }
-            @Override public void onSuccess(Models.AiConfigStatus status) { if (status != null) render(status, true); }
-            @Override public void onError(String message) { b.statusText.setText(message); }
-        });
+        request(api().deleteAiConfig(), status -> render(status, true));
     }
 }

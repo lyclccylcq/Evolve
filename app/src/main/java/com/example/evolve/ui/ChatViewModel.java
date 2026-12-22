@@ -4,6 +4,7 @@ import android.app.Application;
 import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 import androidx.lifecycle.AndroidViewModel;
@@ -12,7 +13,6 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.SavedStateHandle;
 
 import com.example.evolve.data.Api;
-import com.example.evolve.data.ApiCallback;
 import com.example.evolve.data.ApiClient;
 import com.example.evolve.data.Models;
 
@@ -38,6 +38,10 @@ public class ChatViewModel extends AndroidViewModel {
     private String day;
     private String text;
     private String notice;
+    private CoachIssue sendIssue;
+    private CoachIssue historyIssue;
+    private long startedMs;
+    private long elapsedMs;
     private File photo;
     private File capture;
     private Bitmap preview;
@@ -58,7 +62,7 @@ public class ChatViewModel extends AndroidViewModel {
         if (Boolean.TRUE.equals(saved.get("uploading"))) {
             String retry = saved.get("retry_text");
             if (retry != null) text = retry;
-            notice = "上次发送被中断，请先查看最近回复，再决定是否重发";
+            sendIssue = CoachIssue.interrupted();
             saved.set("uploading", false);
             saved.set("draft_text", text);
         }
@@ -91,6 +95,15 @@ public class ChatViewModel extends AndroidViewModel {
     boolean showTyping() { return sending && sendingDay.equals(day); }
     boolean canSend() { return !busy() && !loading && (!text.trim().isEmpty() || hasPhoto()); }
     String text() { return text; }
+    CoachIssue issue() { return sendIssue != null ? sendIssue : historyIssue; }
+    String issueResult() { return sendIssue == null ? "聊天记录未能同步。" : sendIssue.result; }
+    long elapsedMs() { return sendIssue == null ? 0 : elapsedMs; }
+
+    void dismissIssue() {
+        if (sendIssue != null) sendIssue = null;
+        else historyIssue = null;
+        publish();
+    }
 
     void setText(String value) {
         text = value;
@@ -247,16 +260,17 @@ public class ChatViewModel extends AndroidViewModel {
                 if (!active || gen != generation) return;
                 loading = false;
                 if (response.isSuccessful() && response.body() != null) {
+                    historyIssue = null;
                     messages.clear();
                     messages.addAll(response.body());
-                } else notice = ApiCallback.errorMessage(response);
+                } else historyIssue = CoachIssue.http(response);
                 publish();
             }
 
             @Override public void onFailure(@NonNull Call<List<Models.ChatMessage>> request, @NonNull Throwable error) {
                 if (!active || gen != generation) return;
                 loading = false;
-                notice = "连接服务器失败，请稍后重试";
+                historyIssue = CoachIssue.connection(error);
                 publish();
             }
         });
@@ -275,6 +289,8 @@ public class ChatViewModel extends AndroidViewModel {
             return;
         }
         sending = true;
+        sendIssue = historyIssue = null;
+        startedMs = SystemClock.elapsedRealtime();
         sendingDay = day;
         saved.set("uploading", true);
         saved.set("retry_text", question);
@@ -294,7 +310,7 @@ public class ChatViewModel extends AndroidViewModel {
                                 question, attachment, optimistic);
                     });
                 } catch (IOException error) {
-                    main.post(() -> failed(question, optimistic, "照片无法读取，请重新拍摄"));
+                    main.post(() -> failed(question, optimistic, CoachIssue.photoRead()));
                 }
             });
         }
@@ -308,11 +324,7 @@ public class ChatViewModel extends AndroidViewModel {
                 if (!active) return;
                 Models.ChatReply reply = response.body();
                 if (!response.isSuccessful() || reply == null || reply.reply == null || reply.reply.trim().isEmpty()) {
-                    String error = ApiCallback.errorMessage(response);
-                    if (attachment != null && response.code() == 404 && "Not Found".equals(error)) {
-                        error = "当前服务器尚未支持照片提问，请更新服务端后重试";
-                    }
-                    failed(question, optimistic, error);
+                    failed(question, optimistic, CoachIssue.http(response));
                     return;
                 }
                 finishSending();
@@ -322,7 +334,8 @@ public class ChatViewModel extends AndroidViewModel {
                     preview = null;
                     saveFiles();
                 }
-                if (reply.changed) notice = "教练已更新你的数据";
+                sendIssue = CoachIssue.receipt(reply);
+                if (reply.changed && sendIssue == null) notice = "教练已更新你的数据";
                 if (!checkDay()) {
                     if (!sendingDay.equals(day)) load();
                     else messages.add(new Models.ChatMessage("assistant", reply.reply));
@@ -331,24 +344,25 @@ public class ChatViewModel extends AndroidViewModel {
             }
 
             @Override public void onFailure(@NonNull Call<Models.ChatReply> request, @NonNull Throwable error) {
-                failed(question, optimistic, "连接服务器失败，请稍后重试");
+                failed(question, optimistic, CoachIssue.connection(error));
             }
         });
     }
 
     private void finishSending() {
+        elapsedMs = SystemClock.elapsedRealtime() - startedMs;
         sending = false;
         sendCall = null;
         saved.set("uploading", false);
         saved.set("retry_text", null);
     }
 
-    private void failed(String question, Models.ChatMessage optimistic, String error) {
+    private void failed(String question, Models.ChatMessage optimistic, CoachIssue error) {
         if (!active) return;
         finishSending();
         messages.remove(optimistic);
         setText(question);
-        notice = error;
+        sendIssue = error;
         if (!checkDay() && !sendingDay.equals(day)) load();
         publish();
     }
@@ -365,15 +379,17 @@ public class ChatViewModel extends AndroidViewModel {
             @Override public void onResponse(@NonNull Call<Models.Ok> request, @NonNull Response<Models.Ok> response) {
                 if (!active || gen != generation) return;
                 loading = false;
-                if (response.isSuccessful()) messages.clear();
-                else notice = ApiCallback.errorMessage(response);
+                if (response.isSuccessful()) {
+                    messages.clear();
+                    sendIssue = historyIssue = null;
+                } else historyIssue = CoachIssue.http(response);
                 publish();
             }
 
             @Override public void onFailure(@NonNull Call<Models.Ok> request, @NonNull Throwable error) {
                 if (!active || gen != generation) return;
                 loading = false;
-                notice = "连接服务器失败，请稍后重试";
+                historyIssue = CoachIssue.connection(error);
                 publish();
             }
         });

@@ -123,6 +123,9 @@ class ProtocolTests(unittest.TestCase):
                                       timeout=protocol.chat_timeout(120))
                 self.assertEqual(seen, [{"read": 120, "connect": 15, "write": 15, "pool": 15}])
                 self.assertEqual((failure.exception.status, failure.exception.code), (502, "ai_connection_failed"))
+                self.assertEqual(failure.exception.diagnosis, {
+                    "connect": "ai_connect_timeout", "write": "ai_write_timeout",
+                }.get(phase, "ai_timeout"))
                 self.assertIn(detail, str(failure.exception))
                 self.assertIn("phase=" + phase, logs.output[0])
                 self.assertIn("elapsed_ms=", logs.output[0])
@@ -144,6 +147,10 @@ class ProtocolTests(unittest.TestCase):
                     self.assertLogs(protocol.log, "WARNING") as logs, self.assertRaises(ai_config.AIConfigError) as failure:
                 protocol.complete(self.config(), [{"role": "user", "content": "hidden-question"}])
             self.assertIn(expected, str(failure.exception))
+            self.assertEqual(failure.exception.diagnosis, {
+                "长度限制": "ai_input_too_long", "接口参数": "ai_invalid_provider_config",
+                "拒绝": "ai_credentials_rejected", "限流": "ai_rate_limited", "响应超时": "ai_timeout",
+            }[expected])
             self.assertNotIn("private-error-message", str(failure.exception) + "".join(logs.output))
 
     def test_malformed_model_output_is_safe(self):

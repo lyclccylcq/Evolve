@@ -122,7 +122,7 @@ def chat_timeout(remaining: float) -> httpx.Timeout:
 
 
 def response_timeout() -> AIConfigError:
-    return AIConfigError("AI 回复超时，请稍后重试", "ai_connection_failed", 502)
+    return AIConfigError("AI 回复超时，请稍后重试", "ai_connection_failed", 502, diagnosis="ai_timeout")
 
 
 def _timeout_error(cause, started: float) -> AIConfigError:
@@ -130,12 +130,14 @@ def _timeout_error(cause, started: float) -> AIConfigError:
     if isinstance(cause, httpx.ReadTimeout):
         phase, error = "read", response_timeout()
     elif isinstance(cause, httpx.ConnectTimeout):
-        phase, error = "connect", AIConfigError("连接 AI 服务超时，可在「AI 设置」里测试连接", "ai_connection_failed", 502)
+        phase, error = "connect", AIConfigError("连接 AI 服务超时，可在「AI 设置」里测试连接", "ai_connection_failed", 502,
+                                               diagnosis="ai_connect_timeout")
     elif isinstance(cause, httpx.WriteTimeout):
-        phase, error = "write", AIConfigError("发送到 AI 服务超时，请稍后重试", "ai_connection_failed", 502)
+        phase, error = "write", AIConfigError("发送到 AI 服务超时，请稍后重试", "ai_connection_failed", 502,
+                                             diagnosis="ai_write_timeout")
     else:
         phase = "pool" if isinstance(cause, httpx.PoolTimeout) else "unknown"
-        error = AIConfigError("AI 服务超时，请稍后重试", "ai_connection_failed", 502)
+        error = AIConfigError("AI 服务超时，请稍后重试", "ai_connection_failed", 502, diagnosis="ai_timeout")
     log.warning("AI provider timeout (phase=%s, elapsed_ms=%d)", phase, (time.monotonic() - started) * 1000)
     return error
 
@@ -164,21 +166,25 @@ def complete(config, messages, **kwargs):
         raise
     except APIStatusError as error:
         status = error.status_code
+        diagnosis = None
         log.warning("AI provider rejected a request (http_status=%s)", status)
         if status in (401, 403):
             message = "AI 服务拒绝了当前 Key，请检查 Key、模型权限及服务余额"
         elif status == 429:
             message = "AI 服务限流或额度不足，请到服务商处检查后重试"
+            diagnosis = "ai_rate_limited"
         elif status == 413 or (status in (400, 422) and error.code in ("context_length_exceeded", "input_too_long")):
             message = "这次请求超过了 AI 的长度限制，请精简内容或分次提问"
+            diagnosis = "ai_input_too_long"
         elif status in (408, 504):
             message = "AI 服务响应超时，请稍后重试"
+            diagnosis = "ai_timeout"
         elif status in (400, 404, 422):
             message = "AI 服务不支持当前地址、模型或接口参数，请检查接口类型与模型能力"
         else:
             message = "AI 服务暂时不可用，请稍后重试"
         code = "ai_credentials_rejected" if status in (401, 403) else "ai_invalid_provider_config" if status in (400, 404, 422) else "ai_upstream_error"
-        raise AIConfigError(message, code, 502) from None
+        raise AIConfigError(message, code, 502, diagnosis=diagnosis) from None
     except (APITimeoutError, APIConnectionError) as error:
         if isinstance(error.__cause__, AIConfigError):
             raise error.__cause__ from None

@@ -200,6 +200,7 @@ class PhotoApiTest(unittest.TestCase):
         self.assertEqual(self.create.call_args.kwargs["timeout"].read, ai.CHAT_MODEL_SECONDS)
         self.assertEqual(response.status_code, 502)
         self.assertIn("回复超时", response.json()["detail"])
+        self.assertEqual(response.json()["diagnosis"], "ai_timeout")
         self.assertNotIn(self.payload["image_base64"], response.text + "".join(logs.output))
         self.assertEqual(self.history(), [])
 
@@ -219,7 +220,9 @@ class PhotoApiTest(unittest.TestCase):
         for response in (say(""), say("   "), say("已帮你记录好了。"),
                          resp(fc("update_profile", {"injuries": "invalid"}, "attack"), text="建议多喝水。")):
             self.create.return_value = response
-            self.assertEqual(self.post().status_code, 502)
+            result = self.post()
+            self.assertEqual(result.status_code, 502)
+            self.assertEqual(result.json()["code"], "ai_protocol_error")
             self.assertEqual(self.history(), [])
             self.assertEqual(table_counts(), before)
 

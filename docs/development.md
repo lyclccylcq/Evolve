@@ -18,6 +18,8 @@
 
 ## 本地后端
 
+1.33 临时锁定 Pillow [官方修复提交](https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08)与源码归档 SHA-256，处理 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)。此版本为 13.1.0.dev0，需从源码编译。请准备 C/C++ 工具链、Python 开发头文件、libjpeg 和 zlib。Debian / Ubuntu 可安装 `build-essential python3-dev libjpeg-dev zlib1g-dev`，macOS 可用 Xcode 命令行工具和 Homebrew 的 `jpeg-turbo`。小型服务器建议设置 `MAX_CONCURRENCY=1`。正式修复版发布后，复核安全公告和照片回归再切回正式版本。
+
 在仓库根目录执行：
 
 ```bash

@@ -15,10 +15,12 @@ PROTOCOLS = ("responses", "chat_completions")
 
 
 class AIConfigError(Exception):
-    def __init__(self, message, code="ai_configuration_required", status=409):
+    def __init__(self, message, code="ai_configuration_required", status=409, *, diagnosis=None):
         super().__init__(message)
         self.code = code
         self.status = status
+        # 保留旧版 code，通过固定标识细分原因。
+        self.diagnosis = diagnosis or code
 
 
 @dataclass(frozen=True)
@@ -109,13 +111,15 @@ def public_status():
         try:
             cipher()
         except AIConfigError as error:
-            return {"configured": False, "available": False, "api_key_saved": False, "message": str(error)}
+            return {"configured": False, "available": False, "api_key_saved": False, "message": str(error),
+                    "diagnosis": error.diagnosis}
         return {"configured": False, "available": True, "api_key_saved": False,
                 "message": "尚未配置个人 AI API"}
     try:
         return current().public()
     except AIConfigError as error:
-        return {"configured": True, "available": False, "api_key_saved": True, "message": str(error)}
+        return {"configured": True, "available": False, "api_key_saved": True, "message": str(error),
+                "diagnosis": error.diagnosis}
 
 
 def build(data, *, stored=False):

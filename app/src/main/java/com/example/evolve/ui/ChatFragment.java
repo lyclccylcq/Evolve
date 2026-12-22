@@ -1,6 +1,9 @@
 package com.example.evolve.ui;
 
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -99,7 +102,9 @@ public class ChatFragment extends Fragment {
             b.emptyTitle.setText("练得怎么样？");
             b.emptyText.setText("想换动作，或者时间不够了？跟我说。");
         }
-        b.aiSettingsButton.setOnClickListener(v -> startActivity(new android.content.Intent(requireContext(), AiSettingsActivity.class)));
+        b.aiSettingsButton.setOnClickListener(v -> openSettings());
+        b.issueDetails.setOnClickListener(v -> showIssue());
+        b.issueClose.setOnClickListener(v -> model.dismissIssue());
         adapter = new ChatAdapter();
         LinearLayoutManager layout = new LinearLayoutManager(requireContext());
         layout.setStackFromEnd(true);
@@ -143,7 +148,7 @@ public class ChatFragment extends Fragment {
         b.headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 20 : 30);
         b.chatHeader.setPaddingRelative(b.chatHeader.getPaddingStart(), dp(compact ? 0 : 20),
                 b.chatHeader.getPaddingEnd(), dp(compact ? 0 : 8));
-        b.suggestionStrip.setVisibility(compact ? View.GONE : View.VISIBLE);
+        b.suggestionStrip.setVisibility(compact || model.issue() != null ? View.GONE : View.VISIBLE);
         b.photoUsage.setVisibility(compact ? View.GONE : View.VISIBLE);
         ViewGroup.LayoutParams previewSize = b.photoPreview.getLayoutParams();
         previewSize.width = dp(compact ? 48 : 80);
@@ -155,7 +160,37 @@ public class ChatFragment extends Fragment {
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 
+    private void openSettings() {
+        startActivity(new Intent(requireContext(), AiSettingsActivity.class));
+    }
+
+    private void showIssue() {
+        CoachIssue issue = model.issue();
+        if (issue == null) return;
+        long ms = model.elapsedMs();
+        String time = ms > 0 ? String.format(Locale.CHINA, "  ·  等待 %.1f 秒", ms / 1000.0) : "";
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(issue.title)
+                .setMessage(model.issueResult() + "\n\n" + issue.advice + "\n\n错误码 " + issue.code + time)
+                .setNeutralButton("复制错误码", (d, which) -> {
+                    ClipboardManager clipboard = requireContext().getSystemService(ClipboardManager.class);
+                    if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("Evolve 错误码", issue.code));
+                })
+                .setPositiveButton("知道了", null);
+        if (issue.offerSettings()) {
+            dialog.setNegativeButton("AI 设置", (d, which) -> openSettings());
+        }
+        dialog.show();
+    }
+
     private void render() {
+        CoachIssue issue = model.issue();
+        b.issuePanel.setVisibility(issue == null ? View.GONE : View.VISIBLE);
+        b.suggestionStrip.setVisibility(compactLayout || issue != null ? View.GONE : View.VISIBLE);
+        if (issue != null) {
+            b.issueTitle.setText(issue.title);
+            b.issueHint.setText("查看详情  ·  " + model.issueResult());
+        }
         adapter.setMessages(model.messages());
         adapter.setTyping(model.showTyping());
         b.emptyView.setVisibility(!compactLayout && adapter.messageCount() == 0 ? View.VISIBLE : View.GONE);
