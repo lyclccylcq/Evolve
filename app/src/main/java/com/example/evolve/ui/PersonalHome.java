@@ -1,6 +1,7 @@
 package com.example.evolve.ui;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -57,9 +58,9 @@ final class PersonalHome {
                 else closeEditor();
             });
         });
-        b.avatarButton.setOnClickListener(v -> choose(true));
-        b.titleButton.setOnClickListener(v -> choose(false));
-        b.titles.setOnClickListener(v -> choose(false));
+        b.avatarButton.setOnClickListener(v -> chooseAvatar());
+        b.titleButton.setOnClickListener(v -> openTitles(true));
+        b.titles.setOnClickListener(v -> openTitles(false));
         b.checkIn.setOnClickListener(v -> {
             if (state == null) refresh();
             else if (canEdit() && !state.checkedIn()) {
@@ -106,13 +107,18 @@ final class PersonalHome {
         return active && state != null && !saving && account.equals(ApiClient.accountKey(context));
     }
 
-    private void choose(boolean avatar) {
+    private void openTitles(boolean showCurrent) {
         if (!canEdit()) return;
-        sheet = new PersonalSheet(context, (key, id) -> {
-            if (canEdit()) submit(ApiClient.get(context).equip(Collections.singletonMap(key, id)), Action.EQUIP);
+        owner.startActivity(new Intent(context, TitlesActivity.class)
+                .putExtra(TitlesActivity.SHOW_WEIGHT, showCurrent && state.currentTitle().isWeight()));
+    }
+
+    private void chooseAvatar() {
+        if (!canEdit()) return;
+        sheet = new PersonalSheet(context, id -> {
+            if (canEdit()) submit(ApiClient.get(context).equip(Collections.singletonMap("avatar_id", id)), Action.EQUIP);
         });
-        if (avatar) sheet.avatars(avatars, state.avatarId);
-        else sheet.titles(state);
+        sheet.avatars(avatars, state.avatarId);
     }
 
     private void enableActions(boolean enabled) {
@@ -177,6 +183,7 @@ final class PersonalHome {
                 avatars.bind(b.avatar, 0);
                 b.avatarButton.setContentDescription("选择像素头像");
                 b.titleButton.setText("称号馆");
+                b.titleButton.setIconResource(R.drawable.ic_pixel_crown);
                 b.titleButton.setContentDescription(null);
                 b.streak.setText("每日签到");
                 b.total.setText(write ? "保存结果待确认" : "暂时无法同步");
@@ -199,6 +206,8 @@ final class PersonalHome {
         b.nickname.setText(state.name);
         b.nickname.setContentDescription("修改用户名，当前为" + state.name);
         b.titleButton.setText(state.currentTitle().name);
+        b.titleButton.setIconResource(state.currentTitle().isWeight()
+                ? R.drawable.ic_pixel_barbell : R.drawable.ic_pixel_crown);
         b.titleButton.setContentDescription("更换称号，当前为" + state.currentTitle().name);
         b.streak.setText("连续签到 " + state.streak + " 天");
         b.total.setText("累计签到 " + state.totalDays + " 天");
@@ -207,7 +216,7 @@ final class PersonalHome {
         b.checkIn.setBackgroundTintList(ColorStateList.valueOf(checked ? 0x24ffffff : color(R.color.primary)));
         b.checkIn.setTextColor(color(checked ? R.color.training_panel_ink : R.color.on_primary));
         Models.PersonalTitle next = state.nextTitle();
-        b.nextTitle.setText(next == null ? "已集齐全部称号"
+        b.nextTitle.setText(next == null ? "已集齐全部签到称号"
                 : "再签 " + (next.days - state.totalDays) + " 天解锁「" + next.name + "」");
         renderWeek();
         enableActions(true);

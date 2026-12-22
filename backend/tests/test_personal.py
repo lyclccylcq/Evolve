@@ -13,6 +13,17 @@ from .support import TMP, TOKENS, clock, db, fresh_db, svc, write_users_file
 from app import main, personal, users
 
 
+def add_session(day, sets, status="done", kind="strength"):
+    with db.connect() as conn:
+        sid = conn.execute("INSERT INTO session(date, title, status) VALUES (?, 'test', ?)",
+                           (day, status)).lastrowid
+        eid = conn.execute("INSERT INTO session_exercise(session_id, position, name, kind) "
+                           "VALUES (?, 0, 'test', ?)", (sid, kind)).lastrowid
+        conn.executemany("INSERT INTO set_log(exercise_id, weight, reps) VALUES (?, ?, ?)",
+                         [(eid, weight, reps) for weight, reps in sets])
+        return sid
+
+
 class PersonalApiTests(unittest.TestCase):
     def setUp(self):
         index = write_users_file()
@@ -42,7 +53,14 @@ class PersonalApiTests(unittest.TestCase):
     def test_default_and_account_bound_appearance(self):
         default = self.request()
         self.assertEqual(set(default), {"name", "avatar_id", "title_id", "titles", "week", "today",
+                                        "equipped_title_id", "auto_weight", "pinned_title_id",
+                                        "total_weight_kg", "weight_titles",
                                         "today_index", "total_days", "streak"})
+        self.assertTrue(default["auto_weight"])
+        self.assertEqual("rookie", default["equipped_title_id"])
+        self.assertEqual([0, 1, 3, 7, 30, 100], [t["days"] for t in default["titles"]])
+        self.assertEqual([1000, 5000, 10000, 50000, 100000, 500000, 1000000],
+                         [t["kg"] for t in default["weight_titles"]])
         self.assertEqual(("小风", "tabby", "rookie"), (default["name"], default["avatar_id"], default["title_id"]))
         self.assertEqual([False] * 7, default["week"])
         self.assertEqual(9, len(set(personal.AVATARS)))
@@ -72,7 +90,9 @@ class PersonalApiTests(unittest.TestCase):
             self.assertEqual("小风", self.request()["name"])
             for value in ("小路", "🏋" * 20):
                 response = self.client.put("/api/personal/name", headers=alice, json={"name": value})
-                self.assertEqual(dict(original, name=value, avatar_id="panda", title_id="first"), response.json())
+                self.assertEqual(dict(original, name=value, avatar_id="panda", title_id="first",
+                                      equipped_title_id="first", pinned_title_id="first", auto_weight=False),
+                                 response.json())
                 self.assertEqual(value, self.request()["name"])
                 self.assertEqual("阿星", self.client.get("/api/personal", headers=owner).json()["name"])
             board = self.client.get("/api/leaderboard?period=week", headers=owner).json()
@@ -98,12 +118,42 @@ class PersonalApiTests(unittest.TestCase):
         original = self.request()
         for patch in ({"avatar_id": "https://fixture.invalid/x"}, {"avatar_id": "content://photos/1"},
                       {"avatar_id": "../x"}, {"title_id": "first"}, {"title_id": "made-up"},
+                      {"title_id": "weight_1t"}, {"avatar_id": "panda", "title_id": "auto_weight"},
                       {"avatar_id": "panda", "title_id": "first"}, {}):
             self.request("PUT", patch, status=400)
-        for patch in ({"name": "other"}, {"total_days": 300}, {"avatar_id": 1}, {"image": "data:"}):
+        for patch in ({"name": "other"}, {"total_days": 300}, {"avatar_id": 1}, {"image": "data:"},
+                      {"title_id": "weight_1t", "total_weight_kg": 5000}, {"auto_weight": True}):
             self.request("PUT", patch, status=422)
         self.request("POST", {"day": "2026-12-13"}, status=422)
         self.assertEqual(original, self.request())
+
+    def test_historical_volume_and_manual_selection_are_account_bound(self):
+        self.request("POST", {})
+        self.addCleanup(db.use, db.current_path())
+        db.use(users.db_path("alice"))
+        add_session("2023-01-01", [(60, 8), (60, 8)])
+        add_session("2026-12-19", [(40, 1)], status="active")
+        add_session("2026-12-20", [(100, 40)], status="cancelled")
+        add_session("2026-12-21", [(100, 40)], kind="stretch")
+        add_session("2026-12-21", [(0, 10), (-100, 10), (100, -1), (-500, -30)])
+        state = self.request()
+        self.assertEqual(1000, state["total_weight_kg"])
+        self.assertEqual("weight_1t", state["equipped_title_id"])
+        self.assertEqual("rookie", state["title_id"])
+        self.request("PUT", {"title_id": "weight_5t"}, status=400)
+        self.request("PUT", {"title_id": "weight_1t"})
+        add_session("2026-12-21", [(100, 40)])
+        pinned = self.request("PUT", {"avatar_id": "frog"})
+        self.assertFalse(pinned["auto_weight"])
+        self.assertEqual("weight_1t", pinned["equipped_title_id"])
+        self.request("PUT", {"title_id": "first"})
+        self.assertEqual("first", self.request()["equipped_title_id"])
+        auto = self.request("PUT", {"title_id": "auto_weight"})
+        self.assertTrue(auto["auto_weight"])
+        self.assertEqual("weight_5t", auto["equipped_title_id"])
+        self.assertEqual(auto, self.request())
+        self.assertEqual(0, self.request(account="bob")["total_weight_kg"])
+        self.request("PUT", {"title_id": "weight_1t"}, account="bob", status=400)
 
     def test_midnight_week_rollover_and_skipped_day(self):
         sunday = self.request("POST", {}, zone="UTC")
@@ -144,6 +194,49 @@ class CheckInStorageTests(unittest.TestCase):
             for table in ("session", "set_log", "profile", "coach_job"):
                 self.assertEqual(0, conn.execute("SELECT COUNT(*) FROM " + table).fetchone()[0])
 
+    def test_weight_boundaries_auto_advance_and_recalculation(self):
+        add_session("2026-01-01", [(0, 1)])
+        previous = "rookie"
+        for key, _, kg in personal.WEIGHT_TITLES:
+            with db.connect() as conn:
+                conn.execute("UPDATE set_log SET weight = ?", (kg - 0.01,))
+            self.assertEqual(previous, personal.home()["equipped_title_id"])
+            with self.assertRaises(ValueError):
+                personal.equip(None, key)
+            with db.connect() as conn:
+                conn.execute("UPDATE set_log SET weight = ?", (kg,))
+            self.assertEqual(key, personal.home()["equipped_title_id"])
+            previous = key
+        personal.equip(None, previous)
+        with db.connect() as conn:
+            conn.execute("UPDATE set_log SET weight = 1000")
+        self.assertEqual("weight_1t", personal.home()["equipped_title_id"])
+        self.assertEqual(previous, personal.home()["pinned_title_id"])
+        with db.connect() as conn:
+            conn.execute("DELETE FROM set_log")
+        self.assertEqual("rookie", personal.home()["equipped_title_id"])
+        add_session("2026-12-21", [(1000, 1000)])
+        self.assertEqual(previous, personal.home()["equipped_title_id"])
+        self.assertFalse(personal.home()["auto_weight"])
+        svc.reset("all")
+        self.assertTrue(personal.home()["auto_weight"])
+        self.assertEqual(0, personal.home()["total_weight_kg"])
+
+    def test_equip_rechecks_after_concurrent_cancellation(self):
+        sid = add_session("2026-12-21", [(100, 10)])
+
+        def equip():
+            db.use(self.path)
+            return personal.equip(None, "weight_1t")
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with db.connect() as conn:
+                conn.execute("UPDATE session SET status = 'cancelled' WHERE id = ?", (sid,))
+                pending = pool.submit(equip)
+            with self.assertRaises(ValueError):
+                pending.result()
+        self.assertTrue(personal.home()["auto_weight"])
+
     def test_every_threshold_and_explicit_reset_boundaries(self):
         for key, _, days in personal.TITLES:
             if days:
@@ -157,6 +250,8 @@ class CheckInStorageTests(unittest.TestCase):
         db.init_db()
         svc.reset("profile")
         self.assertEqual("century", personal.home()["title_id"])
+        add_session("2026-12-21", [(100, 50)])
+        self.assertEqual("century", personal.home()["equipped_title_id"])
         self.assertEqual("panda", personal.home()["avatar_id"])
         svc.reset("all")
         home = personal.home()

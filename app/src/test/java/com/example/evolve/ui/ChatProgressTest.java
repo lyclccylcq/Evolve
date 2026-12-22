@@ -7,9 +7,11 @@ import static org.junit.Assert.*;
 public class ChatProgressTest {
     @Test public void onlyRealStagesChangeTheTitleAndStepTime() {
         ChatProgress start = ChatProgress.start(50, false);
+        assertEquals("正在联系教练", start.title);
         assertEquals("已等待 25 秒", start.elapsed(25050));
         ChatProgress waiting = start.next("model", 0, 0, 2050);
-        assertEquals("正在等待模型回复", waiting.title);
+        assertEquals("正在等待教练回复", waiting.title);
+        assertEquals("教练正在回复", waiting.next("answer", 0, 0, 24050).title);
         assertSame(waiting, waiting.next("model", 0, 0, 8050));
         assertEquals("本步 23 秒  ·  共等待 25 秒", waiting.elapsed(25050));
         ChatProgress validate = waiting.next("validate", 0, 0, 25050);
@@ -33,8 +35,8 @@ public class ChatProgressTest {
     @Test public void photoAndReadOnlyStagesDoNotSuggestAWrittenChange() {
         ChatProgress step = ChatProgress.start(500, true);
         assertTrue(step.title.contains("准备照片"));
-        assertTrue(step.sendingPhoto(900).title.contains("发送照片"));
-        assertTrue(step.next("photo", 0, 0, 2000).title.contains("分析照片"));
+        assertEquals("正在给教练发送照片", step.sendingPhoto(900).title);
+        assertEquals("教练正在分析照片", step.next("photo", 0, 0, 2000).title);
         for (String stage : new String[]{"prepare", "model", "answer", "lookup", "recheck", "history"}) {
             ChatProgress next = step.next(stage, 0, 0, 2100);
             assertNotSame(step, next);

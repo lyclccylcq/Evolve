@@ -13,18 +13,18 @@ final class ChatProgress {
     }
 
     static ChatProgress start(long now, boolean photo) {
-        return new ChatProgress(photo ? "正在准备照片" : "正在等待服务器响应", now, now);
+        return new ChatProgress(photo ? "正在准备照片" : "正在联系教练", now, now);
     }
 
     ChatProgress next(String stage, int attempt, int limit, long now) {
         String label;
         switch (stage) {
-            case "prepare": label = "正在准备对话资料"; break;
-            case "model": label = "正在等待模型回复"; break;
-            case "photo": label = "正在等待模型分析照片"; break;
-            case "lookup": label = "正在查询相关记录"; break;
-            case "answer": label = "正在等待模型生成回答"; break;
-            case "recheck": label = "正在请模型复核你的要求"; break;
+            case "prepare": label = "教练正在查看资料"; break;
+            case "model": label = "正在等待教练回复"; break;
+            case "photo": label = "教练正在分析照片"; break;
+            case "lookup": label = "教练正在查询记录"; break;
+            case "answer": label = "教练正在回复"; break;
+            case "recheck": label = "教练正在确认你的要求"; break;
             case "validate": label = "正在校验方案"; break;
             case "repair":
             case "validate_repair":
@@ -40,7 +40,7 @@ final class ChatProgress {
     }
 
     ChatProgress sendingPhoto(long now) {
-        return new ChatProgress("正在发送照片，等待服务器响应", startMs, now);
+        return new ChatProgress("正在给教练发送照片", startMs, now);
     }
 
     String elapsed(long now) {

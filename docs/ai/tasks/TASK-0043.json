@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0043",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "教练等待文案和双系列称号馆",
+  "objective": "教练用自然的称呼提示进度。用户可在独立页面查看签到、训练总重量两套称号，选择手动佩戴或按累计重量自动升级。",
+  "architecture": [
+    "Codex 基于 1.34 直接实现。沿用签到天数、称号稳定标识与个人账号设置。使用当前账号有效训练组的重量乘次数累计总重量，回看全部已有记录，增加七档重量称号。",
+    "服务端在同一读快照计算资格，写入时加锁复核。未指定称号时自动跟随最高重量档，明确佩戴的签到或重量称号保持固定，用户可重新打开自动佩戴。单个展示位，兼容旧版签到数据，保留原 HTTP 路径及请求体。",
+    "Android 1.35（38）在我的页面保留签到和头像，称号入口打开独立称号馆。两个标签页展示相应累计、解锁和差额。进度沿用真实事件，改善等待模型相关措辞。",
+    "按 minimal 做隔离回归、签名构建、主线验证、备份、回退演练和部署。"
+  ],
+  "non_goals": [
+    "不增加对外公开资料，不修改训练记录、统计规则、模型、额度或自动修正策略。不读取真实账号数据或生产数据库。"
+  ],
+  "allowed_paths": [
+    "app/build.gradle.kts",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/ui/ChatProgress.java",
+    "app/src/main/java/com/example/evolve/ui/PersonalHome.java",
+    "app/src/main/java/com/example/evolve/ui/PersonalSheet.java",
+    "app/src/main/java/com/example/evolve/ui/TitlesActivity.java",
+    "app/src/main/java/com/example/evolve/ui/TitleCatalog.java",
+    "app/src/main/res/layout/activity_titles.xml",
+    "app/src/main/res/layout/item_personal_title.xml",
+    "app/src/main/res/drawable/ic_pixel_barbell.xml",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "app/src/test/java/com/example/evolve/ui/ChatProgressTest.java",
+    "app/src/test/java/com/example/evolve/ui/TitleCatalogTest.java",
+    "backend/app/personal.py",
+    "backend/tests/test_personal.py",
+    "docs/api.md",
+    "docs/ai/tasks/TASK-0043.json"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "等待与回复提示以教练为主语，保留真实校验、修正轮次与耗时。",
+      "verification": "JVM 映射与无效阶段、计时回归。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "保留旧签到进度和手选项，正确统计历史重量和分档，自动跟随与固定佩戴都能持久化，不能佩戴未解锁的称号。",
+      "verification": "隔离测试有效组、跨日累计、边界、回退、账户隔离、并发校验、旧版字段和手动选择。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "我的两个称号入口打开单独页面，两类称号可浏览、佩戴、查看下一档，旧服务器仍可选择签到称号。",
+      "verification": "模型兼容测试、状态展示与文案测试、生命周期和清单审查，正式同签升级，发布后复核健康、鉴权和安装包。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "修改或删除训练记录会重算可用重量档位。自动升级不能覆盖手动选择。旧客户端仍需能够显示签到资料。"
+  ],
+  "rollback": "恢复备份模块与 1.34 更新入口，不迁移或删除数据。旧版不能识别的重量选项会按初始签到称号展示。",
+  "review_budget": {
+    "max_diff_bytes": 95000
+  }
+}
