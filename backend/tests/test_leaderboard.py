@@ -163,7 +163,7 @@ class LeaderboardTest(unittest.TestCase):
                 self.assertEqual(board["my_rank"], 2)
                 mine = next(row for row in board["entries"] if row["is_me"])
                 self.assertEqual((mine["name"], mine["volume"], mine["sets"], mine["sessions"]), ("小博", 0, 0, 0))
-                self.assertEqual(set(mine), {"name", "volume", "sets", "sessions", "is_me", "rank"})
+                self.assertEqual(set(mine), {"name", "title", "volume", "sets", "sessions", "is_me", "rank"})
             day = client.get("/api/leaderboard?period=day", headers=headers).json()
             self.assertEqual(day["participants"], 1)
             self.assertIsNone(day["my_rank"])
@@ -205,6 +205,34 @@ class LeaderboardTest(unittest.TestCase):
         self.assertEqual(db.current_path(), str(bob))
         db.use(str(self.owner))
         self.assertEqual(leaderboard.summarize("day")["my_rank"], 3)
+
+    def test_peer_titles_follow_manual_and_auto_without_publishing_measurements(self):
+        path = self.account("alice", "示例")
+        self.session(path, "2026-11-01", [(100, 10)])
+
+        def entry():
+            return next(row for row in leaderboard.summarize("week")["entries"] if not row["is_me"])
+
+        self.assertEqual(entry()["title"], "一吨新秀")
+        with db_context(path):
+            svc.update_profile({"age": "25", "weight_kg": "96", "height_cm": "200", "goal": "private-goal"})
+            personal.equip(None, "bmi_small")
+        before = path.read_bytes()
+        self.assertEqual({"name": "示例", "title": "小胃袋", "volume": 0, "sets": 0,
+                          "sessions": 0, "is_me": False, "rank": 1}, entry())
+        self.assertEqual(before, path.read_bytes())
+        with db_context(path):
+            svc.update_profile({"weight_kg": "95"})
+        self.assertEqual(entry()["title"], "初来乍到")
+        with db_context(path):
+            with db.connect() as conn:
+                conn.execute("UPDATE session_exercise SET name='引体向上'")
+            personal.equip(None, "back_1")
+        self.assertEqual(entry()["title"], "开背新手")
+        with db_context(path):
+            svc.reset("sessions")
+        self.assertEqual(entry()["title"], "初来乍到")
+        self.assertEqual(str(self.owner), db.current_path())
 
     def test_calendar_boundaries_and_previous_periods(self):
         alice = self.account("alice")
@@ -289,7 +317,7 @@ class LeaderboardTest(unittest.TestCase):
             result = response.json()
             self.assertEqual(result["timezone"], "Asia/Shanghai")
             self.assertEqual(result["my_rank"], 1)
-            self.assertEqual(set(result["entries"][0]), {"name", "volume", "sets", "sessions", "is_me", "rank"})
+            self.assertEqual(set(result["entries"][0]), {"name", "title", "volume", "sets", "sessions", "is_me", "rank"})
             self.assertTrue(result["entries"][0]["is_me"])
             for secret in ("private-goal", "private-exercise", "private-title", "PRIVATE-INVITE", "token_sha256", str(alice), "token-alice"):
                 self.assertNotIn(secret, response.text)

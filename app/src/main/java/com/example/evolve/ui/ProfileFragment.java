@@ -29,6 +29,7 @@ import com.example.evolve.databinding.FragmentProfileBinding;
 import com.example.evolve.databinding.ItemDetailRowBinding;
 import com.example.evolve.databinding.ViewStatBinding;
 import com.google.android.material.chip.Chip;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.divider.MaterialDividerItemDecoration;
 
 import java.util.ArrayList;
@@ -43,7 +44,7 @@ import java.util.regex.Pattern;
 public class ProfileFragment extends Fragment {
     /** 身体页里显示的文字资料：key、名称、单位 */
     private static final String[][] DETAILS = {
-            {"goal", "目标", ""},
+            {"goal", "补充目标", ""},
             {"experience", "训练经验", ""},
             {"days_per_week", "每周训练", "天"},
             {"session_minutes", "每次时长", "分钟"},
@@ -113,6 +114,7 @@ public class ProfileFragment extends Fragment {
         label(b.statBodyFat, "体脂率");
         label(b.statRestingHr, "静息心率");
         b.editProfileButton.setOnClickListener(v -> ProfileSheet.show(requireContext(), profile, this::saveProfile));
+        b.goalButton.setOnClickListener(v -> startActivity(GoalsActivity.intent(requireContext())));
 
         // 力量
         strengthAdapter = new StrengthAdapter(item -> StrengthSheet.show(requireContext(), item, strengthCallback()));
@@ -306,6 +308,7 @@ public class ProfileFragment extends Fragment {
         stat(b.statBodyFat, "body_fat_pct", "%");
         stat(b.statRestingHr, "resting_hr", "bpm");
         b.statBmi.value.setText(bmi());
+        b.goalButton.setText(profile.containsKey("plan_mode") ? "查看计划目标与周期" : "设置计划目标与周期");
 
         b.detailContainer.removeAllViews();
         LayoutInflater inflater = getLayoutInflater();
@@ -323,7 +326,7 @@ public class ProfileFragment extends Fragment {
             row.label.setVisibility(View.GONE);
             row.value.setGravity(Gravity.START);
             row.value.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink2));
-            row.value.setText("还没填训练目标，可以在下方编辑或告诉教练。");
+            row.value.setText("在下方编辑基本信息或设置计划目标。");
         }
 
         String note = profile.get("equipment");
@@ -368,6 +371,14 @@ public class ProfileFragment extends Fragment {
                 updateVenueButton();
                 profile = body == null ? new HashMap<>() : body;
                 renderProfile();
+                if (!venue && !isHidden() && isResumed() && !profile.containsKey("plan_mode")
+                        && profile.containsKey("age") && profile.containsKey("height_cm") && profile.containsKey("weight_kg")) {
+                    new MaterialAlertDialogBuilder(requireContext()).setTitle("接下来，设定训练目标")
+                            .setMessage("资料已保存。选好减脂或力量目标及周期后，教练会结合你的资料制定或复核周计划。")
+                            .setPositiveButton("设置目标", (dialog, which) -> startActivity(GoalsActivity.intent(requireContext())))
+                            .setNegativeButton("稍后再说", null).show();
+                    return;
+                }
                 if (venue && reviewAfterSave) {
                     reviewAfterSave = false;
                     if (!isHidden() && isResumed()) b.venueReview.performClick();

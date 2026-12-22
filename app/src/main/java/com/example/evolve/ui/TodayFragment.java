@@ -247,6 +247,10 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         boolean active = state.active;
         boolean previous = state.previous;
 
+        b.goalReminder.setVisibility(!active && !Format.isBlank(today.goalReminder) ? View.VISIBLE : View.GONE);
+        b.goalReminder.setText(today.goalReminder);
+        b.goalReminder.setOnClickListener(v -> startActivity(GoalsActivity.intent(requireContext())));
+
         b.trainingState.setVisibility(active ? View.VISIBLE : View.GONE);
         b.allExercisesButton.setVisibility(active && !s.exercises.isEmpty() ? View.VISIBLE : View.GONE);
         b.nextExercise.setVisibility(View.GONE);

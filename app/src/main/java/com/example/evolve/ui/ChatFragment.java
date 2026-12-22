@@ -86,6 +86,13 @@ public class ChatFragment extends Fragment {
 
     static String sessionThread(long sessionId) { return "session-" + sessionId; }
 
+    void requestFirstPlan() {
+        if (model.busy() || !model.text().isEmpty()) return;
+        model.setText("请结合我的计划模式、目标期限、身体资料、近期训练和可用器材，"
+                + "为我制定并保存以后每周执行的七天周计划。仅在还没有周计划时创建，已有计划请保留。");
+        model.send();
+    }
+
     @Override public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         model = new ViewModelProvider(this).get(ChatViewModel.class);
@@ -100,6 +107,10 @@ public class ChatFragment extends Fragment {
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         boolean isCoach = THREAD_COACH.equals(requireArguments().getString(ARG_THREAD, THREAD_COACH));
         if (isCoach) {
+            if (requireActivity() instanceof ChatActivity) {
+                b.backButton.setVisibility(View.VISIBLE);
+                b.backButton.setOnClickListener(v -> requireActivity().finish());
+            }
             b.headerCaption.setVisibility(View.GONE);
             b.headerTitle.setText("教练");
             b.emptyTitle.setText("今天想聊什么？");

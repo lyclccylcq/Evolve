@@ -50,6 +50,15 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/entry_title"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" android:background="@drawable/bg_badge"
+            android:paddingStart="8dp" android:paddingEnd="8dp"
+            android:paddingTop="2dp" android:paddingBottom="2dp"
+            android:textAppearance="@style/TextAppearance.Evolve.Label" android:textColor="@color/accent"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/entry_meta"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

@@ -139,7 +139,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             
-            android:hint="目标（增肌 / 减脂 / 力量…）">
+            android:hint="训练偏好或补充目标（选填）">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/goal_input"

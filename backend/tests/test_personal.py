@@ -54,7 +54,7 @@ class PersonalApiTests(unittest.TestCase):
         default = self.request()
         self.assertEqual(set(default), {"name", "avatar_id", "title_id", "titles", "week", "today",
                                         "equipped_title_id", "auto_weight", "pinned_title_id",
-                                        "total_weight_kg", "weight_titles",
+                                        "total_weight_kg", "weight_titles", "goal_plan", "active_title_id", "title_series",
                                         "today_index", "total_days", "streak"})
         self.assertTrue(default["auto_weight"])
         self.assertEqual("rookie", default["equipped_title_id"])
@@ -91,7 +91,8 @@ class PersonalApiTests(unittest.TestCase):
             for value in ("小路", "🏋" * 20):
                 response = self.client.put("/api/personal/name", headers=alice, json={"name": value})
                 self.assertEqual(dict(original, name=value, avatar_id="panda", title_id="first",
-                                      equipped_title_id="first", pinned_title_id="first", auto_weight=False),
+                                      equipped_title_id="first", active_title_id="first",
+                                      pinned_title_id="first", auto_weight=False),
                                  response.json())
                 self.assertEqual(value, self.request()["name"])
                 self.assertEqual("阿星", self.client.get("/api/personal", headers=owner).json()["name"])

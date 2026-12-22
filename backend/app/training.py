@@ -1,5 +1,5 @@
 """确定性的训练流程。首页、开始训练和补记不需要模型可用。"""
-from . import plan_constraints as rules, services as svc, training_review as review, workout
+from . import db, goals, plan_constraints as rules, services as svc, training_review as review, workout
 
 
 def ensure_weekly_program(program: dict | None) -> dict | None:
@@ -66,7 +66,10 @@ def today_view() -> dict:
     override = svc.day_override(day)
     gear = svc.current_equipment()
     current = svc.get_day_plan(day)
+    with db.read_snapshot() as conn:
+        reminder = goals.view(conn, svc.get_profile(conn))["reminder"]
     return {
+        "goal_reminder": reminder,
         "session": svc.get_current_session(),
         "has_program": program is not None,
         "plan_day": plan_day,

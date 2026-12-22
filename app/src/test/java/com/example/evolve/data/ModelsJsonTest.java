@@ -13,6 +13,32 @@ import static org.junit.Assert.assertTrue;
 
 /** 新增的力量事实 / 下次目标字段能解析；旧服务器不带这些字段时照常可用 */
 public class ModelsJsonTest {
+    @Test public void activeSeriesUsesServerEligibilityAndKeepsOlderFallback() {
+        Models.Personal data = GSON.fromJson("{\"name\":\"测试\",\"title_id\":\"rookie\","
+                + "\"equipped_title_id\":\"rookie\",\"active_title_id\":\"back_500\","
+                + "\"today\":\"2026-12-20\",\"week\":[false,false,false,false,false,false,false],"
+                + "\"titles\":[{\"id\":\"rookie\",\"name\":\"初来乍到\"}],"
+                + "\"title_series\":[{\"id\":\"back\",\"name\":\"背部\",\"titles\":["
+                + "{\"id\":\"back_500\",\"name\":\"鬼背\",\"condition\":\"背部累计 500 组\",\"available\":true}]}],"
+                + "\"goal_plan\":{\"mode\":\"strength\",\"target_kg\":\"50\",\"update_due\":true,"
+                + "\"next_update\":\"2027-01-02\",\"review_enabled\":true}}", Models.Personal.class);
+        assertTrue(data.isComplete());
+        assertEquals("back", data.activeSeries());
+        assertEquals("鬼背", data.currentTitle().name);
+        assertEquals("50", data.goalPlan.targetKg);
+        assertTrue(data.goalPlan.updateDue);
+        assertTrue(data.goalPlan.reviewEnabled);
+        assertEquals("2027-01-02", data.goalPlan.nextUpdate);
+        data.currentTitle().available = false;
+        assertFalse(data.isComplete());
+        data.activeTitleId = null;
+        assertTrue(data.isComplete());
+        assertEquals("days", data.activeSeries());
+        assertEquals("鬼背", GSON.fromJson("{\"title\":\"鬼背\"}", Models.LeaderboardEntry.class).title);
+        assertNull(GSON.fromJson("{}", Models.LeaderboardEntry.class).title);
+        assertEquals("登记", GSON.fromJson("{\"goal_reminder\":\"登记\"}", Models.Today.class).goalReminder);
+    }
+
     @Test public void personalCalendarUsesTheServerDayAndUnlocksWithoutAutoEquipping() {
         Models.Personal data = GSON.fromJson("{\"name\":\"测试\",\"avatar_id\":\"wolf\",\"title_id\":\"rookie\","
                 + "\"today\":\"2026-12-20\",\"today_index\":6,\"total_days\":1,\"streak\":1,"
