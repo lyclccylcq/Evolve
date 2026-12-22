@@ -153,6 +153,10 @@
                             android:text="编辑资料"
                             android:textSize="15sp"
                             app:cornerRadius="12dp" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/goal_button" style="@style/Widget.Evolve.Button"
+                            android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:text="设置计划目标与周期" />
                     </LinearLayout>
 
                     <TextView

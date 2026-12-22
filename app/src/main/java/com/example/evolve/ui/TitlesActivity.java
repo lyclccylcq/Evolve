@@ -21,18 +21,22 @@ import com.example.evolve.data.Models.PersonalTitle;
 import com.example.evolve.databinding.ActivityTitlesBinding;
 import com.example.evolve.databinding.ItemPersonalTitleBinding;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.example.evolve.data.Models.TitleSeries;
+
 import java.util.Collections;
 
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
 
-/** 两个系列共用一个佩戴位。始终以服务器确认的称号为准。 */
+/** 所有系列共用一个佩戴位。始终以服务器确认的称号为准。 */
 public final class TitlesActivity extends AppCompatActivity {
-    static final String SHOW_WEIGHT = "show_weight";
+    static final String SERIES = "title_series";
     private ActivityTitlesBinding b;
     private TitleState model;
-    private boolean weight;
+    private String series;
+    private String region;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -40,7 +44,9 @@ public final class TitlesActivity extends AppCompatActivity {
             AccountSession.openWelcome(this);
             return;
         }
-        weight = saved == null ? getIntent().getBooleanExtra(SHOW_WEIGHT, false) : saved.getBoolean(SHOW_WEIGHT);
+        series = saved == null ? getIntent().getStringExtra(SERIES) : saved.getString(SERIES);
+        if (series == null) series = "days";
+        region = saved == null ? "back" : saved.getString("region", "back");
         model = new ViewModelProvider(this).get(TitleState.class);
         b = ActivityTitlesBinding.inflate(getLayoutInflater());
         setContentView(b.getRoot());
@@ -48,10 +54,25 @@ public final class TitlesActivity extends AppCompatActivity {
         b.backButton.setOnClickListener(v -> finish());
         b.retry.setOnClickListener(v -> model.load());
         b.swipe.setOnRefreshListener(model::load);
-        b.categories.check(weight ? R.id.weights : R.id.sign_ins);
+        boolean byRegion = !("days".equals(series) || "weight".equals(series) || "bmi".equals(series));
+        if (byRegion) region = series;
+        b.categories.check(byRegion ? R.id.region_titles : "bmi".equals(series) ? R.id.bmi_titles
+                : "weight".equals(series) ? R.id.weights : R.id.sign_ins);
+        b.regions.check("core".equals(region) ? R.id.core_titles : "upper".equals(region) ? R.id.upper_titles
+                : "lower".equals(region) ? R.id.lower_titles : R.id.back_titles);
         b.categories.setOnCheckedStateChangeListener((group, ids) -> {
             if (ids.isEmpty()) return;
-            weight = ids.get(0) == R.id.weights;
+            int id = ids.get(0);
+            series = id == R.id.weights ? "weight" : id == R.id.bmi_titles ? "bmi"
+                    : id == R.id.region_titles ? region : "days";
+            render();
+        });
+        b.regions.setOnCheckedStateChangeListener((group, ids) -> {
+            if (ids.isEmpty()) return;
+            int id = ids.get(0);
+            region = id == R.id.upper_titles ? "upper" : id == R.id.core_titles ? "core"
+                    : id == R.id.lower_titles ? "lower" : "back";
+            series = region;
             render();
         });
         b.followWeight.setOnCheckedChangeListener((button, checked) -> {
@@ -78,7 +99,8 @@ public final class TitlesActivity extends AppCompatActivity {
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
-        out.putBoolean(SHOW_WEIGHT, weight);
+        out.putString(SERIES, series);
+        out.putString("region", region);
         super.onSaveInstanceState(out);
     }
 
@@ -107,16 +129,23 @@ public final class TitlesActivity extends AppCompatActivity {
         }
         b.activeIcon.setImageResource(icon(active));
         b.activeTitle.setText(active.name);
-        b.mode.setText(model.saving ? "正在保存…" : active.isWeight()
-                ? "当前佩戴  ·  重量称号" : "当前佩戴  ·  签到称号");
+        TitleSeries activeGroup = data.series(data.activeSeries());
+        String activeLabel = activeGroup != null ? activeGroup.name : active.isWeight() ? "重量" : "签到";
+        b.mode.setText(model.saving ? "正在保存…" : "当前佩戴  ·  " + activeLabel + "称号");
 
-        boolean showWeight = weight && hasWeights;
-        TitleCatalog catalog = new TitleCatalog(data, showWeight);
+        boolean showWeight = "weight".equals(series) && hasWeights;
+        TitleSeries extra = data.series(series);
+        boolean bmi = extra != null && "bmi".equals(series);
+        b.bmiTitles.setVisibility(data.series("bmi") == null ? View.GONE : View.VISIBLE);
+        b.regionTitles.setVisibility(data.series("back") == null ? View.GONE : View.VISIBLE);
+        b.regions.setVisibility(extra != null && !bmi ? View.VISIBLE : View.GONE);
+        b.progress.setVisibility(bmi ? View.GONE : View.VISIBLE);
+        TitleCatalog catalog = extra == null ? new TitleCatalog(data, showWeight) : new TitleCatalog(extra);
         b.metric.setText(catalog.metric);
         b.count.setText(catalog.count);
         b.progress.setProgress(catalog.progress);
         b.goal.setText(catalog.goal);
-        b.rule.setText(showWeight ? "累计每组重量 × 次数，跳过拉伸和已取消的训练。"
+        b.rule.setText(extra != null ? extra.rule : showWeight ? "累计每组重量 × 次数，跳过拉伸和已取消的训练。"
                 : "按累计签到天数解锁，断签不影响进度。");
         b.choices.removeAllViews();
         for (PersonalTitle title : catalog.titles) {
@@ -124,7 +153,7 @@ public final class TitlesActivity extends AppCompatActivity {
             boolean current = title == active;
             boolean unlocked = data.unlocked(title);
             boolean fallback = current && data.pinnedTitleId != null && !title.id.equals(data.pinnedTitleId);
-            String action = fallback ? "固定" : current ? "佩戴中" : unlocked ? "佩戴" : "未解锁";
+            String action = fallback ? "固定" : current ? "佩戴中" : unlocked ? "佩戴" : bmi ? "不适用" : "未解锁";
             item.name.setText(title.name);
             item.condition.setText(TitleCatalog.condition(title));
             item.status.setText(action);
@@ -139,13 +168,24 @@ public final class TitlesActivity extends AppCompatActivity {
             row.setContentDescription(title.name + "，" + item.condition.getText() + "，" + action);
             if (unlocked && (!current || fallback) && !model.saving) {
                 row.setForeground(getDrawable(android.R.drawable.list_selector_background));
-                row.setOnClickListener(v -> model.equip(title.id));
+                row.setOnClickListener(v -> {
+                    if (!bmi) {
+                        model.equip(title.id);
+                        return;
+                    }
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle("佩戴「" + title.name + "」？")
+                            .setMessage("其他人会在榜单看到这个称号，可能据此推测你的 BMI 区间。身高和体重不会公开。区间变化后不再适用的称号会自动摘下。")
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("确认佩戴", (dialog, which) -> model.equip(title.id)).show();
+                });
             }
         }
     }
 
     private int icon(PersonalTitle title) {
-        return title.isWeight() ? R.drawable.ic_pixel_barbell : R.drawable.ic_pixel_crown;
+        return title.id.startsWith("bmi_") ? R.drawable.ic_person
+                : title.isWeight() || title.condition != null ? R.drawable.ic_pixel_barbell : R.drawable.ic_pixel_crown;
     }
 
     private int color(int id) { return ContextCompat.getColor(this, id); }

@@ -110,6 +110,27 @@
         </LinearLayout>
     </LinearLayout>
 
+    <LinearLayout
+        android:id="@+id/goals_button"
+        android:visibility="gone"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp" android:layout_marginTop="16dp"
+        android:orientation="vertical" android:padding="16dp" android:background="@drawable/bg_slot_done"
+        android:backgroundTint="@color/accent_soft" android:foreground="?attr/selectableItemBackground">
+        <TextView
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:text="计划模式"
+            android:drawableEnd="@drawable/ic_chevron_right" android:textColor="@color/accent"
+            android:textAppearance="@style/TextAppearance.Evolve.Title" />
+        <TextView
+            android:id="@+id/goal_summary"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+            android:textAppearance="@style/TextAppearance.Evolve.Body" />
+        <TextView
+            android:id="@+id/goal_note"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+            android:textAppearance="@style/TextAppearance.Evolve.Caption" />
+    </LinearLayout>
+
     <TextView style="@style/Evolve.SectionLabel" android:text="训练资料" />
     <LinearLayout
         android:layout_width="match_parent" android:layout_height="wrap_content"

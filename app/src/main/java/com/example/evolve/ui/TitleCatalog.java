@@ -2,6 +2,7 @@ package com.example.evolve.ui;
 
 import com.example.evolve.data.Models.Personal;
 import com.example.evolve.data.Models.PersonalTitle;
+import com.example.evolve.data.Models.TitleSeries;
 
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -15,6 +16,16 @@ final class TitleCatalog {
     final String count;
     final String goal;
     final int progress;
+
+    TitleCatalog(TitleSeries series) {
+        titles = series.titles;
+        metric = series.metric;
+        goal = series.goal;
+        progress = series.progress;
+        int available = 0;
+        for (PersonalTitle title : titles) if (title.available) available++;
+        count = "bmi".equals(series.id) ? "当前可选 " + available : "已解锁 " + available + " / " + titles.size();
+    }
 
     TitleCatalog(Personal state, boolean weight) {
         titles = weight ? state.weightTitles : state.titles;
@@ -38,6 +49,7 @@ final class TitleCatalog {
     }
 
     static String condition(PersonalTitle title) {
+        if (title.condition != null) return title.condition;
         if (title.isWeight()) {
             return "累计 " + (title.kg % 1000 == 0 ? title.kg / 1000 + " 吨" : kg(title.kg));
         }

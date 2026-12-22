@@ -1,6 +1,7 @@
 package com.example.evolve.ui;
 
 import com.example.evolve.data.Models.Personal;
+import com.example.evolve.data.Models.TitleSeries;
 import com.example.evolve.data.Models.PersonalTitle;
 
 import org.junit.Test;
@@ -8,6 +9,22 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TitleCatalogTest {
+    @Test public void bmiUsesAvailableCountAndRegionUsesServerProgress() {
+        TitleSeries group = new TitleSeries();
+        group.id = "bmi";
+        PersonalTitle item = title("薄肌小子", 0, 0);
+        item.condition = "18.5 ≤ BMI < 24";
+        group.titles.add(item);
+        assertEquals("当前可选 0", new TitleCatalog(group).count);
+        assertEquals(item.condition, TitleCatalog.condition(item));
+        group.id = "back";
+        item.available = true;
+        group.progress = 60;
+        TitleCatalog page = new TitleCatalog(group);
+        assertEquals(60, page.progress);
+        assertEquals("已解锁 1 / 1", page.count);
+    }
+
     private static PersonalTitle title(String id, int days, int kg) {
         PersonalTitle title = new PersonalTitle();
         title.id = title.name = id;

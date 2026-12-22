@@ -59,6 +59,9 @@ final class PersonalHome {
             });
         });
         b.avatarButton.setOnClickListener(v -> chooseAvatar());
+        b.goalsButton.setOnClickListener(v -> {
+            if (canEdit()) owner.startActivity(GoalsActivity.intent(context));
+        });
         b.titleButton.setOnClickListener(v -> openTitles(true));
         b.titles.setOnClickListener(v -> openTitles(false));
         b.checkIn.setOnClickListener(v -> {
@@ -110,7 +113,7 @@ final class PersonalHome {
     private void openTitles(boolean showCurrent) {
         if (!canEdit()) return;
         owner.startActivity(new Intent(context, TitlesActivity.class)
-                .putExtra(TitlesActivity.SHOW_WEIGHT, showCurrent && state.currentTitle().isWeight()));
+                .putExtra(TitlesActivity.SERIES, showCurrent ? state.activeSeries() : "days"));
     }
 
     private void chooseAvatar() {
@@ -126,6 +129,7 @@ final class PersonalHome {
         b.avatarButton.setEnabled(enabled);
         b.titleButton.setEnabled(enabled);
         b.titles.setEnabled(enabled);
+        b.goalsButton.setEnabled(enabled);
         b.checkIn.setEnabled(enabled && state != null && !state.checkedIn());
     }
 
@@ -183,6 +187,7 @@ final class PersonalHome {
                 avatars.bind(b.avatar, 0);
                 b.avatarButton.setContentDescription("选择像素头像");
                 b.titleButton.setText("称号馆");
+                b.goalsButton.setVisibility(android.view.View.GONE);
                 b.titleButton.setIconResource(R.drawable.ic_pixel_crown);
                 b.titleButton.setContentDescription(null);
                 b.streak.setText("每日签到");
@@ -200,13 +205,21 @@ final class PersonalHome {
     }
 
     private void render() {
+        Models.GoalPlan plan = state.goalPlan;
+        b.goalsButton.setVisibility(plan == null ? android.view.View.GONE : android.view.View.VISIBLE);
+        if (plan != null) {
+            b.goalSummary.setText(plan.mode == null ? "选择减脂或增强力量" : plan.summary);
+            b.goalNote.setText(!Format.isBlank(plan.reminder) ? plan.reminder
+                    : plan.mode == null ? "设定目标和周期，由教练制定周计划" : plan.note + "  ·  " + plan.progress);
+        }
         int index = PixelAvatars.index(state.avatarId);
         avatars.bind(b.avatar, index);
         b.avatarButton.setContentDescription("更换头像，当前为" + PixelAvatars.name(index));
         b.nickname.setText(state.name);
         b.nickname.setContentDescription("修改用户名，当前为" + state.name);
         b.titleButton.setText(state.currentTitle().name);
-        b.titleButton.setIconResource(state.currentTitle().isWeight()
+        b.titleButton.setIconResource("bmi".equals(state.activeSeries()) ? R.drawable.ic_person
+                : state.currentTitle().isWeight() || state.currentTitle().condition != null
                 ? R.drawable.ic_pixel_barbell : R.drawable.ic_pixel_crown);
         b.titleButton.setContentDescription("更换称号，当前为" + state.currentTitle().name);
         b.streak.setText("连续签到 " + state.streak + " 天");

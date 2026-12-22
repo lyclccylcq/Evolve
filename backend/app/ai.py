@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from time import monotonic
 
 from . import (
-    agent_execution as agent, ai_config, ai_protocol, clock, coach_actions, equipment, muscles,
+    agent_execution as agent, ai_config, ai_protocol, clock, coach_actions, equipment, goals, muscles,
     plan_constraints as rules, profile_store, services as svc, stats, training_review as review,
 )
 from .coach_actions import (
@@ -91,7 +91,11 @@ def build_context(thread: str, *, state=None) -> str:
 
     lines.append("## 用户资料\n" + (json.dumps(profile, ensure_ascii=False) or "{}"))
 
-    strength = svc.list_strength()[:20]
+    records = svc.list_strength()
+    goal = goals.status(profile, records)
+    if goal:
+        lines.append("## 计划模式\n" + goals.COACH_RULES + "\n" + json.dumps(goal, ensure_ascii=False))
+    strength = records[:20]
     if strength:
         def fmt(w, r):
             return f"{w:g}kg×{r}" if w else f"自重×{r}"
@@ -380,7 +384,9 @@ def _repair_plan(plan: agent.Plan, state, message: str, deadline: float, progres
     tool = coach_actions.REPAIR_TOOL
     request = {
         "用户要求": message, "可用器材": _venue(gear),
-        "限制": {key: profile[key] for key in ("goal", "injuries", "equipment", "session_minutes") if key in profile},
+        "限制": {key: profile[key] for key in ("goal", "injuries", "equipment", "session_minutes",
+                                              "days_per_week", "plan_mode", "plan_target_kg", "plan_deadline",
+                                              "plan_exercise", "plan_reps") if key in profile},
     }
     pending = issues
     reason = ""
@@ -479,6 +485,9 @@ def chat(thread: str, user_message: str, *, progress=_no_progress) -> dict:
             rechecked = True
 
     def run_planned(name, args):
+        if name == "set_program" and state[0] is None:
+            # 首次制定等待期间，不能覆盖其他设备上刚刚建好的周计划。
+            args["revision"] = svc.program_revision(None)
         if name == "set_day_plan":
             args["request_ns"] = request_ns
         return _run_tool(name, args)

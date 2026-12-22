@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 
-from . import clock, db, plan_constraints as rules, services as svc, training_review as facts
+from . import clock, db, goals, plan_constraints as rules, services as svc, training_review as facts
 from .coach_feedback import _focus, short_feedback
 from .review_queue import (
     POLICY_KEY, capture, digest, dumps, enqueue, enqueue_report, policy, queue_plan, queue_report,
@@ -160,7 +160,10 @@ def analyze(snapshot):
                           if snapshot['equipment_known'] else [],
                           'coaching_focus': _focus(snapshot['session'], snapshot['recent']) if snapshot['session'] else None,
                           'review_date': svc.today(), 'user_timezone': clock.zone().key}
-    resp = ai._complete([{'role': 'system', 'content': PROMPT},
+    goal = goals.status(snapshot["profile"], snapshot["strength"])
+    if goal:
+        payload["current_goal"] = goal
+    resp = ai._complete([{'role': 'system', 'content': PROMPT + (goals.COACH_RULES if goal else "")},
                          {'role': 'user', 'content': dumps(payload)}], tools=[tool],
                         tool_choice={'type': 'function', 'name': tool['name']},
                         parallel_tool_calls=False, max_output_tokens=6000, timeout=60)
@@ -253,6 +256,7 @@ def _complete(job, token, analysis):
                 if changes:
                     decision = 'confirmation_required'
                     if (snapshot['policy']['enabled'] and snapshot['policy']['auto_apply']
+                            and goals.status(current["profile"], current["strength"]).get("state", "active") == "active"
                             and analysis.decision == 'adjust' and rules.automatic(snapshot, candidate)):
                         if _apply(conn, job, snapshot, candidate, automatic=True):
                             decision = 'adjusted'

@@ -131,13 +131,16 @@ public class LeaderboardActivity extends AppCompatActivity {
             ItemLeaderboardBinding row = ItemLeaderboardBinding.inflate(getLayoutInflater(), b.entriesContainer, true);
             row.entryRank.setText(String.valueOf(entry.rank));
             row.entryName.setText(entry.name);
+            row.entryTitle.setVisibility(Format.isBlank(entry.title) ? View.GONE : View.VISIBLE);
+            row.entryTitle.setText(entry.title);
             row.entryMeta.setText(getString(R.string.leaderboard_records, entry.sessions, entry.sets));
             row.entryVolume.setText(Format.num(entry.volume));
             row.entryMe.setVisibility(entry.isMe ? View.VISIBLE : View.GONE);
             if (entry.isMe) {
                 row.getRoot().setBackgroundColor(ContextCompat.getColor(this, R.color.accent_soft));
                 b.myRank.setText(getString(R.string.leaderboard_rank_number, entry.rank));
-                b.mySummary.setText(getString(R.string.leaderboard_my_records, Format.num(entry.volume), entry.sets));
+                String records = getString(R.string.leaderboard_my_records, Format.num(entry.volume), entry.sets);
+                b.mySummary.setText(Format.isBlank(entry.title) ? records : entry.title + "  ·  " + records);
             }
         }
     }

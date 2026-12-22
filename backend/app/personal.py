@@ -4,7 +4,7 @@ import re
 import unicodedata
 from datetime import timedelta
 
-from . import clock, db, users
+from . import achievements, clock, db, goals, profile_store, review_queue, users
 
 AVATARS = ("tabby", "panda", "rabbit", "shiba", "wolf", "frog", "red_panda", "black_cat", "bear")
 # 稳定标识用于佩戴，显示名和累计天数由服务端统一提供。
@@ -64,6 +64,28 @@ def saved_name(conn) -> str | None:
     return row[0] if row else None
 
 
+def public_title(conn, tables, has_kind):
+    """榜单仅返回内置称号名，不读取他人的身体测量、资料或计划。"""
+    initial = TITLES[0][1]
+    if not has_kind or "app_setting" not in tables:
+        return initial
+    row = conn.execute("SELECT value FROM app_setting WHERE key='personal_title'").fetchone()
+    selected = row[0] if row else AUTO_WEIGHT
+    if selected in achievements.BMI_TITLES:
+        return achievements.BMI_TITLES[selected][0]
+    if selected in achievements.REGION_IDS and "exercise_muscle" in tables:
+        region, n, name = achievements.REGION_IDS[selected]
+        if achievements.region_counts(conn)[region] >= n:
+            return name
+    for key, name, threshold in TITLES:
+        if selected == key and ("daily_check_in" in tables and
+                                conn.execute("SELECT COUNT(*) FROM daily_check_in").fetchone()[0] >= threshold):
+            return name
+    kg = _total_weight_kg(conn)
+    ready = {key: name for key, name, threshold in WEIGHT_TITLES if kg >= threshold}
+    return ready.get(selected) or next(reversed(ready.values()), initial)
+
+
 def rename(name: str) -> dict:
     name = name.strip()
     if not 1 <= len(name) <= 20:
@@ -80,7 +102,7 @@ def rename(name: str) -> dict:
         return _summary(conn)
 
 
-def _summary(conn, kg: float | None = None) -> dict:
+def _summary(conn, kg: float | None = None, series=None) -> dict:
     today = clock.today()
     monday = today - timedelta(days=today.weekday())
     # 换时区后已签到的日期仍计入累计，但不会提前计入当地的连续天数。
@@ -99,17 +121,27 @@ def _summary(conn, kg: float | None = None) -> dict:
     if kg is None:
         kg = _total_weight_kg(conn)
     check_in_ids, weight_ids = _unlocked(len(days), kg)
+    profile = profile_store.get_profile(conn)
+    if series is None:
+        series = achievements.series(conn, profile)
+    plan = goals.view(conn, profile)
+    plan["has_program"] = bool(conn.execute("SELECT 1 FROM program WHERE active=1 LIMIT 1").fetchone())
+    plan["review_enabled"] = review_queue.policy(conn)["enabled"]
     selected = settings.get("personal_title", AUTO_WEIGHT)
     # 删改记录可能让手选称号暂时失效。只回退显示，保留用户的选择。
     equipped = selected
     if equipped not in check_in_ids and equipped not in weight_ids:
         equipped = weight_ids[-1] if weight_ids else check_in_ids[0]
+    # 1.35 只能解析签到和重量系列，保留其可识别的字段。
+    extra = any(t["id"] == selected and t["available"] for group in series for t in group["titles"])
+    active = selected if extra else equipped
     return {
         "name": saved_name(conn) or _default_name(), "avatar_id": avatar if avatar in AVATARS else AVATARS[0],
         # 旧版要求 title_id 必须能在签到列表里找到。
         "title_id": equipped if equipped in check_in_ids else check_in_ids[0],
         "titles": [{"id": key, "name": label, "days": n} for key, label, n in TITLES],
         "equipped_title_id": equipped, "auto_weight": selected == AUTO_WEIGHT,
+        "active_title_id": active, "title_series": series, "goal_plan": plan,
         "pinned_title_id": None if selected == AUTO_WEIGHT else selected,
         "total_weight_kg": kg,
         "weight_titles": [{"id": key, "name": label, "kg": n} for key, label, n in WEIGHT_TITLES],
@@ -137,6 +169,7 @@ def equip(avatar_id: str | None, title_id: str | None) -> dict:
     with db.connect() as conn:
         db.write_lock(conn)
         kg = _total_weight_kg(conn)
+        series = achievements.series(conn, profile_store.get_profile(conn))
         if avatar_id is not None:
             if avatar_id not in AVATARS:
                 raise ValueError("只能选择内置像素头像")
@@ -144,9 +177,10 @@ def equip(avatar_id: str | None, title_id: str | None) -> dict:
         else:
             total = conn.execute("SELECT COUNT(*) FROM daily_check_in").fetchone()[0]
             check_in_ids, weight_ids = _unlocked(total, kg)
-            if title_id != AUTO_WEIGHT and title_id not in check_in_ids and title_id not in weight_ids:
+            extra = {t["id"] for group in series for t in group["titles"] if t["available"]}
+            if title_id not in {AUTO_WEIGHT, *check_in_ids, *weight_ids, *extra}:
                 raise ValueError("该称号尚未解锁")
             key, value = "personal_title", title_id
         conn.execute("INSERT INTO app_setting(key, value) VALUES (?, ?) "
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
-        return _summary(conn, kg)
+        return _summary(conn, kg, series)

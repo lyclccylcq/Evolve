@@ -28,19 +28,21 @@ def _accounts() -> list[tuple[Path, str]]:
 
 
 def _entry(path: Path, name: str, start: str, end: str) -> dict:
-    result = {"name": name, "volume": 0.0, "sets": 0, "sessions": 0}
+    result = {"name": name, "title": personal.TITLES[0][1], "volume": 0.0, "sets": 0, "sessions": 0}
     if not path.is_file():
         return result  # 还没用过的账号不创建数据库
     try:
         # as_uri 正确转义文件名；mode=ro 确保不建表、不迁移、不改 peers 的数据。
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=3)) as conn:
             conn.row_factory = sqlite3.Row
+            conn.execute("BEGIN")
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             if "app_setting" in tables:
                 result["name"] = personal.saved_name(conn) or name
             if not {"session", "session_exercise", "set_log"} <= tables:
                 return result  # 尚未建立训练表的旧账号
             has_kind = any(r["name"] == "kind" for r in conn.execute("PRAGMA table_info(session_exercise)"))
+            result["title"] = personal.public_title(conn, tables, has_kind)
             row = conn.execute(
                 "SELECT COUNT(*) AS sets, COUNT(DISTINCT s.id) AS sessions, "
                 "COALESCE(SUM(l.weight * l.reps), 0) AS volume "

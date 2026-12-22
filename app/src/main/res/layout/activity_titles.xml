@@ -99,11 +99,41 @@
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/sign_ins" style="@style/Widget.Evolve.Chip.Choice"
                                 android:layout_width="wrap_content" android:layout_height="wrap_content"
-                                android:saveEnabled="false" android:text="签到称号" />
+                                android:saveEnabled="false" android:text="签到" />
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/weights" style="@style/Widget.Evolve.Chip.Choice"
                                 android:layout_width="wrap_content" android:layout_height="wrap_content"
-                                android:saveEnabled="false" android:text="重量称号" />
+                                android:saveEnabled="false" android:text="重量" />
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/bmi_titles" style="@style/Widget.Evolve.Chip.Choice"
+                                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                android:saveEnabled="false" android:text="BMI" />
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/region_titles" style="@style/Widget.Evolve.Chip.Choice"
+                                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                android:saveEnabled="false" android:text="部位" />
+                        </com.google.android.material.chip.ChipGroup>
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/regions"
+                            android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:visibility="gone" app:chipSpacingHorizontal="6dp"
+                            app:selectionRequired="true" app:singleSelection="true">
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/back_titles" style="@style/Widget.Evolve.Chip.Choice"
+                                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                android:saveEnabled="false" android:text="背部" />
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/upper_titles" style="@style/Widget.Evolve.Chip.Choice"
+                                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                android:saveEnabled="false" android:text="上肢" />
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/core_titles" style="@style/Widget.Evolve.Chip.Choice"
+                                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                android:saveEnabled="false" android:text="腰腹" />
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/lower_titles" style="@style/Widget.Evolve.Chip.Choice"
+                                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                android:saveEnabled="false" android:text="下肢" />
                         </com.google.android.material.chip.ChipGroup>
                     </LinearLayout>
 

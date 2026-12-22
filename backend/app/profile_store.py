@@ -1,7 +1,7 @@
 """账号内的资料、体重、器材和设置。复合更新由调用方持有写事务。"""
 import json
 
-from . import clock, equipment
+from . import achievements, clock, equipment, goals
 from .db import connect, read_snapshot
 
 
@@ -34,6 +34,7 @@ def get_profile(conn=None) -> dict:
 
 def apply_patch(conn, patch: dict) -> dict:
     profile = get_profile(conn)
+    patch = goals.prepare(profile, patch)
     for key, value in patch.items():
         if value is None or value == "":
             profile.pop(key, None)
@@ -44,13 +45,17 @@ def apply_patch(conn, patch: dict) -> dict:
         "ON CONFLICT(id) DO UPDATE SET data = excluded.data",
         (json.dumps(profile, ensure_ascii=False),),
     )
-    weight = parse_weight_kg(patch.get("weight_kg"))
+    weight = goals.measurements(patch)[2]
+    if "weight_kg" in patch and patch["weight_kg"] not in (None, "") and not weight:
+        raise ValueError("请填写有效的体重（kg）")
     if weight:
         conn.execute(
             "INSERT INTO body_weight (date, weight) VALUES (?, ?) "
             "ON CONFLICT(date) DO UPDATE SET weight = excluded.weight",
             (clock.today().isoformat(), weight),
         )
+    if set(patch) & {"weight_kg", "age", "height_cm"}:
+        achievements.release_ineligible_bmi(conn, profile)
     return profile
 
 

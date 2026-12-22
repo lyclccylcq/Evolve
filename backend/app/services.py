@@ -757,6 +757,7 @@ RESET_SCOPES = {
     "plans": ["DELETE FROM program", "DELETE FROM day_plan", "DELETE FROM diet_plan", "DELETE FROM next_target"],
     "strength": ["DELETE FROM strength"],
     "profile": ["DELETE FROM profile", "DELETE FROM body_weight", "DELETE FROM equipment_owned",
+                "DELETE FROM app_setting WHERE key='personal_title' AND value GLOB 'bmi_*'",
                 "DELETE FROM app_setting WHERE key IN ('equipment_configured', 'equipment_change')"],
 }
 

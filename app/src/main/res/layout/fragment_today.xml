@@ -53,6 +53,11 @@
                         android:layout_width="0dp" android:layout_weight="1.15" android:layout_height="162dp"
                         android:importantForAccessibility="no" android:visibility="gone" />
                 </LinearLayout>
+                <com.google.android.material.button.MaterialButton android:id="@+id/goal_reminder"
+                    style="@style/Widget.Evolve.Button.Soft" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginHorizontal="20dp"
+                    android:layout_marginTop="12dp" android:visibility="gone" android:textSize="14sp"
+                    app:icon="@drawable/ic_calendar" />
                 <com.google.android.material.button.MaterialButton android:id="@+id/plan_conflict_button"
                     style="@style/Widget.Evolve.Button.Soft" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:layout_marginHorizontal="20dp"

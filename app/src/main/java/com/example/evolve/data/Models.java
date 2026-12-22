@@ -15,6 +15,9 @@ public final class Models {
         public String avatarId;
         public String titleId;
         public String equippedTitleId;
+        public String activeTitleId;
+        public List<TitleSeries> titleSeries = new ArrayList<>();
+        public GoalPlan goalPlan;
         public String pinnedTitleId;
         public boolean autoWeight;
         public double totalWeightKg;
@@ -31,6 +34,7 @@ public final class Models {
         }
 
         public PersonalTitle currentTitle() {
+            if (activeTitleId != null) return findTitle(activeTitleId);
             // 1.34 及以前只有签到列表和 title_id。
             return findTitle(equippedTitleId == null ? titleId : equippedTitleId);
         }
@@ -43,10 +47,28 @@ public final class Models {
             if (weightTitles != null) for (PersonalTitle title : weightTitles) {
                 if (title != null && id.equals(title.id)) return title;
             }
+            if (titleSeries != null) for (TitleSeries series : titleSeries) {
+                if (series == null || series.titles == null) continue;
+                for (PersonalTitle title : series.titles) {
+                    if (title != null && id.equals(title.id)) return title;
+                }
+            }
             return null;
         }
 
+        public TitleSeries series(String id) {
+            for (TitleSeries group : titleSeries) if (group.id.equals(id)) return group;
+            return null;
+        }
+
+        public String activeSeries() {
+            PersonalTitle active = currentTitle();
+            for (TitleSeries group : titleSeries) if (group.titles.contains(active)) return group.id;
+            return active.isWeight() ? "weight" : "days";
+        }
+
         public boolean unlocked(PersonalTitle title) {
+            if (title.condition != null) return title.available;
             return title.isWeight() ? totalWeightKg >= title.kg : totalDays >= title.days;
         }
 
@@ -64,6 +86,15 @@ public final class Models {
                     || titles == null || titles.isEmpty() || weightTitles == null
                     || (!weightTitles.isEmpty() && Format.isBlank(equippedTitleId))
                     || !validTitles(titles, false) || !validTitles(weightTitles, true)) return false;
+            if (titleSeries == null) return false;
+            for (TitleSeries group : titleSeries) {
+                if (group == null || Format.isBlank(group.id) || Format.isBlank(group.name)
+                        || group.titles == null || group.titles.isEmpty()) return false;
+                for (PersonalTitle item : group.titles) {
+                    if (item == null || Format.isBlank(item.id) || Format.isBlank(item.name)
+                            || Format.isBlank(item.condition)) return false;
+                }
+            }
             PersonalTitle current = currentTitle();
             return current != null && unlocked(current);
         }
@@ -86,8 +117,25 @@ public final class Models {
         public String name;
         public int days;
         public int kg;
+        public String condition;
+        public boolean available;
 
         public boolean isWeight() { return kg > 0; }
+    }
+
+    public static class TitleSeries {
+        public String id, name, metric, goal, rule;
+        public int progress;
+        public List<PersonalTitle> titles = new ArrayList<>();
+    }
+
+    public static class GoalPlan {
+        public String mode, state, summary, progress, deadline, note;
+        public String weeks, exercise, reps, targetKg;
+        public String lastWeight, nextUpdate, reminder;
+        public int age;
+        public double heightCm, currentKg;
+        public boolean updateDue, hasProgram, reviewEnabled;
     }
 
     public static class SetLog {
@@ -175,6 +223,7 @@ public final class Models {
     }
 
     public static class Today {
+        public String goalReminder;
         /** 进行中的训练（不管哪天开始的），没有的话是最近刚完成的那次 */
         public Session session;
         public boolean hasProgram;
@@ -476,6 +525,7 @@ public final class Models {
     }
 
     public static class LeaderboardEntry {
+        public String title;
         public int rank;
         public String name;
         public double volume;

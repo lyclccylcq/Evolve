@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0044",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "BMI 与四部位称号、榜单展示、分目标计划及定期复测",
+  "objective": "称号馆按 BMI 历史和各部位训练解锁新称号，在榜单显示佩戴项。让个人资料、减脂或力量目标、周期与月度测量驱动教练的周计划和复核。",
+  "architecture": [
+    "Codex 独立实现 1.36（39）。复用 body_weight 记录、个人设置、训练日志和主肌群分类，读榜不调用模型，按账号只读，旧客户端仍能打开。",
+    "BMI 参考中国一般成人区间，仅用于娱乐。新系列必须手动佩戴，BMI 公示前明确告知，保护身体与计划数据。",
+    "沿用 profile、personal、today 接口和现有 AI 聊天及计划复核通路。结构化目标与服务端日期，30 天提醒，按用户复核设置处理已有计划。",
+    "按 minimal 选择检查，隔离测试、正式签名、核对服务器备份和回退、先后端后更新入口。"
+  ],
+  "non_goals": [
+    "不自动公开个人身体测量或详细训练，不添加强制后台通知或外部模型调用，不使用真实用户资料做测试。"
+  ],
+  "allowed_paths": [
+    "app/build.gradle.kts",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/java/com/example/evolve/ui/ChatActivity.java",
+    "app/src/main/java/com/example/evolve/ui/ChatFragment.java",
+    "app/src/main/java/com/example/evolve/ui/GoalsActivity.java",
+    "app/src/main/java/com/example/evolve/ui/GoalForm.java",
+    "app/src/main/java/com/example/evolve/ui/LeaderboardActivity.java",
+    "app/src/main/java/com/example/evolve/ui/PersonalHome.java",
+    "app/src/main/java/com/example/evolve/ui/ProfileFragment.java",
+    "app/src/main/java/com/example/evolve/ui/ProfileSheet.java",
+    "app/src/main/java/com/example/evolve/ui/TitlesActivity.java",
+    "app/src/main/java/com/example/evolve/ui/TitleCatalog.java",
+    "app/src/main/java/com/example/evolve/ui/TodayFragment.java",
+    "app/src/main/res/layout/activity_goals.xml",
+    "app/src/main/res/layout/activity_titles.xml",
+    "app/src/main/res/layout/fragment_profile.xml",
+    "app/src/main/res/layout/fragment_today.xml",
+    "app/src/main/res/layout/item_leaderboard.xml",
+    "app/src/main/res/layout/sheet_profile.xml",
+    "app/src/main/res/layout/view_personal_home.xml",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "app/src/test/java/com/example/evolve/ui/TitleCatalogTest.java",
+    "app/src/test/java/com/example/evolve/ui/GoalFormTest.java",
+    "backend/app/achievements.py",
+    "backend/app/goals.py",
+    "backend/app/profile_store.py",
+    "backend/app/personal.py",
+    "backend/app/leaderboard.py",
+    "backend/app/services.py",
+    "backend/app/training.py",
+    "backend/app/ai.py",
+    "backend/app/coach_review.py",
+    "backend/tests/test_achievements.py",
+    "backend/tests/test_goals.py",
+    "backend/tests/test_personal.py",
+    "backend/tests/test_leaderboard.py",
+    "docs/api.md",
+    "docs/verification/training-leaderboard.md",
+    "docs/ai/tasks/TASK-0044.json"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "BMI 区间和跨日变化、背部上肢腰腹下肢四组称号可查看、校验和佩戴，保留旧系列。",
+      "verification": "合成历史与区间边界、无效组、取消、账号隔离、旧版本、客户端解析测试。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "榜单显示当前称号，保留排名及隐私。",
+      "verification": "跨账号只读、旧数据、白名单字段、未授权和公开称号一致性验证。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "填写基础资料后可选减脂或增强力量并指定量化目标与期限，初次制定或复核使用最新数据。",
+      "verification": "目标合法性、服务端日期和上下文、复核快照、聊天流程与客户端表单验证。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "账号时区下定期提示更新体重，结合最新体重触发复核，尊重开关。",
+      "verification": "时间边界、相同体重确认、到期和关闭复核回归，实机入口待验收。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "BMI 不代表肌肉或体脂。体重目标和训练期限需校验。历史肌群未知不计。不可在切换账号或旋转时重复提交。"
+  ],
+  "rollback": "恢复备份模块与 1.35 更新包，撤出新增的本任务模块，保留所有用户数据。",
+  "review_budget": {
+    "max_diff_bytes": 165000
+  }
+}

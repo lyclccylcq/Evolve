@@ -59,6 +59,7 @@
         <activity android:name=".ui.ReportActivity" />
         <activity android:name=".ui.LeaderboardActivity" android:exported="false" />
         <activity android:name=".ui.TitlesActivity" android:exported="false" />
+        <activity android:name=".ui.GoalsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.RestActivity" android:exported="false" android:theme="@style/Theme.Evolve.Rest" />
         <activity android:name=".ui.PlanReviewActivity" android:exported="false" />
         <activity android:name=".ui.DayPlanActivity" android:exported="false"
