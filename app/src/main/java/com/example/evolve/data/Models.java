@@ -14,24 +14,40 @@ public final class Models {
         public String name;
         public String avatarId;
         public String titleId;
+        public String equippedTitleId;
+        public String pinnedTitleId;
+        public boolean autoWeight;
+        public double totalWeightKg;
         public String today;
         public int todayIndex;
         public boolean[] week;
         public int totalDays;
         public int streak;
         public List<PersonalTitle> titles = new ArrayList<>();
+        public List<PersonalTitle> weightTitles = new ArrayList<>();
 
         public boolean checkedIn() {
             return week[todayIndex];
         }
 
         public PersonalTitle currentTitle() {
-            if (titles != null) {
-                for (PersonalTitle title : titles) {
-                    if (title != null && title.id != null && title.id.equals(titleId)) return title;
-                }
+            // 1.34 及以前只有签到列表和 title_id。
+            return findTitle(equippedTitleId == null ? titleId : equippedTitleId);
+        }
+
+        public PersonalTitle findTitle(String id) {
+            if (id == null) return null;
+            if (titles != null) for (PersonalTitle title : titles) {
+                if (title != null && id.equals(title.id)) return title;
+            }
+            if (weightTitles != null) for (PersonalTitle title : weightTitles) {
+                if (title != null && id.equals(title.id)) return title;
             }
             return null;
+        }
+
+        public boolean unlocked(PersonalTitle title) {
+            return title.isWeight() ? totalWeightKg >= title.kg : totalDays >= title.days;
         }
 
         public PersonalTitle nextTitle() {
@@ -43,9 +59,23 @@ public final class Models {
 
         public boolean isComplete() {
             if (week == null || week.length != 7 || todayIndex < 0 || todayIndex >= 7
-                    || Format.isBlank(today) || Format.isBlank(name) || currentTitle() == null) return false;
-            for (PersonalTitle title : titles) {
-                if (title == null || Format.isBlank(title.id) || Format.isBlank(title.name)) return false;
+                    || Format.isBlank(today) || Format.isBlank(name) || totalDays < 0
+                    || !Double.isFinite(totalWeightKg) || totalWeightKg < 0
+                    || titles == null || titles.isEmpty() || weightTitles == null
+                    || (!weightTitles.isEmpty() && Format.isBlank(equippedTitleId))
+                    || !validTitles(titles, false) || !validTitles(weightTitles, true)) return false;
+            PersonalTitle current = currentTitle();
+            return current != null && unlocked(current);
+        }
+
+        private static boolean validTitles(List<PersonalTitle> items, boolean weight) {
+            int previous = -1;
+            for (PersonalTitle title : items) {
+                if (title == null || Format.isBlank(title.id) || Format.isBlank(title.name)
+                        || (weight ? title.kg <= 0 : title.kg != 0)) return false;
+                int threshold = weight ? title.kg : title.days;
+                if (threshold <= previous) return false;
+                previous = threshold;
             }
             return true;
         }
@@ -55,6 +85,9 @@ public final class Models {
         public String id;
         public String name;
         public int days;
+        public int kg;
+
+        public boolean isWeight() { return kg > 0; }
     }
 
     public static class SetLog {

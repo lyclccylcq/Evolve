@@ -49,6 +49,9 @@
 | `GET/POST/DELETE /api/chat/{thread}` | 教练文字对话与历史 |
 | `POST /api/chat/{thread}/photo` | 教练单轮照片提问 |
 | `GET/PUT /api/profile` | 身体与训练资料 |
+| `GET /api/personal` · `PUT /api/personal/name` | 查看个人主页或用 `{"name":"新名字"}` 修改当前账号显示名 |
+| `POST /api/personal/check-in` | 发送 `{}` 签到，按账号当地日期去重 |
+| `PUT /api/personal/appearance` | 每次提交一个内置 `avatar_id` 或一个 `title_id`。未解锁或未知称号返回 400 |
 | `GET/PUT/DELETE /api/strength` | 力量表现与下次目标 |
 | `GET/PUT /api/equipment` | 器材目录、预设与已选器材 |
 | `GET /api/stats` · `GET /api/stats/activity` | 按日／周／月／年统计与近一年打卡 |
@@ -58,6 +61,16 @@
 单日和周计划分别 GET 获取各自的 `revision` 与 `day`，PUT 提交同一范围的 `revision` 与修改后的完整 `day`。版本过期或当天已有训练时返回 409。每个 `day` 包含 `name`、`type`、`focus` 和有序的 `exercises`。在文字对话中，教练使用 `set_day_plan(date, day)` 单独调整日期，只有明确要求每周变更才使用 `update_program_day(day_index, day)`。两种写入不能混在同一批执行。
 
 `thread` 常用值为 `coach` 或 `session-{id}`。统计接口的 `period` 可取 `day`、`week`、`month`、`year`，`offset` 为相对周期。这里只登记接口分组，不替代完整请求及返回结构。
+
+## 个人称号（1.35）
+
+个人主页、签到、改名和外观保存均返回同一结构的账号快照。每个账号一次佩戴一个称号。
+
+- `titles` 保留原签到系列，以累计 `total_days` 对照每项的 `days`。初始称号为 `rookie`。断签不扣天数。
+- `weight_titles` 按 `kg` 从低到高排列，门槛为 1、5、10、50、100、500、1000 吨。`total_weight_kg` 汇总当前账号全部历史中每个已记录组的重量乘次数，保留两位小数。进行中和已完成的记录均计入，跳过已取消训练、拉伸及重量或次数非正的组。
+- 读取 `equipped_title_id` 获取实际佩戴项。未手选时默认 `auto_weight=true`，随总重量佩戴最高已解锁的重量称号，首档之前佩戴初始称号。
+- 提交 `{"title_id":"weight_1t"}` 等已解锁的称号即可固定佩戴，原有手选签到称号继续有效。`pinned_title_id` 保存手选项，自动模式下为 `null`。删改记录导致手选项不再达标时暂用最高可用重量称号或初始称号，恢复达标后继续佩戴原选择。提交 `{"title_id":"auto_weight"}` 恢复自动模式。资格和写入在同一事务中确认。
+- 为兼容旧客户端，响应的 `title_id` 始终对应 `titles` 中的签到称号，佩戴重量称号时该兼容字段为 `rookie`。新版客户端连接旧服务器时只展示原签到列表，按 `title_id` 读取当前称号。
 
 ## 教练与 AI 配置的错误提示
 
@@ -77,6 +90,8 @@
 HTTP 200 时仍检查 `execution_status`、`actions[].reason_code`、`changed` 和 `uncertain`。训练时长、器材等限制由具体步骤说明。自动修正遇到超时、额度或冲突时，顶层 `diagnosis` 补充本次中断原因，原计划的拒绝原因仍在回执中。部分完成和保存结果不确定时，先核对已保存内容。客户端不展示原始异常、代理响应或未经识别的错误码。
 
 ## 教练对话的实时进度
+
+1.35 的客户端把 `model` 显示为“正在等待教练回复”，把 `answer` 显示为“教练正在回复”。阶段取决于实际请求路径，校验与自动修正仍显示当前步骤和轮次。
 
 从 1.34 起，文字和照片两个教练 POST 可以发送 `Accept: text/event-stream`。请求体、鉴权、账号和时区绑定不变。未指定该请求头时仍返回原有 JSON。旧服务返回 JSON 时新版客户端直接读取结果，无须重新发送。
 

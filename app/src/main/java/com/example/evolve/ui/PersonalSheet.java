@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.view.Gravity;
 import android.view.LayoutInflater;
-import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -13,16 +12,14 @@ import android.widget.TextView;
 import androidx.core.content.ContextCompat;
 
 import com.example.evolve.R;
-import com.example.evolve.data.Models;
-import com.example.evolve.databinding.ItemPersonalTitleBinding;
 import com.example.evolve.databinding.SheetPersonalBinding;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.imageview.ShapeableImageView;
 
-/** 头像与称号均从有限选项中单选。只向外传递被点击的那一项。 */
+/** 只允许选择内置的像素头像。 */
 final class PersonalSheet {
-    interface Choice { void select(String key, String id); }
+    interface Choice { void select(String id); }
 
     private final Context context;
     private final Choice choice;
@@ -80,36 +77,14 @@ final class PersonalSheet {
                     label.setTextColor(color(R.color.accent));
                 } else {
                     String id = PixelAvatars.id(i);
-                    cell.setOnClickListener(v -> apply("avatar_id", id));
+                    cell.setOnClickListener(v -> {
+                        dismiss();
+                        choice.select(id);
+                    });
                 }
             }
         }
         dialog.show();
-    }
-
-    void titles(Models.Personal state) {
-        b.headline.setText("称号馆");
-        b.description.setText("累计签到 " + state.totalDays + " 天 · 断签也会保留已解锁的称号");
-        for (Models.PersonalTitle title : state.titles) {
-            ItemPersonalTitleBinding item = ItemPersonalTitleBinding.inflate(LayoutInflater.from(context), b.choices, true);
-            boolean current = title.id.equals(state.titleId);
-            boolean locked = title.days > state.totalDays;
-            item.name.setText(title.name);
-            item.condition.setText(title.days == 0 ? "初始称号" : "累计签到 " + title.days + " 天");
-            item.status.setText(current ? "佩戴中" : locked ? "还差 " + (title.days - state.totalDays) + " 天" : "佩戴");
-            int tint = color(locked ? R.color.ink3 : R.color.accent);
-            item.icon.setColorFilter(tint);
-            item.status.setTextColor(tint);
-            View row = item.getRoot();
-            row.setBackgroundTintList(ColorStateList.valueOf(color(current ? R.color.accent_soft : R.color.bg)));
-            if (!current && !locked) row.setOnClickListener(v -> apply("title_id", title.id));
-        }
-        dialog.show();
-    }
-
-    private void apply(String key, String id) {
-        dismiss();
-        choice.select(key, id);
     }
 
     private int color(int id) { return ContextCompat.getColor(context, id); }

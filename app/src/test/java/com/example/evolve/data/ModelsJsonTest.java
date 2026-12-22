@@ -22,6 +22,8 @@ public class ModelsJsonTest {
                 + "{\"id\":\"spark\",\"name\":\"三日火花\",\"days\":3}]}", Models.Personal.class);
         assertTrue(data.isComplete());
         assertEquals("wolf", data.avatarId);
+        assertTrue(data.weightTitles.isEmpty());
+        assertNull(data.equippedTitleId);
         assertTrue(data.checkedIn());
         assertEquals("rookie", data.currentTitle().id);
         assertEquals("spark", data.nextTitle().id);
@@ -32,6 +34,32 @@ public class ModelsJsonTest {
         data.todayIndex = 7;
         assertFalse(data.isComplete());
         assertFalse(GSON.fromJson("{}", Models.Personal.class).isComplete());
+    }
+
+    @Test public void actualTitleSpansBothSeriesButCheckInStillHasItsOwnProgress() {
+        Models.Personal data = GSON.fromJson("{\"name\":\"测试\",\"title_id\":\"rookie\","
+                + "\"today\":\"2026-12-20\",\"week\":[false,false,false,false,false,false,false],"
+                + "\"titles\":[{\"id\":\"rookie\",\"name\":\"初来乍到\"},{\"id\":\"first\",\"name\":\"第一步\",\"days\":1}],"
+                + "\"weight_titles\":[{\"id\":\"weight_1t\",\"name\":\"一吨新秀\",\"kg\":1000}],"
+                + "\"equipped_title_id\":\"weight_1t\",\"auto_weight\":true,\"total_weight_kg\":1000}",
+                Models.Personal.class);
+        assertTrue(data.isComplete());
+        assertTrue(data.autoWeight);
+        assertEquals("rookie", data.titleId);
+        assertTrue(data.currentTitle().isWeight());
+        assertEquals("一吨新秀", data.currentTitle().name);
+        assertEquals("first", data.nextTitle().id);
+        data.totalWeightKg = 999.99;
+        assertFalse(data.isComplete());
+        data.equippedTitleId = "rookie";
+        assertTrue(data.isComplete());
+        data.equippedTitleId = "unknown";
+        assertFalse(data.isComplete());
+        data.equippedTitleId = "rookie";
+        data.weightTitles.get(0).kg = 0;
+        assertFalse(data.isComplete());
+        data.weightTitles = null;
+        assertFalse(data.isComplete());
     }
 
     @Test public void venuePreviewAndStretchTimingAreOptionalAndSeparateFromThePlan() {

@@ -1,4 +1,5 @@
 """个人主页。签到与训练记录相互独立，所有读写使用当前请求的账号与时区。"""
+import math
 import re
 import unicodedata
 from datetime import timedelta
@@ -15,6 +16,33 @@ TITLES = (
     ("orbit", "月度领跑者", 30),
     ("century", "百日传奇", 100),
 )
+AUTO_WEIGHT = "auto_weight"
+WEIGHT_TITLES = (
+    ("weight_1t", "一吨新秀", 1_000),
+    ("weight_5t", "举铁新星", 5_000),
+    ("weight_10t", "十吨力士", 10_000),
+    ("weight_50t", "钢铁之躯", 50_000),
+    ("weight_100t", "百吨战将", 100_000),
+    ("weight_500t", "力撼山岳", 500_000),
+    ("weight_1000t", "千吨传奇", 1_000_000),
+)
+
+
+def _total_weight_kg(conn) -> float:
+    """与排行榜的训练量口径一致，累计当前账号全部训练历史。"""
+    total = conn.execute(
+        "SELECT COALESCE(SUM(l.weight * l.reps), 0) FROM set_log l "
+        "JOIN session_exercise e ON e.id = l.exercise_id "
+        "JOIN session s ON s.id = e.session_id "
+        "WHERE s.status != 'cancelled' AND e.kind != 'stretch' "
+        "AND l.weight > 0 AND l.reps > 0"
+    ).fetchone()[0]
+    return round(total, 2) if math.isfinite(total) else 0
+
+
+def _unlocked(days, kg):
+    return ([key for key, _, n in TITLES if days >= n],
+            [key for key, _, n in WEIGHT_TITLES if kg >= n])
 
 
 def _default_name() -> str:
@@ -52,7 +80,7 @@ def rename(name: str) -> dict:
         return _summary(conn)
 
 
-def _summary(conn) -> dict:
+def _summary(conn, kg: float | None = None) -> dict:
     today = clock.today()
     monday = today - timedelta(days=today.weekday())
     # 换时区后已签到的日期仍计入累计，但不会提前计入当地的连续天数。
@@ -68,12 +96,23 @@ def _summary(conn) -> dict:
         "SELECT key, value FROM app_setting WHERE key IN ('personal_avatar', 'personal_title')"
     ))
     avatar = settings.get("personal_avatar")
-    title = settings.get("personal_title")
-    if not any(key == title and len(days) >= threshold for key, _, threshold in TITLES):
-        title = TITLES[0][0]
+    if kg is None:
+        kg = _total_weight_kg(conn)
+    check_in_ids, weight_ids = _unlocked(len(days), kg)
+    selected = settings.get("personal_title", AUTO_WEIGHT)
+    # 删改记录可能让手选称号暂时失效。只回退显示，保留用户的选择。
+    equipped = selected
+    if equipped not in check_in_ids and equipped not in weight_ids:
+        equipped = weight_ids[-1] if weight_ids else check_in_ids[0]
     return {
         "name": saved_name(conn) or _default_name(), "avatar_id": avatar if avatar in AVATARS else AVATARS[0],
-        "title_id": title, "titles": [{"id": key, "name": label, "days": n} for key, label, n in TITLES],
+        # 旧版要求 title_id 必须能在签到列表里找到。
+        "title_id": equipped if equipped in check_in_ids else check_in_ids[0],
+        "titles": [{"id": key, "name": label, "days": n} for key, label, n in TITLES],
+        "equipped_title_id": equipped, "auto_weight": selected == AUTO_WEIGHT,
+        "pinned_title_id": None if selected == AUTO_WEIGHT else selected,
+        "total_weight_kg": kg,
+        "weight_titles": [{"id": key, "name": label, "kg": n} for key, label, n in WEIGHT_TITLES],
         "today": today.isoformat(), "today_index": today.weekday(), "week": week,
         "total_days": len(days), "streak": streak,
     }
@@ -97,15 +136,17 @@ def equip(avatar_id: str | None, title_id: str | None) -> dict:
         raise ValueError("请选择一个头像或一个称号")
     with db.connect() as conn:
         db.write_lock(conn)
+        kg = _total_weight_kg(conn)
         if avatar_id is not None:
             if avatar_id not in AVATARS:
                 raise ValueError("只能选择内置像素头像")
             key, value = "personal_avatar", avatar_id
         else:
             total = conn.execute("SELECT COUNT(*) FROM daily_check_in").fetchone()[0]
-            if not any(item == title_id and total >= days for item, _, days in TITLES):
+            check_in_ids, weight_ids = _unlocked(total, kg)
+            if title_id != AUTO_WEIGHT and title_id not in check_in_ids and title_id not in weight_ids:
                 raise ValueError("该称号尚未解锁")
             key, value = "personal_title", title_id
         conn.execute("INSERT INTO app_setting(key, value) VALUES (?, ?) "
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
-        return _summary(conn)
+        return _summary(conn, kg)
