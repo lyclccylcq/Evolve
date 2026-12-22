@@ -282,6 +282,8 @@ public final class Models {
         public boolean changed;
         /** completed / partial / failed / read_only / clarify */
         public String executionStatus;
+        /** 本次对话中断原因。可能与最初的计划校验错误不同。 */
+        public String diagnosis;
         public List<ActionReceipt> actions = new ArrayList<>();
     }
 
@@ -292,6 +294,7 @@ public final class Models {
         public String date;
         /** verified / noop / failed / unexecuted */
         public String status;
+        public String reasonCode;
         public String detail;
         /** 数据库里确实有变化（包括没完全按要求写对的） */
         public boolean changed;
@@ -547,6 +550,7 @@ public final class Models {
 
     /** Public AI status deliberately has no API-key field. */
     public static class AiConfigStatus {
+        public String diagnosis;
         public boolean configured;
         public boolean available;
         public boolean apiKeySaved;

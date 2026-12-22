@@ -59,6 +59,23 @@
 
 `thread` 常用值为 `coach` 或 `session-{id}`。统计接口的 `period` 可取 `day`、`week`、`month`、`year`，`offset` 为相对周期。这里只登记接口分组，不替代完整请求及返回结构。
 
+## 教练与 AI 配置的错误提示
+
+客户端优先识别固定的 `diagnosis`，缺少时兼容 `code`。原有错误状态和 `detail` 保持可读。AI 连接测试、配置保存、文字和照片使用相同分类。错误详情里的等待时间是手机发起请求到收到结果的总时间，不能推断模型耗时。复制按钮只复制固定错误码。
+
+| 识别依据 | 含义和处理 |
+| --- | --- |
+| HTTP 401 或 403 | 检查 Evolve 登录口令与访问权限 |
+| `ai_credentials_rejected`、`ai_invalid_provider_config` | 到 AI 设置核对密钥权限、模型和接口类型 |
+| `ai_connect_timeout`、`ai_write_timeout`、`ai_connection_failed` | 检查 Evolve 到 AI 服务的连接 |
+| `ai_timeout` | 规定时间内没有取得 AI 回复，原因可能包含生成、排队和网络等待 |
+| `ai_rate_limited`、`ai_input_too_long` | 核对服务商额度或缩短输入 |
+| `evolve_daily_limit`、`ai_test_rate_limited` | Evolve 每日额度或配置测试频率限制 |
+| `coach_server_error`、`ai_storage_unavailable` | Evolve 处理或配置存储出错，联系维护者 |
+| 无明确来源的 502、504 或手机读取超时 | 来源待确认，先核对结果，避免重复发送 |
+
+HTTP 200 时仍检查 `execution_status`、`actions[].reason_code`、`changed` 和 `uncertain`。训练时长、器材等限制由具体步骤说明。自动修正遇到超时、额度或冲突时，顶层 `diagnosis` 补充本次中断原因，原计划的拒绝原因仍在回执中。部分完成和保存结果不确定时，先核对已保存内容。客户端不展示原始异常、代理响应或未经识别的错误码。
+
 ## 教练对话的等待与重试
 
 「测试连接」只验证模型能否按要求调用测试函数，不会执行训练工具。教练对话返回 HTTP 200 表示收到了回复，保存结果需看 `execution_status`。例如模型给出了计划，但实际时长超过可用时间时，整轮可能为 `failed` 或 `partial`。

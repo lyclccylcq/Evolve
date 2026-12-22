@@ -119,7 +119,8 @@ def _conflict(_: Request, e: svc.Conflict):
 
 @api.exception_handler(ai.QuotaExceeded)
 def _quota(_: Request, e: ai.QuotaExceeded):
-    return JSONResponse({"detail": str(e)}, status_code=429)
+    return JSONResponse({"detail": str(e), "code": "evolve_daily_limit"}, status_code=429,
+                        headers={"Cache-Control": "no-store"})
 
 
 @api.exception_handler(ValueError)
@@ -131,7 +132,8 @@ def _bad_request(_: Request, e: ValueError):
 
 @api.exception_handler(ai_config.AIConfigError)
 def _ai_configuration_error(_: Request, error: ai_config.AIConfigError):
-    return JSONResponse({"detail": str(error), "code": error.code}, status_code=error.status,
+    return JSONResponse({"detail": str(error), "code": error.code, "diagnosis": error.diagnosis},
+                        status_code=error.status,
                         headers={"Cache-Control": "no-store"})
 
 

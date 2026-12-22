@@ -684,6 +684,8 @@ class PlanRepairTest(Base):
             out = ai.chat("coach", "请调整周一")
             self.assertEqual(model.call_count, 1)
             self.assertIn("额度", out["reply"])
+            self.assertEqual(out["diagnosis"], "evolve_daily_limit")
+            self.assertEqual(out["actions"][0]["reason_code"], "duration_limit")
         with mock.patch.object(ai, "monotonic", return_value=1000) as timer:
             def slow(messages, **kwargs):
                 if kwargs["tool_choice"]["name"] == "plan_actions":
@@ -695,6 +697,7 @@ class PlanRepairTest(Base):
             out = self.run_chat(slow)
         self.assertFalse(out["changed"])
         self.assertIn("超时", out["reply"])
+        self.assertEqual(out["diagnosis"], "ai_timeout")
         self.assertEqual(svc.get_active_program(), self.week)
 
     def test_concurrent_edit_during_repair_is_kept(self):

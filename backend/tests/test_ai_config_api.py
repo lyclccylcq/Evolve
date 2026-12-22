@@ -25,6 +25,29 @@ class ConfigApiTests(unittest.TestCase):
     def request(self,method,path='/api/ai/config',user='alice',body=None):
         return self.client.request(method,path,headers=self.headers(user),**({'json':body} if body is not None else {}))
 
+    def test_same_http_status_distinguishes_ai_from_server_without_raw_errors(self):
+        cases = [
+            (ai_protocol.response_timeout(), 502, "ai_connection_failed", "ai_timeout"),
+            (ai_config.AIConfigError("限流", "ai_upstream_error", 502, diagnosis="ai_rate_limited"),
+             502, "ai_upstream_error", "ai_rate_limited"),
+            (main.ai.QuotaExceeded("已达上限"), 429, "evolve_daily_limit", None),
+            (RuntimeError("sensitive-marker"), 502, "coach_server_error", None),
+        ]
+        for error, status, code, diagnosis in cases:
+            with self.subTest(code=code), mock.patch.object(main.ai, "chat", side_effect=error):
+                response = self.request("POST", "/api/chat/coach", body={"message":"sensitive-marker"})
+                self.assertEqual(response.status_code, status)
+                self.assertEqual(response.json()["code"], code)
+                self.assertEqual(response.json().get("diagnosis"), diagnosis)
+                self.assertTrue(response.json()["detail"])
+                self.assertNotIn("sensitive-marker", response.text)
+                self.assertEqual(response.headers["cache-control"], "no-store")
+
+        with mock.patch.object(ai_protocol, "probe", side_effect=ai_protocol.response_timeout()):
+            response = self.request("POST", "/api/ai/config/test", body=self.body)
+            self.assertEqual(response.json()["diagnosis"], "ai_timeout")
+            self.assertNotIn(self.body["api_key"], response.text)
+
     def test_every_configuration_operation_requires_authentication(self):
         for method,path in [('GET','/api/ai/config'),('DELETE','/api/ai/config'),('PUT','/api/ai/config'),('POST','/api/ai/config/test')]:
             self.assertEqual(self.client.request(method,path,json=self.body).status_code,401)

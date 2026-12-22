@@ -3,7 +3,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from . import (
@@ -106,7 +106,8 @@ def post_chat(thread: str, body: ChatBody) -> dict:
         raise
     except Exception as e:
         logging.warning("chat failed (%s)", type(e).__name__)
-        raise HTTPException(502, "AI 调用失败，请检查配置或稍后重试") from None
+        return JSONResponse({"code": "coach_server_error", "detail": "Evolve 处理教练请求时出错，请先核对修改结果。"},
+                            status_code=502, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/chat/{thread}/photo")
@@ -121,7 +122,8 @@ async def post_chat_photo(thread: str, request: Request) -> dict:
     except Exception as e:
         # 上游异常可能包含带图请求，不记录异常文本、堆栈或模型响应。
         logging.warning("photo chat failed (%s)", type(e).__name__)
-        raise HTTPException(502, "照片分析失败，请稍后重试") from None
+        return JSONResponse({"code": "coach_server_error", "detail": "Evolve 处理照片时出错，请稍后重试。"},
+                            status_code=502, headers={"Cache-Control": "no-store"})
 
 
 @router.delete("/chat/{thread}")
