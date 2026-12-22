@@ -163,7 +163,7 @@ class LeaderboardTest(unittest.TestCase):
                 self.assertEqual(board["my_rank"], 2)
                 mine = next(row for row in board["entries"] if row["is_me"])
                 self.assertEqual((mine["name"], mine["volume"], mine["sets"], mine["sessions"]), ("小博", 0, 0, 0))
-                self.assertEqual(set(mine), {"name", "title", "volume", "sets", "sessions", "is_me", "rank"})
+                self.assertEqual(set(mine), {"name", "title", "title_id", "avatar_id", "volume", "sets", "sessions", "is_me", "rank"})
             day = client.get("/api/leaderboard?period=day", headers=headers).json()
             self.assertEqual(day["participants"], 1)
             self.assertIsNone(day["my_rank"])
@@ -218,7 +218,8 @@ class LeaderboardTest(unittest.TestCase):
             svc.update_profile({"age": "25", "weight_kg": "96", "height_cm": "200", "goal": "private-goal"})
             personal.equip(None, "bmi_small")
         before = path.read_bytes()
-        self.assertEqual({"name": "示例", "title": "小胃袋", "volume": 0, "sets": 0,
+        self.assertEqual({"name": "示例", "title": "小胃袋", "title_id": "bmi_small",
+                          "avatar_id": "tabby", "volume": 0, "sets": 0,
                           "sessions": 0, "is_me": False, "rank": 1}, entry())
         self.assertEqual(before, path.read_bytes())
         with db_context(path):
@@ -233,6 +234,40 @@ class LeaderboardTest(unittest.TestCase):
             svc.reset("sessions")
         self.assertEqual(entry()["title"], "初来乍到")
         self.assertEqual(str(self.owner), db.current_path())
+
+    def test_display_ids_are_whitelisted_and_private_settings_never_returned(self):
+        path = self.account("one", "同名")
+        self.session(path, "2026-12-11", [(100, 10)])
+        with db_context(path):
+            personal.equip("frog", None)
+        row = leaderboard.summarize("week")["entries"][0]
+        self.assertEqual((row["avatar_id"], row["title_id"]), ("frog", "weight_1t"))
+        with db_context(path), db.connect() as conn:
+            conn.execute("UPDATE app_setting SET value='private-setting' WHERE key='personal_avatar'")
+            conn.execute("INSERT OR REPLACE INTO app_setting VALUES ('personal_title','private-setting')")
+        board = leaderboard.summarize("week")
+        self.assertEqual(board["entries"][0]["avatar_id"], "tabby")
+        self.assertNotIn("private", json.dumps(board))
+
+    def test_previous_rank_uses_path_handles_ties_and_skips_untrained_periods(self):
+        # 名称相同，上一日只有一人领先，且该成员在当前日未出现。
+        same = self.account("one", "主用户")
+        other = self.account("two", "主用户")
+        self.session(same, "2026-12-10", [(50, 2)])
+        self.session(other, "2026-12-10", [(200, 1)])
+        self.session(self.owner, "2026-12-10", [(100, 1)])
+        self.assertIsNone(leaderboard.summarize("day")["previous_rank"])
+        self.session(self.owner, "2026-12-11", [(0, 10)])
+        day = leaderboard.summarize("day")
+        self.assertEqual((day["my_rank"], day["previous_rank"]), (1, 2))
+        self.assertNotIn("_previous", json.dumps(day))
+        self.assertIsNone(leaderboard.summarize("week")["previous_rank"])
+        self.session(self.owner, "2026-12-03", [(0, 8)])
+        self.session(same, "2026-12-03", [(100, 1)])
+        self.assertEqual(leaderboard.summarize("week")["previous_rank"], 2)
+        self.assertIsNone(leaderboard.summarize("month")["previous_rank"])
+        self.session(self.owner, "2026-11-30", [(80, 5)])
+        self.assertEqual(leaderboard.summarize("month")["previous_rank"], 1)
 
     def test_calendar_boundaries_and_previous_periods(self):
         alice = self.account("alice")
@@ -317,7 +352,7 @@ class LeaderboardTest(unittest.TestCase):
             result = response.json()
             self.assertEqual(result["timezone"], "Asia/Shanghai")
             self.assertEqual(result["my_rank"], 1)
-            self.assertEqual(set(result["entries"][0]), {"name", "title", "volume", "sets", "sessions", "is_me", "rank"})
+            self.assertEqual(set(result["entries"][0]), {"name", "title", "title_id", "avatar_id", "volume", "sets", "sessions", "is_me", "rank"})
             self.assertTrue(result["entries"][0]["is_me"])
             for secret in ("private-goal", "private-exercise", "private-title", "PRIVATE-INVITE", "token_sha256", str(alice), "token-alice"):
                 self.assertNotIn(secret, response.text)

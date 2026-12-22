@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0045",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "重绘训练榜单与称号，适配 DeepSeek 教练请求和测试结果弹窗",
+  "objective": "突出头像、称号和训练成绩。让单人、多人、并列、未训练都有清晰的榜单视图。DeepSeek 在个人 AI 设置中有明确的配置示例，教练可以指定工具。",
+  "architecture": [
+    "Codex 直接实现 1.37（40）。按 minimal 检查，合并后核对主线再部署。",
+    "榜单沿用只读连接与排名算法，返回白名单内头像和称号标识、本人上期名次。Android 按已记录组数分组，金银铜按名次展示，排名相同不拆分。",
+    "榜单、称号馆、个人主页使用同一套深浅色像素徽章，BMI 仅趣味分类。",
+    "DeepSeek 仅按官方主机适配，无真实密钥或模型调用。隔离测试真实 SDK 的请求与回包，保留原验证、权限和账号隔离。",
+    "手动测试和测试并保存，通过、失败、保存待核对分别弹窗。只用本地文案和已分类报错，不回显凭据与原始响应。"
+  ],
+  "non_goals": [
+    "不擅自更换用户 AI 服务，不额外调用模型，不读取生产用户数据，不改变计分、称号资格和公开确认。"
+  ],
+  "allowed_paths": [
+    "app/build.gradle.kts",
+    "docs/api.md",
+    "docs/verification/training-leaderboard.md",
+    "docs/ai/tasks/TASK-0045.json",
+    "app/src/main/java/com/example/evolve/ui/LeaderboardActivity.java",
+    "app/src/main/java/com/example/evolve/ui/LeaderboardPresentation.java",
+    "app/src/main/java/com/example/evolve/ui/Honor.java",
+    "app/src/main/java/com/example/evolve/ui/HonorArt.java",
+    "app/src/main/java/com/example/evolve/ui/TitlesActivity.java",
+    "app/src/main/java/com/example/evolve/ui/PersonalHome.java",
+    "app/src/main/java/com/example/evolve/ui/AiSettingsActivity.java",
+    "app/src/main/java/com/example/evolve/ui/AiSettingsForm.java",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/res/layout/activity_leaderboard.xml",
+    "app/src/main/res/layout/item_leaderboard.xml",
+    "app/src/main/res/layout/item_podium.xml",
+    "app/src/main/res/layout/activity_titles.xml",
+    "app/src/main/res/layout/item_personal_title.xml",
+    "app/src/main/res/layout/view_personal_home.xml",
+    "app/src/main/res/layout/activity_ai_settings.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/main/res/values/colors.xml",
+    "app/src/main/res/values-night/colors.xml",
+    "app/src/test/java/com/example/evolve/ui/LeaderboardPresentationTest.java",
+    "app/src/test/java/com/example/evolve/ui/HonorTest.java",
+    "app/src/test/java/com/example/evolve/ui/AiSettingsFormTest.java",
+    "app/src/test/java/com/example/evolve/data/ModelsJsonTest.java",
+    "backend/app/leaderboard.py",
+    "backend/app/personal.py",
+    "backend/app/ai_protocol.py",
+    "backend/tests/test_leaderboard.py",
+    "backend/tests/test_ai_protocol.py",
+    "app/src/main/java/com/example/evolve/ui/AiTestResult.java",
+    "app/src/main/java/com/example/evolve/ui/CoachIssue.java",
+    "app/src/test/java/com/example/evolve/ui/AiTestResultTest.java"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "榜单按日周月查看，头像、称号、名次、差距与上期变化清晰，未训练可折叠。",
+      "verification": "隔离回归头像白名单、并列、未训练与自重、上期比较、个人隐私、旧数据。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "称号馆、个人主页和榜单共用有辨识度的像素徽章。",
+      "verification": "JVM 颜色等级、图案和老版本兼容，明暗主题与布局资源核对。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "DeepSeek 官方工具调用适配与安全示例。",
+      "verification": "模拟 SDK 序列化检查强制工具、普通对话、图片、旧服务和非官方主机，检查换地址时不可复用旧 Key。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "测试成功失败都有醒目独立弹窗，区分已保存、未保存、结果待核对。",
+      "verification": "结果文案与错误分类单测，含网络中断、私密信息和图片提示，实机待验。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "避免按用户昵称关联上期，避免同分额外排序、空榜发奖、BMI 自行展示、密钥跨站和修改通用接口行为。"
+  ],
+  "rollback": "恢复备份的后端模块及 1.36 更新入口，保留用户资料和训练记录。",
+  "review_budget": {
+    "max_diff_bytes": 165000
+  }
+}

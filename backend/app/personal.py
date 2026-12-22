@@ -64,26 +64,31 @@ def saved_name(conn) -> str | None:
     return row[0] if row else None
 
 
-def public_title(conn, tables, has_kind):
-    """榜单仅返回内置称号名，不读取他人的身体测量、资料或计划。"""
-    initial = TITLES[0][1]
+def public_avatar(conn) -> str:
+    row = conn.execute("SELECT value FROM app_setting WHERE key='personal_avatar'").fetchone()
+    return row[0] if row and row[0] in AVATARS else AVATARS[0]
+
+
+def public_title(conn, tables, has_kind) -> tuple[str, str]:
+    """只返回已佩戴的内置称号编号和名称，不读取他人的身体测量、资料或计划。"""
+    initial = TITLES[0][:2]
     if not has_kind or "app_setting" not in tables:
         return initial
     row = conn.execute("SELECT value FROM app_setting WHERE key='personal_title'").fetchone()
     selected = row[0] if row else AUTO_WEIGHT
     if selected in achievements.BMI_TITLES:
-        return achievements.BMI_TITLES[selected][0]
+        return selected, achievements.BMI_TITLES[selected][0]
     if selected in achievements.REGION_IDS and "exercise_muscle" in tables:
         region, n, name = achievements.REGION_IDS[selected]
         if achievements.region_counts(conn)[region] >= n:
-            return name
+            return selected, name
     for key, name, threshold in TITLES:
         if selected == key and ("daily_check_in" in tables and
                                 conn.execute("SELECT COUNT(*) FROM daily_check_in").fetchone()[0] >= threshold):
-            return name
+            return key, name
     kg = _total_weight_kg(conn)
     ready = {key: name for key, name, threshold in WEIGHT_TITLES if kg >= threshold}
-    return ready.get(selected) or next(reversed(ready.values()), initial)
+    return (selected, ready[selected]) if selected in ready else next(reversed(ready.items()), initial)
 
 
 def rename(name: str) -> dict:

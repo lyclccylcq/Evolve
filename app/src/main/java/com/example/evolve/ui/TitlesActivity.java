@@ -1,7 +1,6 @@
 package com.example.evolve.ui;
 
 import android.app.Application;
-import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Toast;
@@ -35,6 +34,7 @@ public final class TitlesActivity extends AppCompatActivity {
     static final String SERIES = "title_series";
     private ActivityTitlesBinding b;
     private TitleState model;
+    private final PixelAvatars avatars = new PixelAvatars();
     private String series;
     private String region;
 
@@ -127,11 +127,16 @@ public final class TitlesActivity extends AppCompatActivity {
             String message = data.autoWeight ? "已开启自动升级" : "已固定佩戴「" + active.name + "」";
             Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
         }
-        b.activeIcon.setImageResource(icon(active));
+        Honor equipped = Honor.of(active.id);
+        int ink = HonorArt.ink(b.activeTitle, equipped);
+        b.equippedPanel.setBackground(HonorArt.tile(b.equippedPanel, ink, 18, .16f, .34f));
+        b.activeTitle.setTextColor(ink);
+        HonorArt.emblem(b.activeIcon, equipped, true);
+        avatars.bind(b.equippedAvatar, PixelAvatars.index(data.avatarId));
         b.activeTitle.setText(active.name);
         TitleSeries activeGroup = data.series(data.activeSeries());
         String activeLabel = activeGroup != null ? activeGroup.name : active.isWeight() ? "重量" : "签到";
-        b.mode.setText(model.saving ? "正在保存…" : "当前佩戴  ·  " + activeLabel + "称号");
+        b.mode.setText(model.saving ? "正在保存…" : "已佩戴  ·  " + activeLabel + "  ·  " + equipped.grade.label);
 
         boolean showWeight = "weight".equals(series) && hasWeights;
         TitleSeries extra = data.series(series);
@@ -154,17 +159,18 @@ public final class TitlesActivity extends AppCompatActivity {
             boolean unlocked = data.unlocked(title);
             boolean fallback = current && data.pinnedTitleId != null && !title.id.equals(data.pinnedTitleId);
             String action = fallback ? "固定" : current ? "佩戴中" : unlocked ? "佩戴" : bmi ? "不适用" : "未解锁";
+            Honor honor = Honor.of(title.id);
             item.name.setText(title.name);
-            item.condition.setText(TitleCatalog.condition(title));
+            item.condition.setText(honor.grade.label + " · " + TitleCatalog.condition(title));
             item.status.setText(action);
-            item.icon.setImageResource(icon(title));
-            int tint = color(unlocked ? R.color.accent : R.color.ink3);
-            item.icon.setColorFilter(tint);
-            item.status.setTextColor(tint);
-            item.name.setTextColor(color(unlocked ? R.color.ink : R.color.ink3));
+            HonorArt.emblem(item.icon, honor, unlocked);
+            int tint = HonorArt.ink(item.name, honor);
+            item.name.setTextColor(unlocked ? tint : color(R.color.ink3));
+            item.status.setTextColor(color(unlocked ? R.color.ink : R.color.ink3));
+            if (unlocked) item.status.setBackground(HonorArt.tile(item.status, tint, 9, .16f, .35f));
             View row = item.getRoot();
             row.setSelected(current);
-            row.setBackgroundTintList(ColorStateList.valueOf(color(current ? R.color.accent_soft : R.color.card)));
+            row.setBackground(HonorArt.tile(row, tint, 14, current ? .12f : 0, current ? .7f : 0));
             row.setContentDescription(title.name + "，" + item.condition.getText() + "，" + action);
             if (unlocked && (!current || fallback) && !model.saving) {
                 row.setForeground(getDrawable(android.R.drawable.list_selector_background));
@@ -181,11 +187,6 @@ public final class TitlesActivity extends AppCompatActivity {
                 });
             }
         }
-    }
-
-    private int icon(PersonalTitle title) {
-        return title.id.startsWith("bmi_") ? R.drawable.ic_person
-                : title.isWeight() || title.condition != null ? R.drawable.ic_pixel_barbell : R.drawable.ic_pixel_crown;
     }
 
     private int color(int id) { return ContextCompat.getColor(this, id); }

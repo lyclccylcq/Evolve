@@ -34,6 +34,74 @@ class ProtocolTests(unittest.TestCase):
             response=protocol.complete(config,messages or [{'role':'user','content':'synthetic'}],**kwargs)
         return response,captured[0]
 
+    def test_deepseek_probe_and_real_coach_flow_over_mock_transport(self):
+        from .support import WEEK, ai, fresh_db, plan, svc
+        fresh_db()
+        config = ai_config.Config(ai_config.normalize_url("https://API.DEEPSEEK.COM:443"), "deepseek-flash",
+                                  "chat_completions", "synthetic", True)
+        ai_config.save(config)
+        create = plan("mutate", [{"tool": "set_program", "long_term": True, "summary": "制定周计划",
+                                  "args": {"name": "模拟周计划", "description": "测试", "days": WEEK}}])
+        read = plan("read_only")
+        replies = iter([
+            chat_response("", [function("evolve_connection_check")]),
+            chat_response("", [function("plan_actions", args=read.output[-1].arguments)]),
+            chat_response("可以先从热身开始。"),
+            chat_response("", [function("plan_actions", args=create.output[-1].arguments)]),
+        ])
+        requests = []
+
+        def serve(req):
+            body = json.loads(req.content)
+            requests.append((str(req.url), body))
+            if body.get("thinking") != {"type": "disabled"}:
+                return httpx.Response(400, json={"error": {"message": "unsupported tool_choice"}})
+            return httpx.Response(200, json=next(replies))
+
+        with mock.patch.object(protocol, "http_client", side_effect=lambda _: httpx.Client(
+                transport=httpx.MockTransport(serve), trust_env=False)):
+            self.assertTrue(protocol.probe(config)["ok"])
+            self.assertFalse(ai.chat("coach", "该怎么热身？")["changed"])
+            self.assertTrue(ai.chat("coach", "制定并保存以后每周执行的七天周计划。")["changed"])
+        self.assertEqual("模拟周计划", svc.get_active_program()["name"])
+        self.assertEqual(len(requests), 4)
+        for url, body in requests:
+            self.assertEqual(url, "https://api.deepseek.com/chat/completions")
+            self.assertEqual(body["model"], "deepseek-flash")
+            self.assertNotIn("parallel_tool_calls", body)
+        probe, read_call, answer, write_call = [body for _, body in requests]
+        self.assertEqual(probe["messages"][0]["content"][-1]["type"], "image_url")
+        self.assertEqual(probe["tool_choice"]["function"]["name"], "evolve_connection_check")
+        self.assertEqual(read_call["tool_choice"]["function"]["name"], "plan_actions")
+        self.assertEqual(write_call["tool_choice"], read_call["tool_choice"])
+        self.assertEqual(answer["tool_choice"], "auto")
+        self.assertTrue(any(m.get("tool_call_id") == "call-synthetic" for m in answer["messages"]))
+
+    def test_official_deepseek_dialects_and_compatible_gateways_stay_separate(self):
+        tool = {"type": "function", "name": "check", "parameters": {"type": "object"}}
+        options = dict(tools=[tool], tool_choice={"type": "function", "name": "check"}, parallel_tool_calls=False)
+        cfg = ai_config.Config("https://api.deepseek.com/", "deepseek-v4-pro", "responses", "synthetic")
+        reply = {"id": "resp-1", "object": "response", "created_at": 1, "status": "completed",
+                 "model": cfg.model, "output": []}
+        _, (url, _, body) = self.execute(cfg, reply, **options)
+        self.assertEqual(url, cfg.base_url + "responses")
+        self.assertEqual(body["reasoning"], {"effort": "none"})
+        self.assertFalse(body["store"])
+        self.assertNotIn("include", body)
+        self.assertNotIn("thinking", body)
+        self.assertNotIn("parallel_tool_calls", body)
+        for host in ("api.deepseek.com", "api.deepseek.com.example.org", "example.org"):
+            cfg = ai_config.Config("https://" + host + "/v1/", "deepseek-flash", "chat_completions", "synthetic")
+            _, (_, _, body) = self.execute(cfg, chat_response(), **options)
+            if host == "api.deepseek.com":
+                self.assertEqual(body["thinking"], {"type": "disabled"})
+                self.assertNotIn("parallel_tool_calls", body)
+            else:
+                self.assertNotIn("thinking", body)
+                self.assertFalse(body["parallel_tool_calls"])
+            _, (_, _, plain) = self.execute(cfg, chat_response())
+            self.assertNotIn("thinking", plain)
+
     def test_chat_uses_personal_endpoint_key_and_model_with_standard_tool_shape(self):
         tool={'type':'function','name':'check','parameters':{'type':'object'},'strict':True}
         result,(url,headers,body)=self.execute(self.config(),chat_response('',[function()]),tools=[tool],

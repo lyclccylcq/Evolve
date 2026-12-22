@@ -6,6 +6,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import httpx
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
@@ -148,10 +149,20 @@ def complete(config, messages, **kwargs):
     started = time.monotonic()
     try:
         with create_client(config) as client:
-            if config.protocol == "responses":
-                return client.responses.create(model=config.model, input=messages, store=False,
-                                                include=["reasoning.encrypted_content"], **kwargs)
             options = dict(kwargs)
+            # DeepSeek 默认开启思考，指定工具会报 400。工具上下文含前一轮记录，
+            # 从规划到查询、修正和复核统一关闭思考，不存储或补造历史推理。
+            official = urlsplit(config.base_url).netloc == "api.deepseek.com"
+            if official and options.get("tools"):
+                options.pop("parallel_tool_calls", None)
+                if config.protocol == "responses":
+                    options["reasoning"] = {"effort": "none"}
+                else:
+                    options["extra_body"] = {"thinking": {"type": "disabled"}}
+            if config.protocol == "responses":
+                if not official:
+                    options["include"] = ["reasoning.encrypted_content"]
+                return client.responses.create(model=config.model, input=messages, store=False, **options)
             if "max_output_tokens" in options:
                 options["max_tokens"] = options.pop("max_output_tokens")
             if "tools" in options:

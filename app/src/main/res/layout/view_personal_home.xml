@@ -15,8 +15,10 @@
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/identity"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginStart="20dp" android:layout_marginEnd="20dp" android:layout_marginTop="12dp"
+        android:layout_marginStart="20dp" android:layout_marginEnd="20dp" android:layout_marginTop="8dp"
+        android:paddingStart="16dp" android:paddingEnd="14dp" android:paddingTop="10dp" android:paddingBottom="12dp"
         android:gravity="center_vertical" android:orientation="horizontal">
         <FrameLayout
             android:id="@+id/avatar_button"
@@ -46,10 +48,11 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/title_button" style="@style/Widget.Evolve.Button.Text.Header"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:enabled="false" android:insetTop="6dp" android:insetBottom="6dp"
+                android:enabled="false" android:insetTop="7dp" android:insetBottom="7dp"
                 android:paddingStart="12dp" android:paddingEnd="12dp" android:text="称号馆" android:textStyle="bold"
                 android:textColor="@color/accent" app:backgroundTint="@color/accent_soft"
-                app:cornerRadius="9dp" app:icon="@drawable/ic_pixel_crown" app:iconTint="@color/accent" />
+                app:cornerRadius="9dp" app:icon="@drawable/ic_pixel_crown" app:iconTint="@color/accent"
+                android:textSize="14sp" />
         </LinearLayout>
     </LinearLayout>
 

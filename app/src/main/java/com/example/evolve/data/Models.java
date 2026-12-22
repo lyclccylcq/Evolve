@@ -521,10 +521,13 @@ public final class Models {
         public String timezone;
         public int participants;
         public Integer myRank;
+        public Integer previousRank;
         public List<LeaderboardEntry> entries = new ArrayList<>();
     }
 
     public static class LeaderboardEntry {
+        public String avatarId;
+        public String titleId;
         public String title;
         public int rank;
         public String name;

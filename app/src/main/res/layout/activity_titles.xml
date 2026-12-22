@@ -53,27 +53,31 @@
 
                     <LinearLayout
                         android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:background="@drawable/bg_training_target"
+                        android:id="@+id/equipped_panel"
                         android:gravity="center_vertical" android:orientation="horizontal" android:padding="18dp">
                         <ImageView
                             android:id="@+id/active_icon"
-                            android:layout_width="48dp" android:layout_height="48dp"
+                            android:layout_width="52dp" android:layout_height="52dp" android:padding="10dp"
                             android:contentDescription="@null" />
                         <LinearLayout
                             android:layout_width="0dp" android:layout_height="wrap_content"
-                            android:layout_marginStart="16dp" android:layout_weight="1" android:orientation="vertical">
+                            android:layout_marginStart="12dp" android:layout_weight="1" android:orientation="vertical">
                             <TextView
                                 android:id="@+id/mode"
                                 android:layout_width="match_parent" android:layout_height="wrap_content"
                                 android:textAppearance="@style/TextAppearance.Evolve.Label"
-                                android:textColor="@color/training_panel_secondary" />
+                                android:textColor="@color/ink2" />
                             <TextView
                                 android:id="@+id/active_title"
                                 android:layout_width="match_parent" android:layout_height="wrap_content"
                                 android:layout_marginTop="3dp" android:accessibilityLiveRegion="polite"
                                 android:textAppearance="@style/TextAppearance.Evolve.Title"
-                                android:textColor="@color/training_panel_ink" android:textSize="24sp" />
+                                android:textColor="@color/ink" android:textSize="22sp" />
                         </LinearLayout>
+                        <com.google.android.material.imageview.ShapeableImageView
+                            android:id="@+id/equipped_avatar" android:layout_width="48dp" android:layout_height="48dp"
+                            android:layout_marginStart="6dp" android:contentDescription="@null"
+                            app:shapeAppearanceOverlay="@style/ShapeAppearance.Evolve.Avatar" />
                     </LinearLayout>
 
                     <LinearLayout

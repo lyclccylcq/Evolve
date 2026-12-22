@@ -8,6 +8,10 @@ import java.util.Locale;
 public final class AiSettingsForm {
     private AiSettingsForm() {}
 
+    static Models.AiConfigRequest deepSeekExample() {
+        return request("https://api.deepseek.com", "deepseek-flash", "", true, false);
+    }
+
     public static String endpoint(String value) {
         try {
             URI uri = new URI(value.trim());
