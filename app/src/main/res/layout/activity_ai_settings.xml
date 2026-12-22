@@ -18,6 +18,10 @@
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
                 android:text="API Key 按账号加密保存在 Evolve 服务器，不回显、不保存在手机。使用时，必要的训练、身体资料、对话或照片会发送到你配置的 AI 服务；后台报告与计划复核也使用它。费用由该服务商按你的 API 账户计费。"
                 android:lineSpacingExtra="3dp" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/deep_seek_example" style="@style/Widget.Evolve.Button.Soft"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:text="DeepSeek 配置示例" />
             <TextView android:id="@+id/status_text" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="20dp" android:accessibilityLiveRegion="polite"
                 android:text="正在读取配置…" android:textAppearance="@style/TextAppearance.Evolve.Secondary" />

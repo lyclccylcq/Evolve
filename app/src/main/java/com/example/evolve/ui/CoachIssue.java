@@ -37,6 +37,10 @@ final class CoachIssue {
         return title + "\n" + advice + "\n错误码 " + code;
     }
 
+    boolean rejectedBeforeSave() {
+        return NONE.equals(result);
+    }
+
     boolean offerSettings() {
         return code.startsWith("AI_") && !code.equals("AI_STORAGE_UNAVAILABLE");
     }

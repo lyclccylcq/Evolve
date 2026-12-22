@@ -36,4 +36,13 @@
     <color name="heat_4">#3D5C35</color>
     <color name="body_muscle">#DADFD9</color>
     <color name="body_inert">#EAEBE7</color>
+    <color name="honor_basic">#4E5F64</color>
+    <color name="honor_mint">#166347</color>
+    <color name="honor_blue">#185892</color>
+    <color name="honor_violet">#61399B</color>
+    <color name="honor_gold">#794B00</color>
+    <color name="honor_rose">#9F2851</color>
+    <color name="honor_jade">#066363</color>
+    <color name="honor_silver">#495A72</color>
+    <color name="honor_bronze">#874422</color>
 </resources>

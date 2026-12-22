@@ -186,7 +186,8 @@ final class PersonalHome {
                 b.nickname.setContentDescription(null);
                 avatars.bind(b.avatar, 0);
                 b.avatarButton.setContentDescription("选择像素头像");
-                b.titleButton.setText("称号馆");
+                b.identity.setBackground(null);
+                HonorArt.label(b.titleButton, Honor.of(null), "称号馆");
                 b.goalsButton.setVisibility(android.view.View.GONE);
                 b.titleButton.setIconResource(R.drawable.ic_pixel_crown);
                 b.titleButton.setContentDescription(null);
@@ -217,11 +218,10 @@ final class PersonalHome {
         b.avatarButton.setContentDescription("更换头像，当前为" + PixelAvatars.name(index));
         b.nickname.setText(state.name);
         b.nickname.setContentDescription("修改用户名，当前为" + state.name);
-        b.titleButton.setText(state.currentTitle().name);
-        b.titleButton.setIconResource("bmi".equals(state.activeSeries()) ? R.drawable.ic_person
-                : state.currentTitle().isWeight() || state.currentTitle().condition != null
-                ? R.drawable.ic_pixel_barbell : R.drawable.ic_pixel_crown);
-        b.titleButton.setContentDescription("更换称号，当前为" + state.currentTitle().name);
+        Honor active = Honor.of(state.currentTitle().id);
+        b.identity.setBackground(HonorArt.tile(b.identity, HonorArt.ink(b.identity, active), 18, .12f, .18f));
+        HonorArt.label(b.titleButton, active, state.currentTitle().name);
+        b.titleButton.setContentDescription("更换称号，当前为" + active.grade.label + "称号" + state.currentTitle().name);
         b.streak.setText("连续签到 " + state.streak + " 天");
         b.total.setText("累计签到 " + state.totalDays + " 天");
         boolean checked = state.checkedIn();

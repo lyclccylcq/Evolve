@@ -18,17 +18,9 @@
     <string name="leaderboard_next">下一期</string>
     <string name="leaderboard_loading">正在加载榜单…</string>
     <string name="leaderboard_retry">重试</string>
-    <string name="leaderboard_mine">我的排名</string>
-    <string name="leaderboard_unranked">暂未上榜</string>
-    <string name="leaderboard_unranked_hint">本期记录训练组后即可上榜</string>
-    <string name="leaderboard_rank_number">第 %1$d 名</string>
-    <string name="leaderboard_people">%1$s · %2$d 人上榜</string>
-    <string name="leaderboard_records">%1$d 次训练 · %2$d 组</string>
-    <string name="leaderboard_my_records">%1$s kg · %2$d 组</string>
     <string name="leaderboard_me">我</string>
-    <string name="leaderboard_unit">kg</string>
     <string name="leaderboard_empty">本期还没有训练记录</string>
-    <string name="leaderboard_rules">按已记录各组的重量 × 次数累计（kg），同容量并列。周／月榜包含未训练用户（0 kg），日榜仅显示所选日期记过组的用户；自重与计时项目不折算重量。</string>
+    <string name="leaderboard_rules">训练容量是各组重量 × 次数的总和。同容量并列，自重和计时训练不折算重量。\n\n日榜只列出记过组的人。周榜和月榜也包含未训练成员，展开可查看。领奖台展示有正容量的前三名，遇到并列时改用同级奖牌。\n\n两期都记录过训练组时，显示与上一期的排名变化。头像和称号展示当前佩戴项，重量称号按历史总量解锁。</string>
     <string name="leaderboard_timezone">%1$s · 按训练日期统计</string>
     <string name="leaderboard_incomplete">榜单数据不完整，请重试</string>
 

@@ -5,6 +5,17 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class AiSettingsFormTest {
+    @Test public void deepSeekExampleCannotTransferAnExistingProviderKey() {
+        Models.AiConfigRequest form = AiSettingsForm.deepSeekExample();
+        assertEquals("https://api.deepseek.com/", form.baseUrl);
+        assertEquals("chat_completions", form.protocol);
+        assertEquals("deepseek-flash", form.model);
+        assertNull(form.apiKey);
+        assertFalse(form.vision);
+        assertNotNull(AiSettingsForm.error(form.baseUrl, form.model, "", true, "https://example.org/"));
+        assertNull(AiSettingsForm.error(form.baseUrl, form.model, "", true, "https://api.deepseek.com"));
+    }
+
     @Test public void apiRootNormalizesHttpsHostPortAndTrailingSlash() {
         assertEquals("https://api.example.com/v1/", AiSettingsForm.endpoint("https://API.EXAMPLE.COM:443/v1"));
         assertEquals("https://api.example.com/", AiSettingsForm.endpoint("https://api.example.com"));

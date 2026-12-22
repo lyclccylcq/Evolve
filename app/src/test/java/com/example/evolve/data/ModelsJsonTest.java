@@ -122,6 +122,14 @@ public class ModelsJsonTest {
                 Models.Leaderboard.class);
         assertNull(empty.myRank);
         assertTrue(empty.entries.isEmpty());
+        assertNull(board.entries.get(0).avatarId);
+        Models.Leaderboard current = GSON.fromJson(
+                "{\"previous_rank\":3,\"entries\":[{\"avatar_id\":\"frog\",\"title_id\":\"back_500\",\"title\":\"鬼背\"}]}",
+                Models.Leaderboard.class);
+        assertEquals(Integer.valueOf(3), current.previousRank);
+        assertEquals("frog", current.entries.get(0).avatarId);
+        assertEquals("back_500", current.entries.get(0).titleId);
+        assertEquals("鬼背", current.entries.get(0).title);
     }
 
     @Test public void shortReportAndHostReviewFieldsParse() {
