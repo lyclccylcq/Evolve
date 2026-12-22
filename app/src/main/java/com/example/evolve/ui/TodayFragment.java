@@ -39,6 +39,8 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.Calendar;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * 训练页。显示进行中的这次训练（不管哪天开始的，夜里练过零点也还是同一次），
@@ -49,6 +51,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     private ExerciseAdapter adapter;
     private Models.Today today;
     private final LatestRequest todayRequest = new LatestRequest();
+    private final LatestRequest versionRequest = new LatestRequest();
     private final LatestRequest programRequest = new LatestRequest();
     private long promptedFinishFor = -1;
     private long focusSessionId = -1;
@@ -116,6 +119,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
         b.finishButton.setOnClickListener(v -> confirmFinish());
         b.programButton.setOnClickListener(v -> showProgram());
         b.weekPlanButton.setOnClickListener(v -> showProgram());
+        b.planVersions.setOnClickListener(v -> showVersions());
         b.todayDetails.setOnClickListener(v -> {
             if (today != null) startActivity(DayPlanActivity.forDate(requireContext(), todayDate()));
         });
@@ -164,6 +168,7 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     public void onDestroyView() {
         todayRequest.cancel();
         programRequest.cancel();
+        versionRequest.cancel();
         WorkoutTimer.get().removeListener(this);
         b.restTime.stop();
         b = null;
@@ -588,6 +593,69 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     }
 
     /** 一周计划：周一到周日，今天标出来 */
+    private void showVersions() {
+        if (!ApiClient.isConfigured(requireContext())) return;
+        String account = ApiClient.accountKey(requireContext());
+        versionRequest.enqueue(api().planHistory(), new ApiCallback<List<Models.PlanVersion>>(this) {
+            @Override public void onSuccess(List<Models.PlanVersion> versions) {
+                if (versions == null || versions.isEmpty()) {
+                    new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.training_versions)
+                            .setMessage(R.string.training_no_versions).setPositiveButton("知道了", null).show();
+                    return;
+                }
+                Models.PlanVersion latest = versions.get(0);
+                MaterialAlertDialogBuilder history = new MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.training_versions)
+                        .setMessage(latest.time + "  ·  " + latest.source + "\n" + latest.label
+                                + "\n\n撤销后\n" + latest.details + "\n\n保留已记录的训练和取消状态。")
+                        .setNegativeButton("关闭", null)
+                        .setPositiveButton(R.string.training_undo, (d, w) -> {
+                            if (!sameVersionPage(account)) return;
+                            new MaterialAlertDialogBuilder(requireContext()).setTitle("恢复修改前的计划？")
+                                    .setMessage(latest.details + "\n\n只撤销这一次修改，无需调用 AI。")
+                                    .setNegativeButton("取消", null)
+                                    .setPositiveButton("确认恢复", (confirm, which) -> undoVersion(account, latest))
+                                    .show();
+                        });
+                if (versions.size() > 1) {
+                    history.setNeutralButton("更早记录", (d, w) -> {
+                        if (!sameVersionPage(account)) return;
+                        StringBuilder list = new StringBuilder("按时间从近到远逐次撤销，先恢复最近一次修改。");
+                        for (Models.PlanVersion version : versions.subList(1, versions.size())) {
+                            list.append("\n\n").append(version.time).append("  ·  ").append(version.source)
+                                    .append("\n").append(version.label);
+                        }
+                        new MaterialAlertDialogBuilder(requireContext()).setTitle("更早记录").setMessage(list)
+                                .setPositiveButton("返回", (a, i) -> { if (sameVersionPage(account)) showVersions(); })
+                                .show();
+                    });
+                }
+                history.show();
+            }
+        });
+    }
+
+    private boolean sameVersionPage(String account) {
+        return b != null && isAdded() && account.equals(ApiClient.accountKey(requireContext()));
+    }
+
+    private void undoVersion(String account, Models.PlanVersion version) {
+        if (!sameVersionPage(account) || !b.planVersions.isEnabled()) return;
+        b.planVersions.setEnabled(false);
+        api().undoPlan(Collections.singletonMap("revision", version.revision))
+                .enqueue(new ApiCallback<Models.PlanUndo>(this) {
+                    @Override public void onFinally() {
+                        b.planVersions.setEnabled(true);
+                        refresh();
+                    }
+
+                    @Override public void onSuccess(Models.PlanUndo result) {
+                        String message = result != null && result.changed ? result.message : "请刷新后核对计划";
+                        Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
     private void showProgram() {
         programRequest.enqueue(api().program(), new ApiCallback<Models.ProgramResponse>(this) {
             @Override

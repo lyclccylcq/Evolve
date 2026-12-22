@@ -27,6 +27,9 @@
     <!-- Training/rest concept 03 -->
     <string name="training_page">训练</string>
     <string name="training_week">周计划</string>
+    <string name="training_versions">计划版本</string>
+    <string name="training_undo">撤销这次修改</string>
+    <string name="training_no_versions">还没有可撤销的修改。手动保存或教练修改计划后，这里会保留最近 10 次变更。</string>
     <string name="training_today_exercises">今日动作</string>
     <string name="training_today_plan">今日安排</string>
     <string name="training_view_week">查看周计划</string>

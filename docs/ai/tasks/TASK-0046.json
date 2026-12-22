@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0046",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "训练计划快照与撤销，更新下载进度、续传和重连",
+  "objective": "一次操作修改多天可一次撤销，明确恢复原计划时跳过模型。弱网下载可见速度、剩余时间和重连状态并保留断点。",
+  "architecture": [
+    "Codex 直接实现 1.38（41），独立副本，按 minimal 选择验收并核对正式签名和发布顺序。",
+    "同一账号内计划变更与快照同事务，按修改批次撤销，校验当前版本，兼容复评撤销。",
+    "Android 复用更新地址，限定安装包的超时，按摘要续传，完整校验后安装。"
+  ],
+  "non_goals": [
+    "不接入 CDN，不修改 AI 模型参数，不在产品中加入远程删除账号入口，运维操作与代码交付隔离。"
+  ],
+  "allowed_paths": [
+    "app/build.gradle.kts",
+    "app/src/main/java/com/example/evolve/ui/TodayFragment.java",
+    "app/src/main/java/com/example/evolve/ui/Updater.java",
+    "app/src/main/java/com/example/evolve/ui/UpdateDownload.java",
+    "app/src/main/java/com/example/evolve/data/Api.java",
+    "app/src/main/java/com/example/evolve/data/ApiClient.java",
+    "app/src/main/java/com/example/evolve/data/Models.java",
+    "app/src/main/res/layout/dialog_download.xml",
+    "app/src/main/res/layout/fragment_today.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/com/example/evolve/ui/UpdateDownloadTest.java",
+    "app/src/test/java/com/example/evolve/data/ApiContractTest.java",
+    "backend/app/ai.py",
+    "backend/app/coach_review.py",
+    "backend/app/db.py",
+    "backend/app/plan_history.py",
+    "backend/app/services.py",
+    "backend/app/training_api.py",
+    "backend/tests/test_plan_history.py",
+    "docs/api.md",
+    "docs/verification/plan-undo-update.md",
+    "docs/ai/tasks/TASK-0046.json"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "手工、教练和复评的计划变更可以撤销，不影响其他账号与实际训练。",
+      "verification": "隔离测试覆盖多日、周模板、过期、回退、冲突、清除和身份隔离。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "训练页可确认撤销，明确恢复原计划的对话无需再次生成。",
+      "verification": "模拟工具和无模型调用断言，客户端接口契约和构建。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "显示下载速度、预计时间，断流重试，可从已下载位置继续。",
+      "verification": "JVM 测试 206、200、416、超时、暂停、版本和完整性校验，正式入口分段复验。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "避免旧请求覆盖新计划、跨账号撤销、恢复已开始训练、追加错误文件及并发下载。"
+  ],
+  "rollback": "恢复 1.37 版本入口和后端模块，保留新增表，不恢复或改写用户数据库。",
+  "review_budget": {
+    "max_diff_bytes": 155000
+  }
+}

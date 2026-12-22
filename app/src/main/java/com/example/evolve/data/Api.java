@@ -8,6 +8,8 @@ import retrofit2.Call;
 import retrofit2.http.Body;
 import retrofit2.http.DELETE;
 import retrofit2.http.GET;
+import retrofit2.http.Header;
+import retrofit2.http.Headers;
 import retrofit2.http.POST;
 import retrofit2.http.PUT;
 import retrofit2.http.Path;
@@ -24,6 +26,12 @@ public interface Api {
 
     @GET("program")
     Call<Models.ProgramResponse> program();
+
+    @GET("program/history")
+    Call<List<Models.PlanVersion>> planHistory();
+
+    @POST("program/undo")
+    Call<Models.PlanUndo> undoPlan(@Body Map<String, String> revision);
 
     @GET("program")
     Call<Models.ProgramResponse> programMonth(@Query("month") String month);
@@ -167,8 +175,9 @@ public interface Api {
     Call<Models.AppUpdate> appLatest();
 
     @Streaming
+    @Headers("Accept-Encoding: identity")
     @GET("app/download")
-    Call<ResponseBody> downloadApp();
+    Call<ResponseBody> downloadApp(@Header("Range") String range);
 
     @GET("diet")
     Call<Models.Diet> diet(@Query("date") String date);

@@ -79,6 +79,18 @@ public final class ApiClient {
         return HttpUrl.parse(url) == null ? null : url;
     }
 
+    /** 公开安装包使用独立读取超时，既不附带账号口令，也不改变教练等接口。 */
+    public static Api updates(Context context) {
+        String base = baseUrl(Prefs.serverUrl(context));
+        OkHttpClient client = new OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(false)
+                .followSslRedirects(false)
+                .build();
+        return build(base == null ? UNSET_URL : base, client);
+    }
+
     public static Api build(String baseUrl, String token) {
         return build(baseUrl, httpClient(token));
     }

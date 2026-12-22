@@ -191,6 +191,17 @@ CREATE TABLE IF NOT EXISTS day_plan (
     updated_ns INTEGER NOT NULL
 );
 
+-- 保存一次计划变更涉及的原始处方，撤销按后进先出执行。
+CREATE TABLE IF NOT EXISTS plan_snapshot (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    revision TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    previous TEXT NOT NULL,
+    expected TEXT NOT NULL,
+    review_id INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS day_override (
     date       TEXT PRIMARY KEY,
     status     TEXT NOT NULL DEFAULT 'cancelled',
@@ -354,8 +365,38 @@ def init_db() -> set[str]:
     return added
 
 
+_batch: ContextVar[tuple[str, sqlite3.Connection] | None] = ContextVar("write_batch", default=None)
+
+
+@contextmanager
+def write_batch():
+    """只包围本地执行。使同一条指令的写入、回读和整批快照共享一次提交。"""
+    with connect() as conn:
+        write_lock(conn)
+        token = _batch.set((current_path(), conn))
+        try:
+            yield conn
+        finally:
+            _batch.reset(token)
+
+
 @contextmanager
 def connect():
+    batch = _batch.get()
+    if batch is not None:
+        path, conn = batch
+        if path != current_path():
+            raise Conflict("账号已切换，请重新打开计划")
+        # 执行器可捕获单个工具的错误。回滚这一项后仍允许独立的其他步骤执行。
+        conn.execute("SAVEPOINT tool_step")
+        try:
+            yield conn
+        except BaseException:
+            conn.execute("ROLLBACK TO tool_step")
+            raise
+        finally:
+            conn.execute("RELEASE tool_step")
+        return
     conn = sqlite3.connect(_current.get())
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -372,5 +413,6 @@ def read_snapshot():
     已持有写事务的调用者应直接传现有连接，避免跨连接读取尚未提交的内容。
     """
     with connect() as conn:
-        conn.execute("BEGIN")
+        if not conn.in_transaction:
+            conn.execute("BEGIN")
         yield conn

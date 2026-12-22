@@ -14,6 +14,8 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.LifecycleEventObserver;
 
 import com.example.evolve.BuildConfig;
 import com.example.evolve.data.ApiCallback;
@@ -24,15 +26,8 @@ import com.example.evolve.databinding.DialogDownloadBinding;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.security.MessageDigest;
 import java.util.Locale;
 
-import okhttp3.ResponseBody;
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
@@ -49,6 +44,7 @@ public final class Updater {
     private static File pendingApk;
     /** 每次启动只自动提示一次 */
     private static boolean checkedThisLaunch;
+    private static UpdateDownload active;
 
     private Updater() {}
 
@@ -59,27 +55,15 @@ public final class Updater {
         return dir;
     }
 
-    private static File apkFile(Context context, int versionCode) {
-        return new File(dir(context), "Evolve-" + versionCode + ".apk");
-    }
-
-    /** 删除已经安装过的（版本号不比当前新的）安装包和没下完的临时文件 */
+    /** 已安装版本和旧格式临时文件不再使用。新版本断点保留到手动继续下载。 */
     public static void cleanup(Context context) {
         File[] files = new File(context.getCacheDir(), DIR).listFiles();
         if (files == null) return;
-        for (File f : files) {
-            if (f.getName().endsWith(".part") || versionOf(f.getName()) <= BuildConfig.VERSION_CODE) {
+        for (File file : files) {
+            if (UpdateDownload.obsolete(file.getName(), BuildConfig.VERSION_CODE)) {
                 //noinspection ResultOfMethodCallIgnored
-                f.delete();
+                file.delete();
             }
-        }
-    }
-
-    private static int versionOf(String fileName) {
-        try {
-            return Integer.parseInt(fileName.replaceAll("\\D", ""));
-        } catch (NumberFormatException e) {
-            return 0;
         }
     }
 
@@ -120,87 +104,82 @@ public final class Updater {
     }
 
     private static void showUpdate(AppCompatActivity activity, Models.AppUpdate u) {
+        UpdateDownload job;
+        try {
+            job = new UpdateDownload(dir(activity), u.versionCode, u.size, u.sha256,
+                    ApiClient.updates(activity)::downloadApp, 1000);
+        } catch (IllegalArgumentException invalid) {
+            Toast.makeText(activity, invalid.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
         String size = Format.num(Math.round(u.size / 1024.0 / 1024.0 * 10) / 10.0) + " MB";
+        boolean resume = job.downloaded() > 0 && job.downloaded() < u.size;
+        String action = job.target.exists() || job.downloaded() == u.size ? "校验并安装" : resume ? "继续下载" : "更新";
         new MaterialAlertDialogBuilder(activity)
                 .setTitle("发现新版本 " + u.versionName)
                 .setMessage((Format.isBlank(u.notes) ? "" : u.notes + "\n\n") + "当前 " + BuildConfig.VERSION_NAME
-                        + " · 安装包 " + size)
+                        + " · 安装包 " + size + (resume ? "\n上次已下载 " + (int) (100.0 * job.downloaded() / u.size) + "%" : ""))
                 .setNegativeButton("稍后", null)
-                .setPositiveButton("更新", (d, which) -> {
-                    File apk = apkFile(activity, u.versionCode);
-                    // 之前下载过且完整的，直接安装
-                    if (apk.exists() && u.sha256 != null && u.sha256.equalsIgnoreCase(sha256(apk))) {
-                        install(activity, apk);
-                    } else {
-                        download(activity, u);
-                    }
-                })
+                .setPositiveButton(action, (d, which) -> download(activity, u, job))
                 .show();
     }
 
-    // ---------- 下载 ----------
-
-    private static void download(AppCompatActivity activity, Models.AppUpdate u) {
+    private static void download(AppCompatActivity activity, Models.AppUpdate update, UpdateDownload job) {
+        if (active != null) {
+            Toast.makeText(activity, "已有下载正在进行", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        active = job;
         DialogDownloadBinding b = DialogDownloadBinding.inflate(activity.getLayoutInflater());
-        Call<ResponseBody> call = ApiClient.get(activity).downloadApp();
         AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
-                .setTitle("正在下载 " + u.versionName)
+                .setTitle("正在更新 " + update.versionName)
                 .setView(b.getRoot())
                 .setCancelable(false)
-                .setNegativeButton("取消", (d, which) -> call.cancel())
-                .show();
+                .setNegativeButton("暂停", (d, which) -> {
+                    job.pause();
+                    Toast.makeText(activity, "已暂停，可在「检查更新」中继续", Toast.LENGTH_SHORT).show();
+                }).show();
 
-        File target = apkFile(activity, u.versionCode);
-        File part = new File(target.getPath() + ".part");
         Handler main = new Handler(Looper.getMainLooper());
-
-        new Thread(() -> {
-            String error = null;
-            try {
-                Response<ResponseBody> resp = call.execute();
-                ResponseBody body = resp.body();
-                if (!resp.isSuccessful() || body == null) throw new IOException("服务器返回 " + resp.code());
-                long total = body.contentLength() > 0 ? body.contentLength() : u.size;
-                MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                try (InputStream in = body.byteStream(); OutputStream out = new FileOutputStream(part)) {
-                    byte[] buf = new byte[64 * 1024];
-                    long done = 0;
-                    int lastPercent = -1;
-                    int n;
-                    while ((n = in.read(buf)) != -1) {
-                        out.write(buf, 0, n);
-                        digest.update(buf, 0, n);
-                        done += n;
-                        int percent = total > 0 ? (int) (done * 100 / total) : 0;
-                        if (percent != lastPercent) {
-                            lastPercent = percent;
-                            String status = String.format(Locale.US, "%.1f / %.1f MB",
-                                    done / 1048576.0, total / 1048576.0);
-                            main.post(() -> {
-                                b.progress.setProgressCompat(percent, true);
-                                b.status.setText(status);
-                            });
-                        }
-                    }
-                }
-                if (u.sha256 != null && !u.sha256.equalsIgnoreCase(hex(digest.digest()))) {
-                    throw new IOException("安装包校验失败，请重试");
-                }
-                if (!part.renameTo(target)) throw new IOException("保存安装包失败");
-            } catch (Exception e) {
-                //noinspection ResultOfMethodCallIgnored
-                part.delete();
-                error = "下载失败：" + e.getMessage();
+        Runnable render = new Runnable() {
+            @Override public void run() {
+                if (active != job || job.isPaused() || !alive(activity)) return;
+                long done = job.downloaded();
+                int percent = (int) (100.0 * done / job.total);
+                b.progress.setProgressCompat(percent, true);
+                b.percent.setText(String.format(Locale.US, "%d%%", percent));
+                b.size.setText(String.format(Locale.US, "%.2f / %.2f MB", done / 1048576.0, job.total / 1048576.0));
+                b.status.setText(job.status());
+                main.postDelayed(this, 500);
             }
-            String finalError = error;
+        };
+        LifecycleEventObserver owner = (source, event) -> {
+            if (event == Lifecycle.Event.ON_DESTROY) {
+                job.pause();
+                main.removeCallbacks(render);
+                dialog.dismiss();
+            }
+        };
+        activity.getLifecycle().addObserver(owner);
+        render.run();
+        new Thread(() -> {
+            String error = job.run();
             main.post(() -> {
+                main.removeCallbacks(render);
+                activity.getLifecycle().removeObserver(owner);
+                if (active == job) active = null;
                 if (!alive(activity)) return;
                 dialog.dismiss();
-                if (call.isCanceled()) return;
-                if (finalError != null) {
-                    Toast.makeText(activity, finalError, Toast.LENGTH_LONG).show();
+                if (job.isPaused()) return;
+                if (error == null) {
+                    install(activity, job.target);
                 } else {
-                    install(activity, target);
+                    new MaterialAlertDialogBuilder(activity)
+                            .setTitle("更新未完成")
+                            .setMessage(error)
+                            .setNegativeButton("稍后", null)
+                            .setPositiveButton("重新检查", (d, which) -> checkManually(activity))
+                            .show();
                 }
             });
         }, "evolve-update").start();
@@ -241,23 +220,5 @@ public final class Updater {
 
     private static boolean alive(Activity activity) {
         return !activity.isFinishing() && !activity.isDestroyed();
-    }
-
-    private static String sha256(File file) {
-        try (InputStream in = new FileInputStream(file)) {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            while ((n = in.read(buf)) != -1) digest.update(buf, 0, n);
-            return hex(digest.digest());
-        } catch (Exception e) {
-            return "";
-        }
-    }
-
-    private static String hex(byte[] bytes) {
-        StringBuilder sb = new StringBuilder();
-        for (byte x : bytes) sb.append(String.format("%02x", x));
-        return sb.toString();
     }
 }

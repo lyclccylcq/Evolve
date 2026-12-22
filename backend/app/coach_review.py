@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 
-from . import clock, db, goals, plan_constraints as rules, services as svc, training_review as facts
+from . import clock, db, goals, plan_history, plan_constraints as rules, services as svc, training_review as facts
 from .coach_feedback import _focus, short_feedback
 from .review_queue import (
     POLICY_KEY, capture, digest, dumps, enqueue, enqueue_report, policy, queue_plan, queue_report,
@@ -215,7 +215,8 @@ def _apply(conn, job, snapshot, candidate, automatic=False):
                 return False
     before = snapshot['program']
     after = candidate | {'id': before['id']}
-    _store_plan(conn, before['id'], after)
+    with plan_history.review(conn, job['id']):
+        _store_plan(conn, before['id'], after)
     conn.execute('INSERT INTO coach_plan_version(job_id,event_key,evidence_key,program_id,before_plan,after_plan,created_at) VALUES (?,?,?,?,?,?,?)',
                  (job['id'], job['event_key'], evidence_key, before['id'], dumps(before), dumps(after), clock.stamp()))
     return True
@@ -363,6 +364,17 @@ def generate_report(session_id, force=False):
     return report['content']
 
 
+def undo_plan(revision):
+    with db.write_batch() as conn:
+        row = plan_history.latest(conn, revision)
+        if row["review_id"] is not None:
+            # 与复评详情走同一条校验、报告更新和防重复采用路径。
+            act(row["review_id"], "undo")
+        else:
+            plan_history.restore(conn, row)
+        return {"changed": True, "message": "已恢复到上一次修改前的计划。已有训练记录保持不变。"}
+
+
 def act(job_id, action):
     with db.connect() as conn:
         db.write_lock(conn)
@@ -382,6 +394,8 @@ def act(job_id, action):
                     ex.update(rules.normalized(ex), catalog_id=rules.resolve(ex) or '')
             rules.validate(current, rules.Plan.model_validate({k: restored[k] for k in ('name', 'description', 'days')}))
             _store_plan(conn, version['program_id'], previous)
+            conn.execute('DELETE FROM plan_snapshot WHERE review_id=?', (version['job_id'],))
+            plan_history.mark_restore(conn)
             conn.execute("UPDATE coach_plan_version SET status='undone',undone_at=? WHERE id=?", (clock.stamp(), version['id']))
             result.update(decision='undone', reason='已撤销本次调整，之后新建的训练使用恢复后的安排。')
             for related in conn.execute("SELECT * FROM coach_job WHERE event_key=? AND status='ready'", (job['event_key'],)).fetchall():

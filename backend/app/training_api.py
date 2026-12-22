@@ -6,7 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import (
-    ai, ai_config, chat_store, clock, coach_review, equipment, leaderboard, personal,
+    ai, ai_config, chat_store, clock, coach_review, equipment, leaderboard, personal, plan_history,
     services as svc, stats, training, training_review as review,
 )
 
@@ -70,6 +70,16 @@ def get_program(month: str | None = None) -> dict:
 class PlanRevision(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     revision: str = Field(pattern="^[0-9a-f]{64}$")
+
+
+@router.get("/program/history")
+def plan_versions() -> list[dict]:
+    return plan_history.history()
+
+
+@router.post("/program/undo")
+def undo_plan(body: PlanRevision) -> dict:
+    return coach_review.undo_plan(body.revision)
 
 
 class DayPlanBody(PlanRevision):
