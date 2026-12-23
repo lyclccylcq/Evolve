@@ -27,6 +27,7 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.example.evolve.R;
+import com.example.evolve.data.Models;
 import com.example.evolve.databinding.FragmentChatBinding;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -155,6 +156,8 @@ public class ChatFragment extends Fragment {
         b.retakePhoto.setOnClickListener(v -> takePhoto());
         b.removePhoto.setOnClickListener(v -> model.removePhoto());
         b.moreButton.setOnClickListener(this::showMenu);
+        b.taskButton.setOnClickListener(v -> showTasks());
+        b.progressPanel.setOnClickListener(v -> showTasks());
         compactLayout = false;
         b.getRoot().addOnLayoutChangeListener((root, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
                 updateCompactLayout(bottom - top));
@@ -227,6 +230,8 @@ public class ChatFragment extends Fragment {
             b.issueTitle.setText(issue.title);
             b.issueHint.setText("查看详情  ·  " + model.issueResult());
         }
+        int count = model.pendingCount();
+        b.taskButton.setText(count == 0 ? "任务" : "任务 " + count);
         adapter.setMessages(model.messages());
         b.emptyView.setVisibility(!compactLayout && adapter.getItemCount() == 0 && !model.sending() ? View.VISIBLE : View.GONE);
         if (!b.input.getText().toString().equals(model.text())) {
@@ -264,18 +269,21 @@ public class ChatFragment extends Fragment {
 
     @Override public void onResume() {
         super.onResume();
+        model.watch(!isHidden());
         if (!isHidden()) model.refresh();
         renderProgress();
         handler.postDelayed(dayCheck, DAY_CHECK_MS);
     }
 
     @Override public void onPause() {
+        model.watch(false);
         handler.removeCallbacks(progressTick);
         handler.removeCallbacks(dayCheck);
         super.onPause();
     }
 
     @Override public void onHiddenChanged(boolean hidden) {
+        if (model != null) model.watch(!hidden && isResumed());
         if (hidden) handler.removeCallbacks(progressTick);
         else if (b != null) {
             model.refresh();
@@ -286,6 +294,7 @@ public class ChatFragment extends Fragment {
     @Override public void onDestroyView() {
         handler.removeCallbacks(progressTick);
         handler.removeCallbacks(dayCheck);
+        model.watch(false);
         b = null;
         super.onDestroyView();
     }
@@ -297,13 +306,49 @@ public class ChatFragment extends Fragment {
         return format.format(new Date()) + "|" + zone.getID();
     }
 
+    private void showTasks() {
+        java.util.List<Models.ChatTask> tasks = model.tasks();
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("教练任务").setNegativeButton("关闭", null);
+        if (tasks.isEmpty()) {
+            dialog.setMessage("暂时没有任务。可以连续发送指令，教练会按顺序处理。");
+        } else {
+            String[] rows = new String[tasks.size()];
+            for (int i = 0; i < tasks.size(); i++) {
+                Models.ChatTask t = tasks.get(i);
+                String question = ChatTasks.text(t).replace('\n', ' ');
+                if (question.length() > 24) question = question.substring(0, 23) + "…";
+                rows[i] = ChatTasks.title(t) + "  ·  " + t.day + "\n" + question;
+            }
+            dialog.setItems(rows, (d, index) -> showTask(tasks.get(index)));
+        }
+        dialog.show();
+    }
+
+    private void showTask(Models.ChatTask item) {
+        Models.ChatTask selected = item;
+        for (Models.ChatTask latest : model.tasks())
+            if (item.requestId.equals(latest.requestId)) selected = latest;
+        final Models.ChatTask task = selected;
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(ChatTasks.title(task)).setMessage(ChatTasks.detail(task))
+                .setNegativeButton("返回", (d, which) -> showTasks());
+        if ("queued".equals(task.state) || "paused".equals(task.state))
+            dialog.setNeutralButton("取消任务", (d, which) -> model.control(task, "cancel"));
+        if ("paused".equals(task.state))
+            dialog.setPositiveButton("确认继续", (d, which) -> model.control(task, "resume"));
+        else if (ChatTasks.retryable(task))
+            dialog.setPositiveButton("重新执行", (d, which) -> model.control(task, "retry"));
+        dialog.show();
+    }
+
     private void showMenu(View anchor) {
         PopupMenu menu = new PopupMenu(requireContext(), anchor);
         menu.getMenu().add("清空对话记录");
         menu.setOnMenuItemClickListener(item -> {
             new MaterialAlertDialogBuilder(requireContext())
                     .setTitle("清空对话记录？")
-                    .setMessage("训练和饮食数据不受影响。")
+                    .setMessage("将清除此对话及关联任务，已保存的训练和饮食记录会保留。")
                     .setNegativeButton("取消", null)
                     .setPositiveButton("清空", (dialog, which) -> model.clear())
                     .show();

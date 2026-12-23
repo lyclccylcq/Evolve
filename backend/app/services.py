@@ -403,12 +403,16 @@ def create_session(
     notes: str = "",
     restore: bool = False,
     plan_revision: str | None = None,
+    reuse_active: bool = False,
 ) -> dict:
     """新建今天的训练。restore=True 表示用户明确要练今天：在同一个事务里清掉今天的取消标记，
     建训练失败时取消标记保持不变"""
     with connect() as conn:
         if plan_revision is not None:
             _write_lock(conn)
+            active = conn.execute("SELECT id FROM session WHERE status='active' ORDER BY id DESC LIMIT 1").fetchone()
+            if reuse_active and active:
+                return get_session(active["id"])
             if _read_day_plan(conn, today())["revision"] != plan_revision:
                 raise Conflict("今天的计划有变化，请刷新后重新开始")
         cur = conn.execute(
@@ -591,7 +595,8 @@ def remove_exercise(exercise_id: int) -> dict:
     return get_session(row["session_id"])
 
 
-def log_set(exercise_id: int, weight: float, reps: int, rpe: float | None = None) -> dict:
+def log_set(exercise_id: int, weight: float, reps: int, rpe: float | None = None,
+            request_id: str | None = None) -> dict:
     with connect() as conn:
         # 和取消那天（cancel_day）互斥：检查训练状态和写入在同一个写事务里
         _write_lock(conn)
@@ -601,12 +606,22 @@ def log_set(exercise_id: int, weight: float, reps: int, rpe: float | None = None
         if not row:
             raise NotFound(f"动作 {exercise_id} 不存在")
         _require_open(conn, row["session_id"])
+        if request_id:
+            fingerprint = hashlib.sha256(json.dumps([exercise_id, weight, reps, rpe]).encode()).hexdigest()
+            seen = conn.execute("SELECT * FROM set_submission WHERE request_id=?", (request_id,)).fetchone()
+            if seen:
+                if seen["fingerprint"] != fingerprint or not conn.execute(
+                        "SELECT 1 FROM set_log WHERE id=? AND exercise_id=?", (seen["set_id"], exercise_id)).fetchone():
+                    raise Conflict("这组的内容已变化或记录已删除，请核对训练")
+                return get_session(row["session_id"])
         if row["kind"] == "stretch" and (weight or type(reps) is not int or not 1 <= reps <= 120):
             raise PlanIssue("stretch_minutes", "拉伸只记录分钟数。", "请填写 1–120 的整数分钟，重量填 0。")
         conn.execute(
             "INSERT INTO set_log (exercise_id, weight, reps, rpe, created_at) VALUES (?, ?, ?, ?, ?)",
             (exercise_id, weight, reps, rpe, clock.stamp()),
         )
+        if request_id:
+            conn.execute("INSERT INTO set_submission VALUES(?,?,last_insert_rowid())", (request_id, fingerprint))
         _touch(conn, row["session_id"])
     return get_session(row["session_id"])
 
@@ -746,11 +761,11 @@ def take_ai_call(limit: int) -> bool:
 # ---------- 删除数据 ----------
 
 RESET_SCOPES = {
-    "sessions": ["DELETE FROM session", "DELETE FROM chat_message WHERE thread LIKE 'session-%'",
+    "sessions": ["DELETE FROM set_submission", "DELETE FROM ai_task WHERE thread LIKE 'session-%'", "DELETE FROM session", "DELETE FROM chat_message WHERE thread LIKE 'session-%'",
                  "DELETE FROM day_override", "DELETE FROM set_performance", "DELETE FROM session_review",
                  "DELETE FROM weekly_review", "DELETE FROM next_target"],
     "meals": ["DELETE FROM meal_log"],
-    "chat": ["DELETE FROM chat_message"],
+    "chat": ["DELETE FROM chat_message", "DELETE FROM ai_task"],
     "plans": ["DELETE FROM app_setting WHERE key='plan_chat_undo'", "DELETE FROM plan_snapshot", "DELETE FROM program", "DELETE FROM day_plan", "DELETE FROM diet_plan", "DELETE FROM next_target"],
     "strength": ["DELETE FROM strength"],
     "profile": ["DELETE FROM profile", "DELETE FROM body_weight", "DELETE FROM equipment_owned",

@@ -224,6 +224,14 @@ public class DietFragment extends Fragment {
 
     private void addMeal(Models.MealRequest req) {
         api().addMeal(req).enqueue(new ApiCallback<Models.Meal>(this) {
+            @Override public void onError(String message) {
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                        .setTitle("这顿还没确认保存")
+                        .setMessage(message + "\n重试会核对同一条记录。")
+                        .setNegativeButton("刷新核对", (d, w) -> refresh())
+                        .setPositiveButton("重试", (d, w) -> addMeal(req)).show();
+            }
+
             @Override
             public void onSuccess(Models.Meal body) {
                 refresh();

@@ -469,7 +469,19 @@ public class TodayFragment extends Fragment implements WorkoutTimer.Listener {
     }
 
     private void logSet(Models.SessionExercise ex, double weight, int reps, @Nullable Double rpe) {
-        api().logSet(ex.id, new Models.SetRequest(weight, reps, rpe)).enqueue(new ApiCallback<Models.Session>(this) {
+        submitSet(ex, new Models.SetRequest(weight, reps, rpe));
+    }
+
+    private void submitSet(Models.SessionExercise ex, Models.SetRequest request) {
+        api().logSet(ex.id, request).enqueue(new ApiCallback<Models.Session>(this) {
+            @Override public void onError(String message) {
+                new MaterialAlertDialogBuilder(requireContext())
+                        .setTitle("这组还没确认保存")
+                        .setMessage(message + "\n重试会核对同一条记录。")
+                        .setNegativeButton("刷新核对", (d, w) -> refresh())
+                        .setPositiveButton("重试", (d, w) -> submitSet(ex, request)).show();
+            }
+
             @Override
             public void onSuccess(Models.Session updated) {
                 if (focusedExerciseId == ex.id) advanceFocus(updated, ex.id);

@@ -4,13 +4,13 @@ import json
 import logging
 import threading
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import (
-    ai, ai_config, chat_photo, chat_store, coach_review, guides, services as svc,
+    ai, ai_config, ai_dispatcher, ai_tasks, chat_photo, chat_store, coach_review, guides, services as svc,
     training_review as review,
 )
 
@@ -64,12 +64,15 @@ def get_week_review(offset: int = 0) -> dict:
 # ---------- 动作指导 ----------
 
 @router.get("/exercise-guide")
-def exercise_guide(name: str, refresh: bool = False) -> dict:
+async def exercise_guide(name: str, refresh: bool = False) -> dict:
     """第一次查询某个动作时由 AI 生成（十几秒），之后直接返回缓存"""
     if not name.strip():
         raise HTTPException(400, "动作名称不能为空")
     try:
-        return guides.get_guide(name, refresh)
+        cached = None if refresh else await run_in_threadpool(guides.get_cached, name.strip())
+        if guides._current(cached):
+            return cached
+        return await ai_dispatcher.call(guides.get_guide, name, refresh)
     except (ai.QuotaExceeded, ai_config.AIConfigError):
         raise
     except Exception as e:
@@ -95,6 +98,48 @@ def exercise_image(exercise_id: str, index: int) -> FileResponse:
 @router.get("/chat/{thread}")
 def get_chat(thread: str) -> list[dict]:
     return chat_store.chat_history(thread, limit=100)
+
+
+class EnqueueBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    message: str = Field(min_length=1, max_length=4000)
+
+
+def receipt(data):
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/chat/{thread}/tasks")
+def enqueue_chat(thread: str, body: EnqueueBody,
+                 request_id: str = Header(pattern=r"^[A-Za-z0-9_-]{16,64}$")):
+    chat_photo.check_thread(thread)
+    return receipt(ai_tasks.submit(thread, body.message, request_id))
+
+
+@router.post("/chat/{thread}/tasks/photo")
+async def enqueue_photo(thread: str, request: Request,
+                        request_id: str = Header(pattern=r"^[A-Za-z0-9_-]{16,64}$")):
+    await run_in_threadpool(chat_photo.check_thread, thread)
+    message, image = await run_in_threadpool(chat_photo.validate, await chat_photo.read_body(request))
+    return receipt(await run_in_threadpool(ai_tasks.submit, thread, message, request_id, image))
+
+
+@router.get("/ai/tasks")
+def tasks(thread: str | None = None):
+    return receipt(ai_tasks.listing(thread))
+
+
+@router.get("/ai/tasks/{key}")
+def task(key: str):
+    return receipt(ai_tasks.lookup(key))
+
+
+@router.post("/ai/tasks/{key}/{action}")
+def control_task(key: str, action: str,
+                 request_id: str | None = Header(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")):
+    if action == "retry" and request_id:
+        return receipt(ai_tasks.retry(key, request_id))
+    return receipt(ai_tasks.control(key, action))
 
 
 class ChatBody(BaseModel):
@@ -124,7 +169,7 @@ def _stream_chat(work, *args) -> StreamingResponse:
 
         async def produce():
             try:
-                reply = await run_in_threadpool(work, *args, progress=report)
+                reply = await ai_dispatcher.call(work, *args, progress=report)
                 frame = {"type": "result", "reply": reply}
             except ai.QuotaExceeded:
                 frame = {"type": "error", "status": 429, "code": "evolve_daily_limit"}
@@ -153,11 +198,11 @@ def _stream_chat(work, *args) -> StreamingResponse:
 
 
 @router.post("/chat/{thread}")
-def post_chat(thread: str, body: ChatBody, request: Request) -> dict:
+async def post_chat(thread: str, body: ChatBody, request: Request) -> dict:
     if request.headers.get("accept") == "text/event-stream":
         return _stream_chat(ai.chat, thread, body.message)
     try:
-        return ai.chat(thread, body.message)
+        return await ai_dispatcher.call(ai.chat, thread, body.message)
     except (ai.QuotaExceeded, ai_config.AIConfigError):
         raise
     except Exception as e:
@@ -174,7 +219,7 @@ async def post_chat_photo(thread: str, request: Request) -> dict:
     if request.headers.get("accept") == "text/event-stream":
         return _stream_chat(ai.chat_photo, thread, message, image)
     try:
-        return await run_in_threadpool(ai.chat_photo, thread, message, image)
+        return await ai_dispatcher.call(ai.chat_photo, thread, message, image)
     except (ai.QuotaExceeded, ai_config.AIConfigError):
         raise
     except Exception as e:
@@ -186,5 +231,5 @@ async def post_chat_photo(thread: str, request: Request) -> dict:
 
 @router.delete("/chat/{thread}")
 def clear_chat(thread: str) -> dict:
-    chat_store.clear_chat(thread)
+    ai_tasks.clear(thread)
     return {"ok": True}

@@ -3,10 +3,11 @@ import logging
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import (
-    ai, ai_config, chat_store, clock, coach_review, equipment, leaderboard, personal, plan_history,
+    ai, ai_config, ai_dispatcher, chat_store, clock, coach_review, equipment, leaderboard, personal, plan_history,
     services as svc, stats, training, training_review as review,
 )
 
@@ -113,17 +114,17 @@ def put_day_plan(day: str, body: DayPlanBody) -> dict:
 
 
 @router.post("/days/{day}/plan/suggestion")
-def suggest_day_plan(day: str, body: DaySuggestion) -> dict:
-    current = svc.get_day_plan(day)
+async def suggest_day_plan(day: str, body: DaySuggestion) -> dict:
+    current = await run_in_threadpool(svc.get_day_plan, day)
     svc.check_day_edit(current, body.revision)
     try:
-        proposal = ai.suggest_day_plan(current, body.message)
+        proposal = await ai_dispatcher.call(ai.suggest_day_plan, current, body.message)
     except (ai.QuotaExceeded, ai_config.AIConfigError):
         raise
     except Exception as e:
         logging.warning("day suggestion failed (%s)", type(e).__name__)
         raise HTTPException(502, "教练未能生成有效的单日安排，请换个说法重试") from None
-    svc.check_day_edit(svc.get_day_plan(day), body.revision)
+    svc.check_day_edit(await run_in_threadpool(svc.get_day_plan, day), body.revision)
     return proposal
 
 
@@ -166,7 +167,7 @@ def _finish(session_id: int, notes: str | None, background: BackgroundTasks, str
     # 这次训练结束了，教练的对话从头开始；训练中的对话等报告生成后再清（报告要用）
     chat_store.clear_chat("coach")
     # 热量估算和训练报告要调 AI，放到后台，不让用户等；App 看到 pending 会等报告生成
-    background.add_task(_after_finish, session_id)
+    background.add_task(ai_dispatcher.report, _after_finish, session_id)
     return svc.get_session(session_id)
 
 
@@ -235,6 +236,7 @@ def remove_exercise(exercise_id: int) -> dict:
 
 
 class SetBody(BaseModel):
+    request_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")
     weight: float
     reps: int
     rpe: float | None = None
@@ -242,7 +244,7 @@ class SetBody(BaseModel):
 
 @router.post("/exercises/{exercise_id}/sets")
 def log_set(exercise_id: int, body: SetBody) -> dict:
-    return training.sync_change(svc.log_set(exercise_id, body.weight, body.reps, body.rpe))
+    return training.sync_change(svc.log_set(exercise_id, body.weight, body.reps, body.rpe, body.request_id))
 
 
 @router.delete("/sets/{set_id}")
@@ -296,7 +298,7 @@ def create_report(session_id: int, background: BackgroundTasks, force: bool = Fa
         return current
     coach_review.enqueue_report(session_id, manual=True,
                                 force=force or current["status"] == "failed")
-    background.add_task(_generate_report, session_id)
+    background.add_task(ai_dispatcher.report, _generate_report, session_id)
     return _report_view(session_id)
 
 
@@ -357,7 +359,7 @@ def get_stats(period: str = "week", offset: int = 0) -> dict:
     if offset > 0:
         raise ValueError("不能查看未来")
     sessions = stats.sessions_in(period, offset)
-    ai.ensure_calories(sessions)
+    ai.cached_calories(sessions)
     return stats.summarize(period, offset, sessions) | {"body": stats.body_type(svc.get_profile())}
 
 

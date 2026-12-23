@@ -1,3 +1,5 @@
+import asyncio
+import fcntl
 import json
 import logging
 import os
@@ -18,7 +20,7 @@ from fastapi.exception_handlers import request_validation_exception_handler  # n
 from pydantic import BaseModel, ConfigDict, Field, SecretStr  # noqa: E402
 
 from . import (  # noqa: E402
-    admission, ai, ai_config, ai_protocol, clock, coach_api, coach_review, db, guides,
+    admission, ai, ai_config, ai_protocol, ai_tasks, clock, coach_api, coach_review, db, guides,
     nutrition_api, security, services as svc, training_api, users,
 )
 
@@ -90,16 +92,31 @@ _prepare(db.DB_PATH)
 @asynccontextmanager
 async def lifespan(_app):
     worker = coach_review.Worker(_prepare)
-    worker.start()
-    try:
-        yield
-    finally:
-        await run_in_threadpool(worker.stop)
+    # One dispatcher owns the account files. Fail closed if a second service
+    # tries to recover or dispatch the same queue during a rolling restart.
+    with open(Path(db.DB_PATH).parent / ".ai-dispatch.lock", "a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for path in worker.paths():
+            if path.is_file():
+                token = db._current.set(str(path))
+                try:
+                    _prepare(str(path))
+                    ai_tasks.recover()
+                except sqlite3.Error as error:
+                    # One unavailable account cannot prevent the rest from signing in.
+                    logging.warning("queue unavailable at startup (%s)", type(error).__name__)
+                finally:
+                    db._current.reset(token)
+        worker.start()
+        try:
+            yield
+        finally:
+            await run_in_threadpool(worker.stop)
 
 
 app = FastAPI(title="Evolve", lifespan=lifespan)
 app.add_middleware(security.BodyLimit)
-api = FastAPI(version="1.29", dependencies=[Depends(require_user)])
+api = FastAPI(version="1.39", dependencies=[Depends(require_user)])
 
 
 @app.get("/health")
@@ -169,15 +186,15 @@ def get_ai_config():
 
 
 @api.post("/ai/config/test")
-def test_ai_config(body: AIConfigBody):
-    return JSONResponse(ai_protocol.probe(body.configuration()), headers={"Cache-Control": "no-store"})
+async def test_ai_config(body: AIConfigBody):
+    return JSONResponse(await asyncio.to_thread(ai_protocol.probe, body.configuration()), headers={"Cache-Control": "no-store"})
 
 
 @api.put("/ai/config")
-def put_ai_config(body: AIConfigBody):
+async def put_ai_config(body: AIConfigBody):
     config = body.configuration()
-    ai_protocol.probe(config)  # Failure leaves the prior ciphertext untouched.
-    return JSONResponse(ai_config.save(config), headers={"Cache-Control": "no-store"})
+    await asyncio.to_thread(ai_protocol.probe, config)  # Failure leaves the prior ciphertext untouched.
+    return JSONResponse(await run_in_threadpool(ai_config.save, config), headers={"Cache-Control": "no-store"})
 
 
 @api.delete("/ai/config")

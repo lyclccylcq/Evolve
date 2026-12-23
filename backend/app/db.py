@@ -39,7 +39,29 @@ def current_path() -> str:
     return _current.get()
 
 
+# The worker binds a receipt key only while processing a queued conversation.
+active_job: ContextVar[str | None] = ContextVar("active_job", default=None)
+
+
+def check_job(conn):
+    key = active_job.get()
+    if key and not conn.execute("SELECT 1 FROM ai_task WHERE request_id=? AND state='running'", (key,)).fetchone():
+        raise Conflict("对话已清除，本次任务已停止")
+
+
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS ai_task (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT UNIQUE NOT NULL,
+    thread TEXT NOT NULL, message TEXT NOT NULL, photo INTEGER NOT NULL, fingerprint TEXT NOT NULL,
+    zone TEXT NOT NULL, day TEXT NOT NULL, state TEXT NOT NULL, stage TEXT NOT NULL DEFAULT '',
+    attempt INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, started REAL, finished REAL,
+    detail TEXT NOT NULL DEFAULT '', code TEXT NOT NULL DEFAULT '', result TEXT, timing TEXT, retry_of TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS ai_task_pending ON ai_task(state, seq);
+CREATE TABLE IF NOT EXISTS set_submission (
+    request_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, set_id INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS profile (
     id   INTEGER PRIMARY KEY CHECK (id = 1),
     data TEXT NOT NULL DEFAULT '{}'
@@ -373,6 +395,7 @@ def write_batch():
     """只包围本地执行。使同一条指令的写入、回读和整批快照共享一次提交。"""
     with connect() as conn:
         write_lock(conn)
+        check_job(conn)
         token = _batch.set((current_path(), conn))
         try:
             yield conn

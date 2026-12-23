@@ -27,6 +27,20 @@ public class ApiContractTest {
         return request;
     }
 
+    @Test public void queueAndSetIdentitiesSurviveNetworkReplay() throws Exception {
+        String key = java.util.UUID.randomUUID().toString();
+        Request task = assertRoute("POST", "chat/coach/tasks", api.queueChat("coach", key, new Models.ChatRequest("test")));
+        assertEquals(key, task.header("Request-Id"));
+        assertEquals("test", body(task).get("message").getAsString());
+        assertRoute("POST", "chat/coach/tasks/photo", api.queuePhoto("coach", key, new Models.PhotoChatRequest("", "photo")));
+        assertRoute("GET", "ai/tasks", api.tasks("coach"));
+        assertRoute("POST", "ai/tasks/" + key + "/resume", api.controlTask(key, "resume", key));
+        Models.SetRequest set = new Models.SetRequest(10, 12, null);
+        assertEquals(set.requestId, body(api.logSet(1, set).request()).get("request_id").getAsString());
+        assertEquals(set.requestId, body(api.logSet(1, set).request()).get("request_id").getAsString());
+        assertFalse(set.requestId.equals(new Models.SetRequest(10,12,null).requestId));
+    }
+
     @Test public void planHistoryAndResumeUseVersionAndByteOffset() throws Exception {
         assertRoute("GET", "program/history", api.planHistory());
         JsonObject undo = body(assertRoute("POST", "program/undo",

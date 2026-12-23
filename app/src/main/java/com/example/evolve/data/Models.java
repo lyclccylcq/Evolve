@@ -367,6 +367,14 @@ public final class Models {
         }
     }
 
+    public static class ChatTask {
+        public String requestId, thread, message, state, stage, detail, code, day;
+        public boolean photo;
+        public int position, attempt;
+        public long elapsedMs;
+        public ChatReply result;
+    }
+
     public static class ChatReply {
         public String reply;
         /** 服务器核对过、确实保存了的修改 */
@@ -724,6 +732,7 @@ public final class Models {
     }
 
     public static class SetRequest {
+        public final String requestId = java.util.UUID.randomUUID().toString();
         public final double weight;
         public final int reps;
         public final Double rpe;

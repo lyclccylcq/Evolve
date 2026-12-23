@@ -455,7 +455,8 @@ class Worker:
                     zone = clock.parse_zone(clock.DEFAULT_TZ)
                 with clock.using(zone):
                     weekly_tick()
-                    run_one()
+                    from . import ai_dispatcher
+                    ai_dispatcher.dispatcher.submit(run_one, background=True).result()
             except Exception as error:
                 log.warning('coach worker account check failed (%s)', type(error).__name__)
             finally:

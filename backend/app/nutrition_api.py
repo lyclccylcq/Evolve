@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from . import ai, ai_config, chat_photo, meal_photo, nutrition, services as svc, stats
+from . import ai, ai_config, ai_dispatcher, chat_photo, meal_photo, nutrition, services as svc, stats
 
 router = APIRouter()
 
@@ -49,7 +49,7 @@ async def estimate_meal_photo(request: Request) -> dict:
     body = await chat_photo.read_body(request)
     message, image = await run_in_threadpool(chat_photo.validate, body)
     try:
-        return await run_in_threadpool(meal_photo.estimate, message, image)
+        return await ai_dispatcher.call(meal_photo.estimate, message, image)
     except (ai.QuotaExceeded, ai_config.AIConfigError):
         raise
     except Exception as error:
@@ -69,6 +69,6 @@ def get_diet_stats(period: str = "week", offset: int = 0) -> dict:
     if offset > 0:
         raise ValueError("不能查看未来")
     sessions = stats.sessions_in(period, offset)
-    ai.ensure_calories(sessions)
+    ai.cached_calories(sessions)
     return stats.diet_summary(period, offset, stats.meals_in(period, offset), sessions,
                               svc.get_profile(), nutrition.get_diet_plan())

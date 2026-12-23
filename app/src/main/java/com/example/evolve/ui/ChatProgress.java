@@ -12,6 +12,10 @@ final class ChatProgress {
         this.stepMs = stepMs;
     }
 
+    static ChatProgress waiting(String label, long started) {
+        return new ChatProgress(label, started, started);
+    }
+
     static ChatProgress start(long now, boolean photo) {
         return new ChatProgress(photo ? "正在准备照片" : "正在联系教练", now, now);
     }

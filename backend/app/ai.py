@@ -541,10 +541,17 @@ def chat(thread: str, user_message: str, *, progress=_no_progress) -> dict:
         progress("execute")
         try:
             with plan_history.batch(plan.actions, request_ns):
+                changes = [a for a in plan.actions if a.tool in plan_history.PLAN_TOOLS]
+                if changes and _planning_state() != state:
+                    raise db.Conflict("生成期间计划、器材或资料有变化，已保留最新内容。")
                 ex.run()  # 一旦开始执行，后续不再调用模型
+                if len(changes) > 1 and any(a.status not in ("verified", "noop") for a in changes):
+                    failed = next(a for a in changes if a.status not in ("verified", "noop"))
+                    raise db.Conflict("整批计划未保存。" + failed.detail)
         except db.Conflict as error:
             reply = "本次没有保存修改。" + str(error)
-            svc.add_chat_exchange(thread, user_message, reply, day=day)
+            with db.write_batch():
+                svc.add_chat_exchange(thread, user_message, reply, day=day)
             return {"reply": reply, "changed": False, "execution_status": "failed", "diagnosis": "conflict",
                     "interrupted": False, "actions": [], "rejected": []}
     if plan.mode == "mutate":
@@ -561,8 +568,8 @@ def chat(thread: str, user_message: str, *, progress=_no_progress) -> dict:
         reply += "\n\n" + TEMPLATE_HINT
 
     progress("history")
-    svc.add_chat_message(thread, "user", user_message, day=day)
-    svc.add_chat_message(thread, "assistant", reply, day=day)
+    with db.write_batch():
+        svc.add_chat_exchange(thread, user_message, reply, day=day)
     return {
         "reply": reply,
         "changed": ex.changed(),
@@ -611,7 +618,8 @@ def chat_photo(thread: str, user_message: str, image_base64: str, *, progress=_n
         raise ai_config.AIConfigError("照片分析未得到有效回答，请检查模型是否支持图片。", "ai_protocol_error", 502)
     message = "[照片]" + ("\n" + user_message if user_message else "")
     progress("history")
-    svc.add_chat_exchange(thread, message, reply, day)
+    with db.write_batch():
+        svc.add_chat_exchange(thread, message, reply, day)
     return {
         "reply": reply, "changed": False, "execution_status": "read_only",
         "interrupted": False, "actions": [], "rejected": [],
@@ -688,6 +696,21 @@ def _fallback_calories(session: dict, weight_kg: float) -> float:
     return 5.0 * weight_kg * (session.get("minutes") or 0) / 60
 
 
+def cached_calories(sessions):
+    # The summary must be available while a slow chat is running.
+    from . import ai_dispatcher
+    missing = [s for s in sessions if s["status"] == "done" and s.get("calories") is None and s["exercises"]]
+    if missing:
+        weight = profile_store.parse_weight_kg(svc.get_profile().get("weight_kg")) or 70.0
+        for s in missing:
+            s["calories"] = round(_fallback_calories(s, weight))
+        ai_dispatcher.defer(_fill_calories, [s["id"] for s in missing[:20]])
+
+
+def _fill_calories(ids):
+    ensure_calories([svc.get_session(i) for i in ids])
+
+
 def ensure_calories(sessions: list[dict]) -> None:
     """给已完成、还没有热量估算的训练补上 AI 估算值（直接改写传入的 dict，并保存）。"""
     missing = [s for s in sessions if s["status"] == "done" and s.get("calories") is None and s["exercises"]]
@@ -732,7 +755,10 @@ def ensure_calories(sessions: list[dict]) -> None:
     for s in missing:
         if s["id"] in estimates and estimates[s["id"]] > 0:
             s["calories"] = round(estimates[s["id"]])
-            svc.set_session_calories(s["id"], s["calories"])
+            with db.write_batch():
+                live = svc.get_session(s["id"])
+                if all(live.get(k) == s.get(k) for k in ("minutes", "status", "exercises")):
+                    svc.set_session_calories(s["id"], s["calories"])
         else:
             # 不保存，下次 AI 可用时再估算
             s["calories"] = round(_fallback_calories(s, weight))
