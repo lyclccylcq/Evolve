@@ -132,6 +132,10 @@ final class CoachIssue {
                 return rejected("AI 服务 · 请求未完成", "请稍后测试连接，查看 AI 服务商的服务状态和额度。", code);
             case "ai_test_rate_limited":
                 return rejected("Evolve · 测试过于频繁", "请等待一分钟再测试连接。", code);
+            case "queue_full":
+                return rejected("教练任务已排满", "请在任务列表中取消等待项，或等前面的任务完成。", code);
+            case "queue_timeout":
+                return rejected("排队时间过长", "本次没有执行，请核对最新计划后重试。", code);
             case "evolve_daily_limit":
                 return rejected("Evolve · 今日 AI 次数已用完", "请明天再试，或先手动记录。", code);
             case "ai_storage_unavailable":

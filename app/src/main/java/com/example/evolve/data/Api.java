@@ -194,6 +194,21 @@ public interface Api {
     @DELETE("meals/{id}")
     Call<Models.Ok> deleteMeal(@Path("id") long id);
 
+    @POST("chat/{thread}/tasks")
+    Call<Models.ChatTask> queueChat(@Path("thread") String thread, @Header("Request-Id") String key,
+                                    @Body Models.ChatRequest body);
+
+    @POST("chat/{thread}/tasks/photo")
+    Call<Models.ChatTask> queuePhoto(@Path("thread") String thread, @Header("Request-Id") String key,
+                                     @Body Models.PhotoChatRequest body);
+
+    @GET("ai/tasks")
+    Call<List<Models.ChatTask>> tasks(@Query("thread") String thread);
+
+    @POST("ai/tasks/{key}/{action}")
+    Call<Models.ChatTask> controlTask(@Path("key") String key, @Path("action") String action,
+                                      @Header("Request-Id") String controlId);
+
     @GET("chat/{thread}")
     Call<List<Models.ChatMessage>> chatHistory(@Path("thread") String thread);
 

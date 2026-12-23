@@ -41,6 +41,7 @@ final class AddMealSheet {
             }
             Chip chip = b.getRoot().findViewById(b.mealTypeGroup.getCheckedChipId());
             Models.MealRequest req = new Models.MealRequest();
+            req.requestId = java.util.UUID.randomUUID().toString();
             req.date = date;
             req.meal = chip != null ? chip.getText().toString() : "加餐";
             req.description = desc;

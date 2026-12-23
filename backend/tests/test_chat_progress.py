@@ -125,6 +125,25 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual([m["content"] for m in history], ["合成问题0", "合成答复"])
         self.assertEqual(other, [])
 
+    def test_photo_queue_returns_account_receipt_and_keeps_image_out_of_storage(self):
+        from app import ai_dispatcher
+        image = image_data()
+        key = "photo-task-12345678"
+        headers = {**self.headers, "Request-Id":key}
+        with patch.object(ai, "_complete", return_value=say("收到")) as model:
+            for _ in range(2):
+                r = self.client.post("/api/chat/coach/tasks/photo", headers=headers,
+                                     json={"image_base64":image,"message":"图片"})
+                self.assertEqual(r.status_code, 200)
+                self.assertNotIn(image, r.text)
+            ai_dispatcher.dispatcher.submit(lambda: None).result(4)
+            model.assert_called_once()
+        r = self.client.get("/api/ai/tasks/"+key, headers=self.headers)
+        self.assertEqual(r.json()["state"], "done")
+        self.assertNotIn(image, r.text)
+        with db.connect() as conn:
+            self.assertNotIn(image, str(tuple(conn.execute("SELECT * FROM ai_task").fetchone())))
+
     def test_legacy_response_matches_stream_without_extra_model_calls_or_chat_rows(self):
         payload = {"message": "synthetic-private-marker"}
         script = Script(plan("read_only"), say("合成答复"), plan("read_only"), say("合成答复"))
@@ -159,6 +178,18 @@ class ProgressTest(unittest.TestCase):
         self.assertNotIn(image, r.text)
         self.assertEqual(len(svc.chat_history(thread)), 2)
         self.assertFalse(svc.chat_history("coach"))
+
+    def test_persisted_failure_does_not_copy_provider_text(self):
+        from app import ai_dispatcher
+        key = "failed-task-12345678"
+        error = ai_config.AIConfigError("secret-provider-message", "ai_connection_failed", 502, diagnosis="ai_timeout")
+        with patch.object(ai, "_complete", side_effect=error):
+            self.client.post("/api/chat/coach/tasks", headers={**self.headers, "Request-Id":key},
+                             json={"message":"test"})
+            ai_dispatcher.dispatcher.submit(lambda: None).result(3)
+        result = self.client.get("/api/ai/tasks/"+key, headers=self.headers)
+        self.assertNotIn("secret-provider-message", result.text)
+        self.assertEqual(result.json()["code"], "ai_timeout")
 
     def test_failure_has_one_terminal_code_and_no_provider_text(self):
         for error, code, status in [

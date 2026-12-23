@@ -8,7 +8,7 @@ def ensure_weekly_program(program: dict | None) -> dict | None:
     return {**week, "days": [rules.with_stretches(day) for day in week["days"]]} if week else None
 
 
-def plan_today(plan_revision: str | None = None) -> dict:
+def plan_today(plan_revision: str | None = None, *, reuse_active=False) -> dict:
     """开始训练时优先采用单日处方。只有周模板动作会采用规则计算的下次目标。"""
     program = ensure_weekly_program(svc.get_active_program())
     current = svc.get_day_plan(svc.today())
@@ -34,7 +34,7 @@ def plan_today(plan_revision: str | None = None) -> dict:
         notes = "；".join(x for x in (day.get("focus", ""), "按规则加重：" + "、".join(raised) if raised else "") if x)
     # 只有点「开始训练」会走到这里，是明确要练今天：建训练和清掉今天的取消标记在同一个事务里
     return svc.create_session(svc.clean_day_name(title), exercises, program["id"] if program else None, idx, notes, restore=True,
-                              plan_revision=current["revision"])
+                              plan_revision=current["revision"], reuse_active=reuse_active)
 
 
 def _light_session() -> list[dict]:
@@ -91,7 +91,7 @@ def start(plan_revision: str | None = None) -> dict:
     if existing:
         return existing
     was_cancelled = svc.is_cancelled(svc.today())
-    session = plan_today(plan_revision)
+    session = plan_today(plan_revision, reuse_active=True)
     return session | {"day_restored": was_cancelled}
 
 

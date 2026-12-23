@@ -62,8 +62,11 @@ def classify(names: list[str]) -> dict[str, tuple[str, list[str]]]:
             ai_needed.append(n)
 
     if ai_needed:
-        from . import ai  # 避免循环引用
-        for n, value in ai.classify_muscles(ai_needed).items():
+        from . import ai, ai_dispatcher
+        if not ai_dispatcher.in_lane.get():
+            ai_dispatcher.defer(classify, ai_needed)
+            ai_needed = []
+        for n, value in (ai.classify_muscles(ai_needed) if ai_needed else {}).items():
             # AI 判断为「其他」（有氧、全身性动作）也是有效结果，一样缓存
             if value[0] in GROUPS or value[0] == OTHER:
                 result[n] = value

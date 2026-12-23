@@ -140,6 +140,16 @@ class PlanHistoryTests(unittest.TestCase):
         with self.assertRaises(db.Conflict):
             coach_review.undo_plan(old)
 
+    def test_newer_manual_template_protected_against_late_first_model_reply(self):
+        def slow(*args, **kwargs):
+            svc.update_program_day(0, copy.deepcopy(WEEK[3]))
+            return plan("mutate", [{"tool":"update_program_day", "long_term":True, "summary":"调整周一",
+                                    "args":{"day_index":0, "day":copy.deepcopy(BACK)}}])
+        with mock.patch.object(ai, "_complete", slow):
+            reply = ai.chat("coach", "以后每周一改成练背")
+        self.assertEqual(reply.get("diagnosis"), "conflict")
+        self.assertEqual(svc.get_active_program()["days"][0]["type"], "rest")
+
     def test_late_plan_cannot_reapply_undone_edit(self):
         svc.save_day_plan(NEXT, BACK)
         started = time.time_ns()

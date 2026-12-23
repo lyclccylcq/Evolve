@@ -66,7 +66,11 @@ def review(conn, job_id):
 @contextmanager
 def batch(actions, request_ns):
     if not any(a.tool in PLAN_TOOLS and a.status == "planned" for a in actions):
-        yield
+        if db.active_job.get():
+            with db.write_batch():
+                yield
+        else:
+            yield
         return
     with db.write_batch() as conn:
         # 撤销单日覆盖会直接删除该行，不能只依靠 day_plan.updated_ns 检查迟到的模型结果。
@@ -83,6 +87,9 @@ def batch(actions, request_ns):
 
 
 def mark_restore(conn):
+    # A command submitted before the undo must not silently reapply it when its turn comes.
+    conn.execute("""UPDATE ai_task SET state='paused',detail='计划已回退，请核对后再继续。'
+                    WHERE state='queued' AND photo=0""")
     conn.execute("INSERT OR REPLACE INTO app_setting(key,value) VALUES('plan_restored_ns',?)", (str(time.time_ns()),))
 
 

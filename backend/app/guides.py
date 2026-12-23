@@ -17,7 +17,7 @@ import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
-from .db import DB_PATH, connect
+from .db import DB_PATH, connect, current_path
 
 log = logging.getLogger("evolve.guides")
 
@@ -28,7 +28,7 @@ IMAGE_DIR = Path(DB_PATH).resolve().parent / "exercise_images"
 SOURCE_NOTE = "图片来自 free-exercise-db（公共领域）"
 
 # 同一个动作同时只生成一次
-_locks: dict[str, threading.Lock] = {}
+_locks: dict[tuple[str, str], threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
@@ -78,7 +78,7 @@ def get_guide(name: str, refresh: bool = False) -> dict:
     if not refresh and _current(cached):
         return cached
     with _locks_guard:
-        lock = _locks.setdefault(name, threading.Lock())
+        lock = _locks.setdefault((current_path(), name), threading.Lock())
     with lock:
         cached = get_cached(name)
         if not refresh and _current(cached):
