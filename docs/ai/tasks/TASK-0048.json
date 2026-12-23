@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0048",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "更新 Evolve 1.39 项目首页和试用说明",
+  "objective": "新用户能从 GitHub 首页了解邀请加入、日常训练与可选 AI，用现有账号升级时能核对 1.39 正式包。",
+  "architecture": [
+    "基于 89eea96 的 Android 1.39（42）与后端行为，由 Codex 直接整理项目首页、关联版本记录和榜单数据说明。",
+    "仅文档，按测试标准运行 minimal 与差异检查。独立下载域名只做评估，四张宣传图单独交付给项目所有者。"
+  ],
+  "non_goals": [
+    "不更改客户端、服务、下载入口、域名或账号。公开资料不含邀请凭据、私人地址、密钥、用户数据或安装包。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "CHANGELOG.md",
+    "docs/privacy.md",
+    "docs/ai/tasks/TASK-0048.json"
+  ],
+  "worker_context": [],
+  "review_mode": "focused",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "首页区分首次加入、老用户登录与更新，提供 1.39 正式包校验信息。",
+      "verification": "逐项核对邀请页、Android 版本、APK 字节数和 SHA-256。检查 Markdown 及图片链接。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "说明训练、饮食、计划撤销、AI 排队和榜单可见信息，补齐 1.31 至 1.39 的版本入口。",
+      "verification": "核对主线合并记录、计划与队列逻辑、榜单字段和 AI 设置。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "历史演示截图和指定版本安装包摘要有适用范围，需明确标注。"
+  ],
+  "rollback": "撤回本次文档内容，保留任务记录。无需变更应用或回退服务。",
+  "review_budget": {
+    "max_diff_bytes": 35000
+  }
+}
