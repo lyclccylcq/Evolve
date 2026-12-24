@@ -172,6 +172,10 @@ struct Checks {
         try require(snapshot.session_status == finished.status,"day snapshot")
         let diet = try read("diet",Diet.self)
         try require(diet.meals.count == 1,"server deduplicated meal")
+        _ = try read("newProfile",ProfileSnapshot.self)
+        try require(try read("newDiet",Diet.self).meals.isEmpty,"isolate meals after joining")
+        try require(try read("newToday",Today.self).session == nil,"isolate training after joining")
+        try require(try read("newTasks",[CoachTask].self).isEmpty,"isolate tasks after joining")
         print("PASS · Decoded isolated backend responses")
     }
 }

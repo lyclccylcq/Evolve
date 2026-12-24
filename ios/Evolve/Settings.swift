@@ -210,9 +210,6 @@ struct Settings: View {
             guard login.account === account else { return }
             if save && (!same || value != account.credentials.token) {
                 try login.accept(Credentials(server:url, token:value, guide:false, scope:UUID()))
-                account.api.invalidate()
-                account.timer.stop()
-                try? Vault.remove(account.stepKey)
             } else { work.notice = save ? "已保存" : "连接成功" }
         }
     }

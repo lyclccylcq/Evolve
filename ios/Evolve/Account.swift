@@ -45,15 +45,13 @@ final class Login {
     }
     func accept(_ credentials: Credentials) throws {
         try Vault.put(credentials, "account")
+        account?.close()
         account = Account(credentials)
     }
     func logout() throws {
         try Vault.remove("account")
         lastAddress = account?.credentials.server.absoluteString ?? ""
-        account?.api.invalidate()
-        account?.timer.stop()
-        try? account?.forgetMeal()
-        if let key = account?.stepKey { try? Vault.remove(key) }
+        account?.close()
         account = nil
     }
 }
@@ -84,6 +82,14 @@ final class Account {
         timer = TimerStore(scope: credentials.scope)
         mealKey = "meal-" + credentials.scope.uuidString
         pendingMeal = try? Vault.get(MealRequest.self, mealKey)
+    }
+
+    func close() {
+        api.invalidate()
+        timer.stop()
+        clearDrafts()
+        try? forgetMeal()
+        try? Vault.remove(stepKey)
     }
 
     func forgetMeal() throws {

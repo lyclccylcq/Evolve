@@ -67,39 +67,16 @@ struct MyPage: View {
     @State private var editing = false
     @State private var name = ""
     var body: some View {
-        Remote(Personal.self,"personal") { value in
-            Page {
-                HStack {
-                    Text("我的").font(.largeTitle.bold())
-                    Spacer()
-                    NavigationLink { Settings() } label: { Label("设置", systemImage:"gearshape") }
-                }
-                HStack(spacing: 14) {
-                    NavigationLink { Avatars() } label: { Avatar(id:value.avatar_id,size:78) }
-                    VStack(alignment:.leading, spacing:8) {
-                        Button { name = value.name; editing = true } label: {
-                            HStack { Text(value.name).font(.title2.bold()); Image(systemName:"pencil") }
-                        }
-                        NavigationLink { Titles() } label: { Badge(name:value.active,id:value.activeID) }
-                    }
-                }
-                checkIn(value)
-                NavigationLink { Titles() } label: { DetailRow("称号馆", "累计训练重量  \(number(value.total_weight_kg)) kg", icon:"crown").tile() }
-                NavigationLink { GoalView() } label: {
-                    DetailRow("计划模式", value.goal_plan?.summary ?? "设置计划目标与周期",icon:"scope").tile()
-                }
-                if let note = value.goal_plan?.reminder, !note.isEmpty { Text(note).foregroundStyle(Color.action) }
-                VStack(spacing: 9) {
-                    NavigationLink { ProfileEditor() } label: { DetailRow("身体与训练资料",icon:"person") }
-                    Divider()
-                    NavigationLink { StrengthView() } label: { DetailRow("力量数据",icon:"dumbbell") }
-                    Divider()
-                    NavigationLink { EquipmentView() } label: { DetailRow("可用器材",icon:"figure.strengthtraining.traditional") }
-                    Divider()
-                    NavigationLink { ReviewView() } label: { DetailRow("计划复核与自动适配",icon:"arrow.triangle.2.circlepath") }
-                }.tile()
+        VStack(spacing: 0) {
+            HStack {
+                Text("我的").font(.largeTitle.bold())
+                Spacer()
+                NavigationLink { Settings() } label: { Label("设置", systemImage:"gearshape") }
+            }.padding(.horizontal, 20).padding(.top, 14)
+            Remote(Personal.self,"personal") { value in
+                profile(value)
             }
-        }.alert("修改用户名", isPresented:$editing) {
+        }.background(Color.paper).alert("修改用户名", isPresented:$editing) {
             TextField("最多 20 个字",text:$name)
             Button("取消",role:.cancel) {}
             Button("保存") {
@@ -110,6 +87,34 @@ struct MyPage: View {
                 }
             }
         }.handling(work)
+    }
+    func profile(_ value: Personal) -> some View {
+        Page {
+            HStack(spacing: 14) {
+                NavigationLink { Avatars() } label: { Avatar(id:value.avatar_id,size:78) }
+                VStack(alignment:.leading, spacing:8) {
+                    Button { name = value.name; editing = true } label: {
+                        HStack { Text(value.name).font(.title2.bold()); Image(systemName:"pencil") }
+                    }
+                    NavigationLink { Titles() } label: { Badge(name:value.active,id:value.activeID) }
+                }
+            }
+            checkIn(value)
+            NavigationLink { Titles() } label: { DetailRow("称号馆", "累计训练重量  \(number(value.total_weight_kg)) kg", icon:"crown").tile() }
+            NavigationLink { GoalView() } label: {
+                DetailRow("计划模式", value.goal_plan?.summary ?? "设置计划目标与周期",icon:"scope").tile()
+            }
+            if let note = value.goal_plan?.reminder, !note.isEmpty { Text(note).foregroundStyle(Color.action) }
+            VStack(spacing: 9) {
+                NavigationLink { ProfileEditor() } label: { DetailRow("身体与训练资料",icon:"person") }
+                Divider()
+                NavigationLink { StrengthView() } label: { DetailRow("力量数据",icon:"dumbbell") }
+                Divider()
+                NavigationLink { EquipmentView() } label: { DetailRow("可用器材",icon:"figure.strengthtraining.traditional") }
+                Divider()
+                NavigationLink { ReviewView() } label: { DetailRow("计划复核与自动适配",icon:"arrow.triangle.2.circlepath") }
+            }.tile()
+        }
     }
     func checkIn(_ value: Personal) -> some View {
         VStack(spacing:14) {

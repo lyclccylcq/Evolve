@@ -40,7 +40,7 @@ def run(folder):
     dotenv.load_dotenv = lambda *args, **kwargs: False
     sys.path.insert(0, str(ROOT / "backend"))
     from fastapi.testclient import TestClient
-    from app import ai_protocol, main
+    from app import ai_protocol, main, users
 
     def forbid_model(*args, **kwargs):
         raise AssertionError("Unexpected AI client")
@@ -104,6 +104,18 @@ def run(folder):
         call("strength", "updatedStrength")
         call("stats?period=day&offset=0", "completedStats")
         call(f"days/{day}/plan", "lockedDay")
+        # Switch credentials after writing data. Both users are confined to this temp directory.
+        del client.headers["Authorization"]
+        call("profile", expected=401)
+        invitation = users.create_invite(days=1, uses=1)
+        admission = call("join", method="POST", body={
+            "code": invitation["code"], "name": "Fixture", "client_id": str(uuid4())
+        })
+        client.headers["Authorization"] = "Bearer " + admission["token"]
+        call("profile", "newProfile")
+        call("diet", "newDiet")
+        call("today", "newToday")
+        call("ai/tasks?thread=coach", "newTasks")
 
 
 if __name__ == "__main__":
