@@ -3,9 +3,11 @@ import fcntl
 import json
 import logging
 import os
+import re
 import sqlite3
 import threading
 from contextlib import asynccontextmanager
+from html import escape
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -215,24 +217,6 @@ def reset_data(scope: str) -> dict:
 _admission = admission.Gate(users.DATA_DIR / 'admission.db')
 
 
-@app.get("/invite", response_class=HTMLResponse)
-def invite_page() -> HTMLResponse:
-    """静态加入指引。邀请码留在浏览器片段，仍由 App 完成注册。"""
-    return HTMLResponse(
-        Path(__file__).with_name("invite.html").read_text(encoding="utf-8"),
-        headers={
-            "Cache-Control": "no-store",
-            "Referrer-Policy": "no-referrer",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": (
-                "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "
-                "script-src 'sha256-vVipt4/5ISQ4mvxR3BwFyccPC6/EPWxGn+7fiZw5Rfs='; "
-                "style-src 'sha256-s025NlhOhgkMGJtZ5iIs6M8KzuT52elXholqeTuksqc='"
-            ),
-        },
-    )
-
-
 class JoinBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
     code: str = Field(min_length=1, max_length=32)
@@ -265,16 +249,61 @@ def join(body: JoinBody) -> dict:
 PUBLIC_RELEASE_MIN_CODE = 11
 
 
-def _latest_release(authorization: str) -> dict | None:
+def _latest_release(authorization: str | None) -> dict | None:
     meta = RELEASES_DIR / "latest.json"
     if not meta.exists():
         return None
     info = json.loads(meta.read_text(encoding="utf-8"))
-    if not (RELEASES_DIR / info["file"]).exists():
+    if not (RELEASES_DIR / info["file"]).is_file():
         return None
-    if info["version_code"] < PUBLIC_RELEASE_MIN_CODE and users.resolve(authorization.removeprefix("Bearer ").strip()) is None:
-        raise HTTPException(401, "token 错误")
+    if info["version_code"] < PUBLIC_RELEASE_MIN_CODE:
+        if authorization is None:  # The public landing page never uses account credentials.
+            return None
+        if users.resolve(authorization.removeprefix("Bearer ").strip()) is None:
+            raise HTTPException(401, "token 错误")
     return info
+
+
+def _public_package() -> tuple[str, str, str] | None:
+    """Expose display fields only. A release in transit must not break the invitation page."""
+    try:
+        info = _latest_release(None)
+        if not info or type(info["version_code"]) is not int:
+            return None
+        name, size, digest = info["version_name"], info["size"], info["sha256"]
+        if not isinstance(name, str) or not name.strip() or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            return None
+        if type(size) is not int or size <= 0 or (RELEASES_DIR / info["file"]).stat().st_size != size:
+            return None
+        return escape(name), f"{size / 1048576:.1f} MB", digest
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+@app.head("/", response_class=HTMLResponse)
+@app.head("/download", response_class=HTMLResponse)
+@app.head("/invite", response_class=HTMLResponse)
+@app.get("/", response_class=HTMLResponse)
+@app.get("/download", response_class=HTMLResponse)
+@app.get("/invite", response_class=HTMLResponse)
+def download_page() -> HTMLResponse:
+    """同一下载入口。邀请码仅由浏览器从链接片段读取，注册仍在 App 内完成。"""
+    page = Path(__file__).with_name("invite.html").read_text(encoding="utf-8")
+    package = _public_package()
+    version, size, digest = package or ("", "", "")
+    page = page.replace("{{available}}", "" if package else "hidden")
+    page = page.replace("{{unavailable}}", "hidden" if package else "")
+    page = page.replace("{{digest}}", digest).replace("{{size}}", size).replace("{{version}}", version)
+    return HTMLResponse(page, headers={
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": (
+            "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "
+            "script-src 'sha256-VUbANv2thHwKrpnVPz0fEF/1IBB2CtSa7eX0Azzcto8='; "
+            "style-src 'sha256-ZZ8X+cEKK0E4PyDVKXG3z8uNnFgzD7ZOnFfDB+PLR/U='"
+        ),
+    })
 
 
 @app.get("/api/app/latest")

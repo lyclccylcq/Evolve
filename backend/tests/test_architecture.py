@@ -2,6 +2,7 @@
 import ast
 import base64
 import hashlib
+import json
 from pathlib import Path
 import re
 import tempfile
@@ -16,10 +17,15 @@ from app import main, users
 
 # These paths are still used by released clients. New private routes are also probed.
 PUBLIC = {
+    "GET /",
     "GET /api/app/download",
     "GET /api/app/latest",
+    "GET /download",
     "GET /health",
     "GET /invite",
+    "HEAD /",
+    "HEAD /download",
+    "HEAD /invite",
     "POST /api/join",
 }
 PRIVATE_128 = {
@@ -115,18 +121,26 @@ class RoutingTests(unittest.TestCase):
             prepare.assert_not_called()
         self.assertEqual(self.client.get("/health").json(), {"ok": True})
 
-    def test_invite_landing_is_static_and_leaves_admission_to_the_app(self):
+    def test_download_and_invite_share_one_page_and_leave_admission_to_the_app(self):
         with mock.patch.object(main._admission, "attempt") as attempt, \
                 mock.patch.object(users, "join") as join, mock.patch.object(main, "_prepare") as prepare:
             empty = self.client.get("/invite")
-            for url in ["/invite#ABCD-2345", "/invite?code=ABCD-2345", "/invite#malformed"]:
+            for url in ["/", "/download", "/download?code=ABCD-2345", "/download#ABCD-2345",
+                        "/invite#ABCD-2345", "/invite?code=ABCD-2345", "/invite#malformed"]:
                 response = self.client.get(url)
                 self.assertEqual(200, response.status_code)
                 self.assertEqual(empty.content, response.content)
+                self.assertEqual(empty.headers["content-security-policy"], response.headers["content-security-policy"])
+            for path in ("/", "/download", "/invite"):
+                preview = self.client.head(path)
+                self.assertEqual(200, preview.status_code)
+                self.assertEqual(b"", preview.content)
+                self.assertEqual(empty.headers["content-length"], preview.headers["content-length"])
             attempt.assert_not_called()
             join.assert_not_called()
             prepare.assert_not_called()
         self.assertEqual(405, self.client.post("/invite", json={}).status_code)
+        self.assertEqual(405, self.client.post("/download", json={}).status_code)
         self.assertTrue(empty.headers["content-type"].startswith("text/html"))
         self.assertEqual("no-store", empty.headers["cache-control"])
         self.assertEqual("no-referrer", empty.headers["referrer-policy"])
@@ -134,6 +148,10 @@ class RoutingTests(unittest.TestCase):
         self.assertNotIn("ABCD-2345", empty.text)
         self.assertNotIn("/api/join", empty.text)
         self.assertNotIn("innerHTML", empty.text)
+        self.assertIn('new URL("/download", location.origin)', empty.text)
+        self.assertNotIn("location.href", empty.text)
+        self.assertNotIn("{{", empty.text)
+        self.assertNotRegex(empty.text, r'(?:href|src)="(?:https?:)?//')
         policy = empty.headers["content-security-policy"]
         for rule in ["default-src 'none'", "frame-ancestors 'none'", "form-action 'none'", "base-uri 'none'"]:
             self.assertIn(rule, policy)
@@ -142,6 +160,63 @@ class RoutingTests(unittest.TestCase):
             self.assertEqual(1, len(blocks))
             digest = base64.b64encode(hashlib.sha256(blocks[0].encode()).digest()).decode()
             self.assertIn(f"{tag}-src 'sha256-{digest}'", policy.split("; "))
+
+    def test_public_landing_follows_the_existing_release_and_not_the_request_host(self):
+        folder = Path(tempfile.mkdtemp(dir=TMP))
+        package = b"x" * 1572864
+        (folder / "sample.apk").write_bytes(package)
+        digest = hashlib.sha256(package).hexdigest()
+        data = dict(file="sample.apk", version_code=42, version_name="1.39", notes="internal note",
+                    size=len(package), sha256=digest)
+        meta = folder / "latest.json"
+        with mock.patch.object(main, "RELEASES_DIR", folder), mock.patch.object(users, "resolve") as resolve:
+            meta.write_text(json.dumps(data))
+            page = self.client.get("/download", headers={"host": "custom.example.org"}).text
+            self.assertEqual(page, self.client.get("/invite").text)
+            self.assertNotIn("custom.example.org", page)
+            self.assertNotIn("internal note", page)
+            self.assertIn("v1.39", page)
+            self.assertIn("1.5 MB", page)
+            self.assertIn(digest, page)
+            self.assertNotIn('id="release" hidden', page)
+            self.assertIn('class="unavailable" hidden', page)
+            self.assertEqual(["/api/app/download"], re.findall(r'<a [^>]*href="([^"]+)"', page))
+            self.assertIn("iOS 版暂未开放下载", page)
+            self.assertEqual(42, self.client.get("/api/app/latest").json()["version_code"])
+            partial = self.client.get("/api/app/download", headers={"Range": "bytes=0-15"})
+            self.assertEqual(206, partial.status_code)
+            self.assertEqual(package[:16], partial.content)
+            meta.write_text(json.dumps(data | {"version_name": "2.0<script>bad()</script>"}))
+            updated = self.client.get("/download").text
+            self.assertIn("v2.0&lt;script&gt;", updated)
+            self.assertNotIn("<script>bad()", updated)
+            self.assertNotIn("v1.39", updated)
+            resolve.assert_not_called()
+
+    def test_download_hides_missing_incomplete_and_restricted_releases_even_for_owner(self):
+        folder = Path(tempfile.mkdtemp(dir=TMP))
+        (folder / "old.apk").write_bytes(b"data")
+        data = dict(file="old.apk", version_code=10, version_name="private-build", notes="",
+                    size=4, sha256="e" * 64)
+        meta = folder / "latest.json"
+        with mock.patch.object(main, "RELEASES_DIR", folder):
+            with mock.patch.object(users, "resolve") as resolve:
+                for content in [None, "{", "{}", json.dumps(data | {"version_code": 42, "file": "absent.apk"}),
+                                json.dumps(data | {"version_code": 42, "size": 3}),
+                                json.dumps(data | {"version_code": 42, "sha256": "bad"}), json.dumps(data)]:
+                    if content is not None:
+                        meta.write_text(content)
+                    for path in ("/", "/download", "/invite"):
+                        page = self.client.get(path, headers={"Authorization": "Bearer owner-fixture"})
+                        self.assertEqual(200, page.status_code)
+                        self.assertIn('id="release" hidden', page.text)
+                        self.assertNotIn("private-build", page.text)
+                        self.assertNotIn("owner-fixture", page.text)
+                        self.assertNotIn(data["sha256"], page.text)
+                resolve.assert_not_called()
+            for path in ("/api/app/download", "/api/app/latest"):
+                self.assertEqual(401, self.client.get(path).status_code)
+                self.assertEqual(200, self.client.get(path, headers={"Authorization": "Bearer owner-fixture"}).status_code)
 
     def test_android_http_methods_and_paths_exist(self):
         api = ROOT.parent / "app/src/main/java/com/example/evolve/data/Api.java"
