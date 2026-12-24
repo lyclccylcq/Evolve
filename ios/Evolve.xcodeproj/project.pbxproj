@@ -1,0 +1,536 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		739CAA5607455B52AED21CB1 /* Evolve/Account.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Account.swift";
+			sourceTree = "<group>";
+		};
+		9168A36492C05541B0815524 /* Evolve/Artwork.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Artwork.swift";
+			sourceTree = "<group>";
+		};
+		6BA7EEF1CB935365BA3C32DB /* Evolve/Coach.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Coach.swift";
+			sourceTree = "<group>";
+		};
+		1B9FDB0900645ED5986343C5 /* Evolve/Core/API.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Core/API.swift";
+			sourceTree = "<group>";
+		};
+		A1BE64FB58AD531BB6890420 /* Evolve/Core/Records.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Core/Records.swift";
+			sourceTree = "<group>";
+		};
+		95511FEFB1625BE79E528F43 /* Evolve/Core/Training.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Core/Training.swift";
+			sourceTree = "<group>";
+		};
+		1BB35B68635153F5BE149C9D /* Evolve/Core/VectorPath.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Core/VectorPath.swift";
+			sourceTree = "<group>";
+		};
+		29F96184E0195F55866682F5 /* Evolve/DietView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/DietView.swift";
+			sourceTree = "<group>";
+		};
+		74FA4D89A6E5557D90C37C8A /* Evolve/Interface.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Interface.swift";
+			sourceTree = "<group>";
+		};
+		AABE7598D40A5B43A0FA2ECF /* Evolve/Photo.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Photo.swift";
+			sourceTree = "<group>";
+		};
+		EB68CFB366BD535DA018A582 /* Evolve/Plans.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Plans.swift";
+			sourceTree = "<group>";
+		};
+		0A4EA456058959FDBF747E6E /* Evolve/Profile.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Profile.swift";
+			sourceTree = "<group>";
+		};
+		1C6A7CC0F8EE554FBB734CB0 /* Evolve/Reviews.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Reviews.swift";
+			sourceTree = "<group>";
+		};
+		AC2C46D94B2755E386A29935 /* Evolve/Settings.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Settings.swift";
+			sourceTree = "<group>";
+		};
+		E4D7689A3A8D5F8DBBB07174 /* Evolve/Stats.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Stats.swift";
+			sourceTree = "<group>";
+		};
+		6A715AC5457C5D26AA4DDAD8 /* Evolve/Timer.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/Timer.swift";
+			sourceTree = "<group>";
+		};
+		082CBF931766540591A1400F /* Evolve/TrainingView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Evolve/TrainingView.swift";
+			sourceTree = "<group>";
+		};
+		AA88B4B6F125500684C53C08 /* Shared/RestAttributes.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Shared/RestAttributes.swift";
+			sourceTree = "<group>";
+		};
+		A18E849606145E4B93134044 /* Widget/LiveTimer.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Widget/LiveTimer.swift";
+			sourceTree = "<group>";
+		};
+		E47D88D65D91567ABAF68C70 /* Evolve/Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.plist.xml";
+			path = "Evolve/Info.plist";
+			sourceTree = "<group>";
+		};
+		0ADF33BF3B195D5C9DD7B669 /* Widget/Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.plist.xml";
+			path = "Widget/Info.plist";
+			sourceTree = "<group>";
+		};
+		04AE242C717B5A1DA6936623 /* Evolve/Assets.xcassets */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "folder.assetcatalog";
+			path = "Evolve/Assets.xcassets";
+			sourceTree = "<group>";
+		};
+		90291429B1E359FFBE0DB41D /* Evolve/Artwork.json */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.json";
+			path = "Evolve/Artwork.json";
+			sourceTree = "<group>";
+		};
+		89BDBFEBC93E5EED81ACD420 /* Evolve/PrivacyInfo.xcprivacy */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.xml";
+			path = "Evolve/PrivacyInfo.xcprivacy";
+			sourceTree = "<group>";
+		};
+		78A766E1923D5DE584E18DB6 /* ../app/src/main/res/drawable-nodpi/pixel_avatars.png */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "image.png";
+			path = "../app/src/main/res/drawable-nodpi/pixel_avatars.png";
+			sourceTree = "<group>";
+		};
+		1BCFE623381B57609B48C00F /* ../app/src/main/assets/body_paths.json */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.json";
+			path = "../app/src/main/assets/body_paths.json";
+			sourceTree = "<group>";
+		};
+		9DB4DE747A64577FBCDEAAF1 /* ../app/src/main/assets/body_paths_LICENSE.txt */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text";
+			path = "../app/src/main/assets/body_paths_LICENSE.txt";
+			sourceTree = "<group>";
+		};
+		D9EE2AD0113D5358A4EF189A /* Evolve.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.application";
+			includeInIndex = 0;
+			path = "Evolve.app";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		8EB0949E95295334AB95ECBB /* EvolveTimer.appex */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = "EvolveTimer.appex";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		E4903C0A47D6594A847A30DF /* Products */ = {
+			isa = PBXGroup;
+			children = (D9EE2AD0113D5358A4EF189A, 8EB0949E95295334AB95ECBB, );
+			name = "Products";
+			sourceTree = "<group>";
+		};
+		62539CD830BC5EE0A9C9442F /* Evolve sources */ = {
+			isa = PBXGroup;
+			children = (739CAA5607455B52AED21CB1, 9168A36492C05541B0815524, 6BA7EEF1CB935365BA3C32DB, 1B9FDB0900645ED5986343C5, A1BE64FB58AD531BB6890420, 95511FEFB1625BE79E528F43, 1BB35B68635153F5BE149C9D, 29F96184E0195F55866682F5, 74FA4D89A6E5557D90C37C8A, AABE7598D40A5B43A0FA2ECF, EB68CFB366BD535DA018A582, 0A4EA456058959FDBF747E6E, 1C6A7CC0F8EE554FBB734CB0, AC2C46D94B2755E386A29935, E4D7689A3A8D5F8DBBB07174, 6A715AC5457C5D26AA4DDAD8, 082CBF931766540591A1400F, E47D88D65D91567ABAF68C70, 04AE242C717B5A1DA6936623, 90291429B1E359FFBE0DB41D, 89BDBFEBC93E5EED81ACD420, );
+			name = "Evolve";
+			sourceTree = "<group>";
+		};
+		5A55B29768B45EFD9C2EE0A8 /* Live Activity sources */ = {
+			isa = PBXGroup;
+			children = (A18E849606145E4B93134044, 0ADF33BF3B195D5C9DD7B669, );
+			name = "Live Activity";
+			sourceTree = "<group>";
+		};
+		55DCABBF01B054309B25CF21 /* Shared sources */ = {
+			isa = PBXGroup;
+			children = (AA88B4B6F125500684C53C08, );
+			name = "Shared";
+			sourceTree = "<group>";
+		};
+		1A57B0FD393D5D9DA03BFCB7 /* Android assets sources */ = {
+			isa = PBXGroup;
+			children = (78A766E1923D5DE584E18DB6, 1BCFE623381B57609B48C00F, 9DB4DE747A64577FBCDEAAF1, );
+			name = "Android assets";
+			sourceTree = "<group>";
+		};
+		E1E56E58F021548B91D5F566 /* Root */ = {
+			isa = PBXGroup;
+			children = (62539CD830BC5EE0A9C9442F, 5A55B29768B45EFD9C2EE0A8, 55DCABBF01B054309B25CF21, 1A57B0FD393D5D9DA03BFCB7, E4903C0A47D6594A847A30DF, );
+			sourceTree = "<group>";
+		};
+		2C5E2506FAA25D80848843A7 /* Evolve Evolve/Account.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 739CAA5607455B52AED21CB1;
+		};
+		8A962BC8898D5EDF9ADB60BC /* Evolve Evolve/Artwork.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 9168A36492C05541B0815524;
+		};
+		ADA47E07DB845BBE87101504 /* Evolve Evolve/Coach.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 6BA7EEF1CB935365BA3C32DB;
+		};
+		352C0AF206655F7191259200 /* Evolve Evolve/Core/API.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 1B9FDB0900645ED5986343C5;
+		};
+		D4BF99B88DBB5F4EAEEF91BC /* Evolve Evolve/Core/Records.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = A1BE64FB58AD531BB6890420;
+		};
+		A034A5261D875F27B4BAC064 /* Evolve Evolve/Core/Training.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 95511FEFB1625BE79E528F43;
+		};
+		A9B0A27BF410554FB650CDC3 /* Evolve Evolve/Core/VectorPath.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 1BB35B68635153F5BE149C9D;
+		};
+		EDD335AC91155773A2529EED /* Evolve Evolve/DietView.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 29F96184E0195F55866682F5;
+		};
+		256D3A2AF5DC55558E349CAA /* Evolve Evolve/Interface.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 74FA4D89A6E5557D90C37C8A;
+		};
+		0827DAD632355E6E848B8636 /* Evolve Evolve/Photo.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = AABE7598D40A5B43A0FA2ECF;
+		};
+		54CFEEBEBCBD569282A1AB4C /* Evolve Evolve/Plans.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = EB68CFB366BD535DA018A582;
+		};
+		644A409813C45300BA5CEAFF /* Evolve Evolve/Profile.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 0A4EA456058959FDBF747E6E;
+		};
+		FBAF2307C2765B1F81A4A729 /* Evolve Evolve/Reviews.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 1C6A7CC0F8EE554FBB734CB0;
+		};
+		07864259280F5CDC9B25AB25 /* Evolve Evolve/Settings.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = AC2C46D94B2755E386A29935;
+		};
+		BB22BA701DED557EB194DE9A /* Evolve Evolve/Stats.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = E4D7689A3A8D5F8DBBB07174;
+		};
+		C56E07B927D555DB9F3F8AFD /* Evolve Evolve/Timer.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 6A715AC5457C5D26AA4DDAD8;
+		};
+		7DA93D7266705A7EA0D4D479 /* Evolve Evolve/TrainingView.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 082CBF931766540591A1400F;
+		};
+		0A55F143B76F5220951A93A9 /* Evolve Shared/RestAttributes.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = AA88B4B6F125500684C53C08;
+		};
+		F77E0D8E59F5541EA98E1371 /* Resource Evolve/Assets.xcassets */ = {
+			isa = PBXBuildFile;
+			fileRef = 04AE242C717B5A1DA6936623;
+		};
+		19F8C8477AC75601A27FF1B8 /* Resource Evolve/Artwork.json */ = {
+			isa = PBXBuildFile;
+			fileRef = 90291429B1E359FFBE0DB41D;
+		};
+		3CCA14F8978A5345ACB0EF0A /* Resource Evolve/PrivacyInfo.xcprivacy */ = {
+			isa = PBXBuildFile;
+			fileRef = 89BDBFEBC93E5EED81ACD420;
+		};
+		EBA44467193A50D4A6EC1DE4 /* Resource ../app/src/main/res/drawable-nodpi/pixel_avatars.png */ = {
+			isa = PBXBuildFile;
+			fileRef = 78A766E1923D5DE584E18DB6;
+		};
+		EDB1A185EF335BCA9B29FD19 /* Resource ../app/src/main/assets/body_paths.json */ = {
+			isa = PBXBuildFile;
+			fileRef = 1BCFE623381B57609B48C00F;
+		};
+		4AA6856279A15866B1CB12F6 /* Resource ../app/src/main/assets/body_paths_LICENSE.txt */ = {
+			isa = PBXBuildFile;
+			fileRef = 9DB4DE747A64577FBCDEAAF1;
+		};
+		7202D2045E1052A6912ED804 /* Evolve compile */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (2C5E2506FAA25D80848843A7, 8A962BC8898D5EDF9ADB60BC, ADA47E07DB845BBE87101504, 352C0AF206655F7191259200, D4BF99B88DBB5F4EAEEF91BC, A034A5261D875F27B4BAC064, A9B0A27BF410554FB650CDC3, EDD335AC91155773A2529EED, 256D3A2AF5DC55558E349CAA, 0827DAD632355E6E848B8636, 54CFEEBEBCBD569282A1AB4C, 644A409813C45300BA5CEAFF, FBAF2307C2765B1F81A4A729, 07864259280F5CDC9B25AB25, BB22BA701DED557EB194DE9A, C56E07B927D555DB9F3F8AFD, 7DA93D7266705A7EA0D4D479, 0A55F143B76F5220951A93A9, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2A1EA265A8A45ECA933A2DDA /* Evolve frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		13CC64656EE559EA9604E950 /* Evolve resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (F77E0D8E59F5541EA98E1371, 19F8C8477AC75601A27FF1B8, 3CCA14F8978A5345ACB0EF0A, EBA44467193A50D4A6EC1DE4, EDB1A185EF335BCA9B29FD19, 4AA6856279A15866B1CB12F6, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4DBBCA9C09E75CCDB3DF2C04 /* Embed EvolveTimer */ = {
+			isa = PBXBuildFile;
+			fileRef = 8EB0949E95295334AB95ECBB;
+			settings = { ATTRIBUTES = ("RemoveHeadersOnCopy", ); };
+		};
+		316AF0799BEA5638926FE66D /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (4DBBCA9C09E75CCDB3DF2C04, );
+			runOnlyForDeploymentPostprocessing = 0;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			name = "Embed App Extensions";
+		};
+		BDC3F081E0AC5A629A724694 /* Timer proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 507F52FEAE0E5F40BD6EFA9B;
+			proxyType = 1;
+			remoteGlobalIDString = 658CD6FA6A0858859435234B;
+			remoteInfo = "EvolveTimer";
+		};
+		8300EA704F5C5E73ABCCC9BD /* Timer dependency */ = {
+			isa = PBXTargetDependency;
+			target = 658CD6FA6A0858859435234B;
+			targetProxy = BDC3F081E0AC5A629A724694;
+		};
+		0BFDDC0ACBEF5DD987D32D3A /* Evolve Debug */ = {
+			isa = XCBuildConfiguration;
+			name = "Debug";
+			buildSettings = {
+				CODE_SIGN_STYLE = "Automatic";
+				INFOPLIST_FILE = "Evolve/Info.plist";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EVOLVE_BUNDLE_ID)";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+			};
+		};
+		82C4A8AFEBBD53E2B5824E2C /* Evolve Release */ = {
+			isa = XCBuildConfiguration;
+			name = "Release";
+			buildSettings = {
+				CODE_SIGN_STYLE = "Automatic";
+				INFOPLIST_FILE = "Evolve/Info.plist";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EVOLVE_BUNDLE_ID)";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+			};
+		};
+		3CF70A4D585E5BE7AF9F593C /* Evolve configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (0BFDDC0ACBEF5DD987D32D3A, 82C4A8AFEBBD53E2B5824E2C, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		3B7C37CC2B0851E790BB9B82 /* Evolve */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3CF70A4D585E5BE7AF9F593C;
+			buildPhases = (7202D2045E1052A6912ED804, 2A1EA265A8A45ECA933A2DDA, 13CC64656EE559EA9604E950, 316AF0799BEA5638926FE66D, );
+			buildRules = ();
+			dependencies = (8300EA704F5C5E73ABCCC9BD, );
+			name = "Evolve";
+			productName = "Evolve";
+			productReference = D9EE2AD0113D5358A4EF189A;
+			productType = "com.apple.product-type.application";
+		};
+		EF0E93575B475C90ADB09517 /* EvolveTimer Shared/RestAttributes.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = AA88B4B6F125500684C53C08;
+		};
+		9B4D0788DBD35C3BB0F6F92C /* EvolveTimer Widget/LiveTimer.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = A18E849606145E4B93134044;
+		};
+		6A9E4ED0C80A5CEF967ED8E9 /* EvolveTimer compile */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (EF0E93575B475C90ADB09517, 9B4D0788DBD35C3BB0F6F92C, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3FF544A251EE516C83B6BEC8 /* EvolveTimer frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CAFAFD55B3B85A0596CD7D8E /* EvolveTimer resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		523F027980B8585C882AA7B7 /* EvolveTimer Debug */ = {
+			isa = XCBuildConfiguration;
+			name = "Debug";
+			buildSettings = {
+				CODE_SIGN_STYLE = "Automatic";
+				INFOPLIST_FILE = "Widget/Info.plist";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EVOLVE_BUNDLE_ID).timer";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				APPLICATION_EXTENSION_API_ONLY = "YES";
+				SKIP_INSTALL = "YES";
+			};
+		};
+		35AFCF30C3B452249E1A32D3 /* EvolveTimer Release */ = {
+			isa = XCBuildConfiguration;
+			name = "Release";
+			buildSettings = {
+				CODE_SIGN_STYLE = "Automatic";
+				INFOPLIST_FILE = "Widget/Info.plist";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EVOLVE_BUNDLE_ID).timer";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				APPLICATION_EXTENSION_API_ONLY = "YES";
+				SKIP_INSTALL = "YES";
+			};
+		};
+		7255D9AFFB4153B490072FA3 /* EvolveTimer configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (523F027980B8585C882AA7B7, 35AFCF30C3B452249E1A32D3, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		658CD6FA6A0858859435234B /* EvolveTimer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7255D9AFFB4153B490072FA3;
+			buildPhases = (6A9E4ED0C80A5CEF967ED8E9, 3FF544A251EE516C83B6BEC8, CAFAFD55B3B85A0596CD7D8E, );
+			buildRules = ();
+			dependencies = ();
+			name = "EvolveTimer";
+			productName = "EvolveTimer";
+			productReference = 8EB0949E95295334AB95ECBB;
+			productType = "com.apple.product-type.app-extension";
+		};
+		607E3D5195D95AD0B43CFF8E /* Project Debug */ = {
+			isa = XCBuildConfiguration;
+			name = "Debug";
+			buildSettings = {
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				SDKROOT = "iphoneos";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = "NO";
+				TARGETED_DEVICE_FAMILY = "1";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SWIFT_VERSION = "5.0";
+				MARKETING_VERSION = "1.39";
+				CURRENT_PROJECT_VERSION = "42";
+				EVOLVE_BUNDLE_ID = "com.lyclccylcq.evolve";
+				EVOLVE_SERVER = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = "YES";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				DEBUG_INFORMATION_FORMAT = "dwarf";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				ONLY_ACTIVE_ARCH = "YES";
+			};
+		};
+		2F9A3FE8012A598FB8B08A9A /* Project Release */ = {
+			isa = XCBuildConfiguration;
+			name = "Release";
+			buildSettings = {
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				SDKROOT = "iphoneos";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = "NO";
+				TARGETED_DEVICE_FAMILY = "1";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SWIFT_VERSION = "5.0";
+				MARKETING_VERSION = "1.39";
+				CURRENT_PROJECT_VERSION = "42";
+				EVOLVE_BUNDLE_ID = "com.lyclccylcq.evolve";
+				EVOLVE_SERVER = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = "YES";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = "wholemodule";
+				VALIDATE_PRODUCT = "YES";
+			};
+		};
+		DD06B07CD270587CA6E58AC1 /* Project configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (607E3D5195D95AD0B43CFF8E, 2F9A3FE8012A598FB8B08A9A, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		507F52FEAE0E5F40BD6EFA9B /* Project */ = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = "YES"; LastSwiftUpdateCheck = "1600"; LastUpgradeCheck = "1600"; };
+			buildConfigurationList = DD06B07CD270587CA6E58AC1;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh_CN";
+			knownRegions = ("zh_CN", "Base", );
+			hasScannedForEncodings = 0;
+			mainGroup = E1E56E58F021548B91D5F566;
+			productRefGroup = E4903C0A47D6594A847A30DF;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (3B7C37CC2B0851E790BB9B82, 658CD6FA6A0858859435234B, );
+		};
+	};
+	rootObject = 507F52FEAE0E5F40BD6EFA9B;
+}
