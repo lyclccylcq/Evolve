@@ -1,0 +1,46 @@
+name: iOS
+
+on:
+  pull_request:
+    paths: &ios_paths
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+      - 'app/src/main/assets/body_paths*'
+      - 'app/src/main/res/drawable-nodpi/pixel_avatars.png'
+      - 'app/src/main/res/drawable/eq_*.xml'
+      - 'app/src/main/java/com/example/evolve/ui/Honor.java'
+      - 'app/src/main/java/com/example/evolve/ui/TrainingArtView.java'
+  push:
+    branches: [main]
+    paths: *ios_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check shared artwork
+        run: |
+          ruby ios/Tools/sync-art.rb
+          git diff --exit-code -- ios/Evolve/Artwork.json
+      - name: Run offline Swift checks
+        run: bash ios/check.sh
+      - name: Compile iPhone app and Live Activity without signing
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/Evolve.xcodeproj -scheme Evolve -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Evolve" \
+            CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/Evolve/Build/Products/Release-iphoneos/Evolve.app"
+          test -x "$app/Evolve"
+          test -x "$app/PlugIns/EvolveTimer.appex/EvolveTimer"
+          for resource in Assets.car pixel_avatars.png body_paths.json body_paths_LICENSE.txt Artwork.json PrivacyInfo.xcprivacy; do
+            test -s "$app/$resource"
+          done

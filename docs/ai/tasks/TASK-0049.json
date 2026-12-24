@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0049",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "在同一仓库加入与 Android 1.39 对应的原生 iOS 版",
+  "objective": "iPhone 用户通过 Evolve 相同账号使用训练、饮食、教练、统计和个人功能，保留中文界面、主题与数据语义。",
+  "architecture": [
+    "对照 main 629eb43 的 Java、XML、FastAPI。SwiftUI 和 URLSession 访问相同的 /api，认证保存在本机钥匙串，复用像素头像与有许可的人体轮廓。",
+    "本机 Swift 检查及 GitHub macOS Xcode 真机目标编译，按项目要求不运行模拟器。"
+  ],
+  "non_goals": ["不改 Android、后端、在线数据和 APK 分发，不提交任何凭据或真实用户记录。"],
+  "allowed_paths": ["ios/**", "README.md", "docs/ai/tasks/TASK-0049.json", ".github/workflows/ios.yml"],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {"id":"AC-1","requirement":"支持加入、恢复、登录隔离和五个主入口。","verification":"核对请求头、错误、钥匙串、退出与账号切换，编译主应用。"},
+    {"id":"AC-2","requirement":"支持按日和周改计划、版本撤销、记组、休息、结束、历史及报告。","verification":"测试跨日、计时、计划版本和去重，核对训练请求。"},
+    {"id":"AC-3","requirement":"支持饮食、照片确认、教练队列、配置与复核、统计榜单、签到称号和个人档案。","verification":"测试份量、队列、隐私及请求契约，列出真机验收点。"}
+  ],
+  "checks":[
+    {"id":"CHECK-1","command":"python3 scripts/verify_project.py minimal","required":true},
+    {"id":"CHECK-2","command":"git diff --check","required":true},
+    {"id":"CHECK-3","command":"bash ios/check.sh","required":true}
+  ],
+  "risks":["正式签名和分发依赖 Apple 开发团队。相机、锁屏提醒和布局待真机核对。"],
+  "rollback":"撤回本次新增客户端和相关检查。服务未迁移，已保存的记录仍可从 Android 访问。",
+  "review_budget":{"max_diff_bytes":600000}
+}
