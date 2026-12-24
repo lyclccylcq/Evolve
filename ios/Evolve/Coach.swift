@@ -13,6 +13,27 @@ final class ChatDraft {
         request = nil
         warning = nil
     }
+    func send(to thread: String, using api: API) async {
+        guard !sending else { return }
+        guard text.clean.count <= 4000 else { warning = "每次最多发送 4000 字"; return }
+        let key = request ?? UUID().uuidString
+        sending = true
+        request = key
+        warning = nil
+        defer { sending = false }
+        do {
+            var body = ["message":text.clean]
+            if let photo { body["image_base64"] = photo.base64EncodedString() }
+            let path = "chat/" + thread + "/tasks" + (photo == nil ? "" : "/photo")
+            let result = try await api.fetch(CoachTask.self, path, method: "POST", body: body, key: key)
+            guard result.id == key else { throw Problem("任务结果待核对") }
+            if request == key { clear() }
+        } catch {
+            guard request == key else { return }
+            if let failure = error as? ServerError, [400,401,422,429].contains(failure.status) { request = nil }
+            warning = error.localizedDescription
+        }
+    }
 }
 
 struct CoachView: View {
@@ -184,29 +205,10 @@ struct Conversation: View {
         catch { if tag == ticket { loadingError = error.localizedDescription } }
     }
     func send() {
-        guard !draft.sending else { return }
-        let key = draft.request ?? UUID().uuidString
-        let text = draft.text.clean
-        let image = draft.photo
-        guard text.count <= 4000 else { draft.warning = "每次最多发送 4000 字"; return }
-        draft.sending = true
-        draft.request = key
         Task {
-            defer { draft.sending = false }
-            do {
-                var body = ["message":text]
-                if let image { body["image_base64"] = image.base64EncodedString() }
-                let path = "chat/" + thread + "/tasks" + (image == nil ? "" : "/photo")
-                let result = try await account.api.fetch(CoachTask.self, path, method: "POST", body: body, key: key)
-                guard result.id == key else { throw Problem("任务结果待核对") }
-                draft.clear()
-                photoPanel = false
-                await refresh(history: true)
-            } catch {
-                if let failure = error as? ServerError, [400,401,422,429].contains(failure.status) { draft.request = nil }
-                draft.warning = error.localizedDescription
-                await refresh(history: true)
-            }
+            await draft.send(to: thread, using: account.api)
+            if draft.photo == nil { photoPanel = false }
+            await refresh(history: true)
         }
     }
     func control(_ task: CoachTask, _ action: String) {

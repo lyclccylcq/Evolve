@@ -261,11 +261,38 @@ struct Countdown: Codable {
     let session: Int
     let label: String
     let detail: String
-    let stretch: Bool
+    var watch: Stopwatch?
+    var timing: Bool { watch != nil }
     func remaining(at now: Date) -> Int { max(0, Int(ceil(deadline.timeIntervalSince(now)))) }
     mutating func extend() {
         deadline.addTimeInterval(30)
         total += 30
     }
     static func clock(_ seconds: Int) -> String { String(format: "%02d:%02d", seconds / 60, seconds % 60) }
+}
+
+struct Stopwatch: Codable {
+    let exercise: Int
+    let weight: Double
+    let minutes: Bool
+    let requestID: UUID
+    var start: Date?
+    var accumulated: TimeInterval = 0
+    var submitted = false
+    var alerted = false
+
+    func elapsed(_ now: Date) -> TimeInterval {
+        accumulated + (start.map { max(0,now.timeIntervalSince($0)) } ?? 0)
+    }
+    mutating func toggle(at now: Date) {
+        if submitted { return }
+        if start == nil { start = now }
+        else { accumulated = elapsed(now); start = nil }
+    }
+    mutating func finish(at now: Date) -> SetRequest {
+        if start != nil { toggle(at:now) }
+        submitted = true
+        let count = max(1,Int(minutes ? (accumulated/60).rounded() : accumulated.rounded(.down)))
+        return SetRequest(request_id:requestID.uuidString,weight:weight,reps:count,rpe:nil)
+    }
 }

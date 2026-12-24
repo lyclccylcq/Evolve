@@ -336,10 +336,11 @@ struct GoalView: View {
             account.refresh()
             if coach {
                 let draft = account.draft(for:"coach")
-                guard draft.request == nil, !draft.sending else { throw Problem("目标已保存，请先核对教练中的上一条任务") }
-                let text = "请根据我已保存的计划目标、身体资料、训练时间和可用器材制定一周训练计划。"
-                let key = UUID().uuidString
-                _ = try await account.api.fetch(CoachTask.self,"chat/coach/tasks",method:"POST",body:["message":text],key:key)
+                guard draft.request == nil, !draft.sending, draft.photo == nil, draft.text.clean.isEmpty else {
+                    throw Problem("目标已保存，请先核对教练中的草稿或上一条任务")
+                }
+                draft.text = "请根据我已保存的计划目标、身体资料、训练时间和可用器材制定一周训练计划。"
+                await draft.send(to:"coach",using:account.api)
                 openCoach = true
             }
             try await read()

@@ -144,7 +144,19 @@ struct GuideView: View {
     var body: some View {
         Page {
             if let timer = account.timer.countdown {
-                HStack { Text("剩余时间"); Spacer(); Text(timer.deadline, style: .timer).monospacedDigit() }.tile()
+                HStack {
+                    if let watch = timer.watch {
+                        Text(watch.start == nil ? "已暂停" : "已用时间")
+                        Spacer()
+                        TimelineView(.periodic(from: .now, by: 1)) { tick in
+                            Text(Countdown.clock(Int(watch.elapsed(tick.date)))).monospacedDigit()
+                        }
+                    } else {
+                        Text("剩余时间")
+                        Spacer()
+                        Text(timer.deadline, style: .timer).monospacedDigit()
+                    }
+                }.tile()
             }
             Text(name).font(.title.bold())
             if let guide {

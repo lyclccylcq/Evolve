@@ -238,6 +238,7 @@ struct ManageData: View {
                     work.run {
                         try await account.api.delete("data/" + item.0)
                         if ["all","sessions"].contains(item.0) { account.timer.stop() }
+                        if ["all","meals"].contains(item.0) { try account.forgetMeal() }
                         if ["all","sessions","chat"].contains(item.0) { account.clearDrafts() }
                         confirmation = ""
                         account.refresh()

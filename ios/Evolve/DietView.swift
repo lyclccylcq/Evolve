@@ -20,6 +20,21 @@ struct DietView: View {
             Remote(Diet.self, "diet", query: ["date":LocalDay.key(day)]) { diet in
                 Page {
                     totals(diet)
+                    if let saved = account.pendingMeal {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("待核对 · \(saved.date) \(saved.meal)").font(.headline)
+                            Text(saved.description + " · " + number(saved.calories) + " kcal")
+                            Button("重试同一条记录") {
+                                work.run {
+                                    try await account.confirmMeal(saved)
+                                    day = LocalDay.parse(saved.date) ?? day
+                                }
+                            }.buttonStyle(ActionStyle())
+                            ConfirmAction(title:"已核对，清除本机草稿",message:"服务器上已保存的饮食记录会保留。") {
+                                work.run { try account.forgetMeal() }
+                            }
+                        }.disabled(account.sendingMeal).tile()
+                    }
                     HStack {
                         NavigationLink { MealEditor(day: day, photo: true) } label: {
                             Label("拍照估算", systemImage: "camera")
@@ -27,7 +42,7 @@ struct DietView: View {
                         NavigationLink { MealEditor(day: day, photo: false) } label: {
                             Label("记一餐", systemImage: "plus")
                         }.buttonStyle(ActionStyle())
-                    }
+                    }.disabled(account.pendingMeal != nil)
                     Text("已记录").font(.title3.bold())
                     if diet.meals.isEmpty { Text("还没有记录").hint().tile() }
                     ForEach(diet.meals) { meal in
@@ -108,7 +123,7 @@ struct MealEditor: View {
     @State private var foods: [Food] = []
     @State private var editing: Int?
     @State private var work = Work()
-    @State private var pending: MealRequest?
+    private var pending: MealRequest? { account.pendingMeal }
     var body: some View {
         Page {
             Group {
@@ -178,21 +193,16 @@ struct MealEditor: View {
     }
     func submit() {
         work.run {
-            if pending == nil {
+            let request: MealRequest
+            if let pending { request = pending }
+            else {
                 let values = try photo ? Food.totals(foods) : numbers.map { $0.clean.isEmpty ? 0 : $0.decimalValue ?? -1 }
                 let caption = foods.map { $0.name + " " + number($0.grams) + "g" }.joined(separator: "、") + "（照片估算）"
-                pending = try MealRequest(key: UUID().uuidString, date: LocalDay.key(day), meal: meal,
+                request = try MealRequest(key: UUID().uuidString, date: LocalDay.key(day), meal: meal,
                                           description: photo ? caption : description, values: values)
             }
-            guard let pending else { return }
-            do {
-                _ = try await account.api.fetch(Meal.self, "meals/confirm", method: "POST", body: pending)
-                account.refresh()
-                dismiss()
-            } catch let error as ServerError {
-                if [400,422].contains(error.status) { self.pending = nil }
-                throw error
-            }
+            try await account.confirmMeal(request)
+            dismiss()
         }
     }
 }

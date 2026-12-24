@@ -52,6 +52,7 @@ final class Login {
         lastAddress = account?.credentials.server.absoluteString ?? ""
         account?.api.invalidate()
         account?.timer.stop()
+        try? account?.forgetMeal()
         if let key = account?.stepKey { try? Vault.remove(key) }
         account = nil
     }
@@ -72,17 +73,45 @@ final class Account {
         return created
     }
     let timer: TimerStore
+    private let mealKey: String
+    private(set) var pendingMeal: MealRequest?
+    private(set) var sendingMeal = false
     var stepKey: String { "steps-" + credentials.scope.uuidString }
 
     init(_ credentials: Credentials) {
         self.credentials = credentials
         api = API(credentials.server, token: credentials.token)
         timer = TimerStore(scope: credentials.scope)
+        mealKey = "meal-" + credentials.scope.uuidString
+        pendingMeal = try? Vault.get(MealRequest.self, mealKey)
+    }
+
+    func forgetMeal() throws {
+        try Vault.remove(mealKey)
+        pendingMeal = nil
+    }
+    func confirmMeal(_ request: MealRequest) async throws {
+        guard !sendingMeal, pendingMeal == nil || pendingMeal?.request_id == request.request_id else {
+            throw Problem("请先核对上一餐")
+        }
+        // Save the exact same payload before the first send, including its idempotency key.
+        try Vault.put(request, mealKey)
+        pendingMeal = request
+        sendingMeal = true
+        defer { sendingMeal = false }
+        do {
+            _ = try await api.fetch(Meal.self, "meals/confirm", method: "POST", body: request)
+            try forgetMeal()
+            refresh()
+        } catch let error as ServerError {
+            if [400,422].contains(error.status) { try forgetMeal() }
+            throw error
+        }
     }
     func refresh() { revision = UUID() }
-    func step(_ name: String) -> Double {
+    func step(_ name: String, weight: Double) -> Double {
         let steps = try? Vault.get([String:Double].self, stepKey)
-        return steps?[name] ?? 2.5
+        return steps?[name] ?? (weight >= 20 ? 2.5 : 1)
     }
     func remember(_ name: String, step: Double) {
         var steps = (try? Vault.get([String:Double].self, stepKey)) ?? [:]

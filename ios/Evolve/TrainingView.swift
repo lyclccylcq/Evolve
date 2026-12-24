@@ -21,17 +21,20 @@ struct TrainingView: View {
                 } else {
                     overview(today)
                 }
-                if let reminder = today.goal_reminder, !reminder.isEmpty {
+                if !today.active, let reminder = today.goal_reminder, !reminder.isEmpty {
                     NavigationLink { GoalView() } label: { DetailRow(reminder, icon: "scale").tile(.soft) }
                 }
             }
-            .onAppear {
+            .onChange(of: today.active ? today.session?.id : nil, initial: true) { _, _ in
                 if let timer = account.timer.countdown, !today.active || today.session?.id != timer.session {
                     account.timer.stop()
                 }
             }
         }
         .handling(work)
+        .onChange(of: account.timer.completedExercise) { _, id in
+            if let id { focus = id; account.timer.completedExercise = nil }
+        }
         .sheet(item: $finishing) { session in
             FinishView(session: session) { id in
                 finishing = nil
@@ -162,7 +165,6 @@ struct ExerciseCard: View {
     @State private var adjusting = false
     @State private var work = Work()
     @State private var deleting: Int?
-    @State private var pending: SetRequest?
     @State private var outcome: Workout?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -200,24 +202,23 @@ struct ExerciseCard: View {
                 }.padding(10).background(Color.well, in: RoundedRectangle(cornerRadius: 10)).foregroundStyle(Color.ink)
             }
             if focused && (ex.kind.timed || ex.unit == "秒") {
-                Button("开始动作计时") {
-                    let duration = min(7200, max(1, ex.target_reps.firstNumber ?? 1) * (ex.kind.timed ? 60 : 1))
-                    account.timer.start(session: session.id, next: ex, seconds: duration, stretch: true)
-                }.foregroundStyle(Color.brand)
-            }
-            if focused && pending == nil {
-                Button("调整重量 / 次数") { adjusting = true }.foregroundStyle(Color.brand)
-                Button(ex.kind.timed ? "记录完成" : "记录这组") {
-                    submit(SetRequest(request_id: UUID().uuidString, weight: ex.kind.timed ? 0 : ex.sets.last?.weight ?? ex.target_weight,
-                                      reps: ex.sets.last?.reps ?? ex.target_reps.firstNumber ?? 8, rpe: nil))
-                }.buttonStyle(ActionStyle())
-            } else if pending == nil {
-                Button(session.active ? "记录这组" : "补记一组") { adjusting = true }.buttonStyle(ActionStyle(strong: false))
-            }
-            if let pending {
-                Text("这组还没确认保存。重试会核对同一条记录。")
-                Button("重试") { submit(pending) }.buttonStyle(ActionStyle())
-                Button("刷新核对") { self.pending = nil; account.refresh() }
+                if let watch = account.timer.countdown?.watch {
+                    Button(watch.exercise == ex.id ? "查看动作计时" : "先结束正在计时的项目") {
+                        account.timer.expanded = true
+                    }.buttonStyle(ActionStyle())
+                } else {
+                    Button("开始动作计时") {
+                        let target = min(7200,max(1,ex.target_reps.firstNumber ?? 1))
+                        let duration = min(7200,target * (ex.kind.timed ? 60 : 1))
+                        account.timer.start(session:session.id,next:ex,seconds:duration,timing:true)
+                    }.buttonStyle(ActionStyle())
+                    Button("手动填写") { adjusting = true }.foregroundStyle(Color.brand)
+                }
+            } else {
+                if focused { Button("调整重量 / 次数") { adjusting = true }.foregroundStyle(Color.brand) }
+                Button(session.active ? "记录这组" : "补记一组") { adjusting = true }
+                    .buttonStyle(ActionStyle(strong:focused))
+                    .disabled(session.active && account.timer.countdown?.timing == true)
             }
             ConfirmAction(title: "移除动作", message: "删除这次训练的「\(ex.name)」及其记录，原计划保留。") {
                 remove("exercises/\(ex.id)")
@@ -240,15 +241,7 @@ struct ExerciseCard: View {
             account.refresh()
         }
     }
-    func submit(_ value: SetRequest) {
-        work.run {
-            pending = value
-            let session = try await account.api.fetch(Workout.self, "exercises/\(ex.id)/sets", method: "POST", body: value)
-            pending = nil
-            logged(session)
-            account.refresh()
-        }
-    }
+
 }
 
 struct LogSetView: View {
@@ -267,19 +260,25 @@ struct LogSetView: View {
             Text(ex.name).font(.title.bold())
             Text(ex.prompt).hint()
             VStack(alignment: .leading, spacing: 14) {
-                if !ex.kind.timed {
+                if !ex.kind.timed && !(ex.kind == .core && (ex.sets.last?.weight ?? ex.target_weight) <= 0) {
                     quantity("重量 kg", $weight, step)
                     Picker("增量", selection: $step) {
                         ForEach([0.25,0.5,1,2.5], id: \.self) { value in Text("\(number(value)) kg").tag(value) }
                     }.pickerStyle(.segmented)
                 }
                 quantity(ex.unit == "次" ? "次数" : "时长 · " + ex.unit, $reps, ex.unit == "次" || ex.kind == .stretch ? 1 : 5)
-                if !ex.kind.timed { EntryField("RPE · 可选，1 到 10", $rpe, numeric: true) }
+                if !ex.kind.timed {
+                    Text("RPE · 可选").hint()
+                    Picker("RPE",selection:$rpe) {
+                        Text("—").tag("")
+                        ForEach(6...10,id:\.self) { n in Text(String(n)).tag(String(n)) }
+                    }.pickerStyle(.segmented)
+                }
             }.disabled(pending != nil)
             Button(pending == nil ? "记录这组" : "重试同一组") {
                 work.run {
                     guard let w = weight.decimalValue, (0...1000).contains(w), let n = Int(reps), n > 0,
-                          rpe.isEmpty || (1...10).contains(rpe.decimalValue ?? 0) else { throw Problem("请检查重量、次数和 RPE") }
+                          rpe.isEmpty || (6...10).contains(rpe.decimalValue ?? 0) else { throw Problem("请检查重量、次数和 RPE") }
                     let request = pending ?? SetRequest(request_id: key, weight: ex.kind.timed ? 0 : w, reps: n, rpe: rpe.decimalValue)
                     pending = request
                     do {
@@ -295,8 +294,8 @@ struct LogSetView: View {
         }.onAppear {
             weight = number(ex.sets.last?.weight ?? ex.target_weight)
             reps = String(ex.sets.last?.reps ?? ex.target_reps.firstNumber ?? 8)
-            step = account.step(ex.name)
-        }.handling(work).presentationDetents([.medium, .large])
+            step = account.step(ex.name, weight: weight.decimalValue ?? 0)
+        }.handling(work).presentationDetents([.large])
     }
     func quantity(_ title: String, _ value: Binding<String>, _ amount: Double) -> some View {
         HStack(alignment: .bottom) {
@@ -332,7 +331,7 @@ struct FinishView: View {
                     finished(saved.id)
                 }
             }.buttonStyle(ActionStyle())
-        }.handling(work).presentationDetents([.medium, .large])
+        }.handling(work).presentationDetents([.large])
     }
 }
 

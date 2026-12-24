@@ -18,7 +18,7 @@ struct Diet: Decodable {
     let totals: Nutrition
     let meals: [Meal]
 }
-struct MealRequest: Encodable {
+struct MealRequest: Codable {
     let request_id, date, meal, description: String
     let calories, protein_g, carbs_g, fat_g: Double
     init(key: String, date: String, meal: String, description: String, values: [Double]) throws {
