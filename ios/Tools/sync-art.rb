@@ -34,4 +34,6 @@ File.foreach(File.join(ui, 'TrainingArtView.java')) do |line|
   end
 end
 raise 'missing vector' unless gear.size == 49 && layers.size >= 20
-File.write(File.join(__dir__, '../Evolve/Artwork.json'), JSON.pretty_generate({ gear: gear, badges: badges, layers: layers }) + "\n")
+# Normalize empty arrays across macOS JSON gem versions.
+art = JSON.pretty_generate({ gear: gear, badges: badges, layers: layers }).gsub(/\[\n\s*\]/, '[]')
+File.write(File.join(__dir__, '../Evolve/Artwork.json'), art + "\n")

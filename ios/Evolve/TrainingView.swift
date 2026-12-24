@@ -8,6 +8,7 @@ struct TrainingView: View {
     @State private var focus: Int?
     @State private var finishing: Workout?
     @State private var allDone = false
+    @State private var promptedSession: Int?
     var body: some View {
         Remote(Today.self, "today") { today in
             Page {
@@ -28,6 +29,12 @@ struct TrainingView: View {
             .onChange(of: today.active ? today.session?.id : nil, initial: true) { _, _ in
                 if let timer = account.timer.countdown, !today.active || today.session?.id != timer.session {
                     account.timer.stop()
+                }
+            }
+            .onChange(of: today.session?.allDone, initial: true) { _, complete in
+                if complete == true, let session = today.session, session.active, session.id != promptedSession {
+                    promptedSession = session.id
+                    allDone = true
                 }
             }
         }
@@ -62,7 +69,7 @@ struct TrainingView: View {
             if let name { FocusArt(title: shortTitle(name)) }
         }
         if let why = today.cancel_reason, !why.isEmpty { Text(why).hint() }
-        if let missing = today.equipment_conflicts, !missing.isEmpty {
+        if !today.completed, let missing = today.equipment_conflicts, !missing.isEmpty {
             NavigationLink { PlanView(scope: .date(today.date)) } label: {
                 DetailRow("今天缺器材 · 换动作", missing.joined(separator: "、")).tile(.soft)
             }
@@ -78,9 +85,9 @@ struct TrainingView: View {
         if let title = today.startTitle {
             Button(title) {
                 if plan == nil { account.section = 2 }
-                else if !(today.equipment_conflicts ?? []).isEmpty { conflict = true }
+                else if !today.completed && !(today.equipment_conflicts ?? []).isEmpty { conflict = true }
                 else { start(today) }
-            }.buttonStyle(ActionStyle(strong: !today.completed))
+            }.buttonStyle(ActionStyle(strong: !today.completed && plan?.type != "rest" && plan?.cancelled != true))
                 .alert("这些动作缺器材", isPresented: $conflict) {
                     Button("返回调整", role: .cancel) {}
                     Button("照原计划练") { start(today) }
@@ -125,7 +132,10 @@ struct TrainingView: View {
                 focus = next?.id
                 if updated.allDone {
                     account.timer.stop()
-                    allDone = true
+                    if promptedSession != updated.id {
+                        promptedSession = updated.id
+                        allDone = true
+                    }
                 } else if let next, !current.kind.timed, current.rest_sec > 0 {
                     account.timer.start(session: session.id, next: next, seconds: current.rest_sec)
                 } else { account.timer.stop() }
@@ -215,7 +225,10 @@ struct ExerciseCard: View {
                     Button("手动填写") { adjusting = true }.foregroundStyle(Color.brand)
                 }
             } else {
-                if focused { Button("调整重量 / 次数") { adjusting = true }.foregroundStyle(Color.brand) }
+                if focused {
+                    Button("调整重量 / 次数") { adjusting = true }.foregroundStyle(Color.brand)
+                        .disabled(account.timer.countdown?.timing == true)
+                }
                 Button(session.active ? "记录这组" : "补记一组") { adjusting = true }
                     .buttonStyle(ActionStyle(strong:focused))
                     .disabled(session.active && account.timer.countdown?.timing == true)
@@ -237,7 +250,7 @@ struct ExerciseCard: View {
     func remove(_ path: String) {
         work.run {
             _ = try await account.api.fetch(Workout.self, path, method: "DELETE")
-            account.timer.stop()
+            if account.timer.countdown?.session == session.id { account.timer.stop() }
             account.refresh()
         }
     }
@@ -312,7 +325,6 @@ struct FinishView: View {
     let session: Workout
     let finished: (Int) -> Void
     @State private var notes = ""
-    @State private var minutes = "5"
     @State private var work = Work()
     @Environment(Account.self) var account
     var body: some View {
@@ -320,13 +332,11 @@ struct FinishView: View {
             Text("完成本次训练？").font(.title2.bold())
             Text("已完成 \(session.done) / \(session.exercises.count) 个动作 · \(number(session.volume)) kg")
             if !session.allDone { Text("仍有未完成的动作，只保存实际记录。").hint() }
-            if (session.planned_stretch_minutes ?? 0) > 0 { EntryField("拉伸时长 · 分钟", $minutes, numeric: true) }
+            Text("完成后查看教练点评，本次训练对话将在生成报告后清空。").hint()
             EntryField("训练感受（可选）", $notes)
             Button("确认完成") {
                 work.run {
-                    let stretch = (session.planned_stretch_minutes ?? 0) > 0
-                    if stretch && !(0...120).contains(Int(minutes) ?? -1) { throw Problem("拉伸时长应为 0 到 120 分钟") }
-                    let request = FinishRequest(notes: notes.clean, stretch_minutes: stretch ? Int(minutes) : nil)
+                    let request = FinishRequest(notes: notes.clean.isEmpty ? nil : notes.clean)
                     let saved = try await account.api.fetch(Workout.self, "sessions/\(session.id)/finish", method: "POST", body: request)
                     finished(saved.id)
                 }

@@ -46,7 +46,7 @@ def run(folder):
         raise AssertionError("Unexpected AI client")
 
     ai_protocol.create_client = forbid_model
-    with TestClient(main.app) as client:
+    with patch("app.ai.cached_calories", return_value=None), TestClient(main.app) as client:
         client.headers.update({"Authorization": "Bearer " + token, "X-Timezone": "UTC"})
 
         def call(path, name=None, method="GET", body=None, expected=200):
@@ -95,6 +95,15 @@ def run(folder):
             ("stats/diet", "summary"), ("leaderboard", "board")
         ]:
             call(path, name)
+        with patch("app.ai_dispatcher.report") as enqueue:
+            call(f"sessions/{session['id']}/finish", "finished", "POST", {})
+            enqueue.assert_called_once()
+        call(f"sessions/{session['id']}/report", "report")
+        call("reports", "reports")
+        call("sessions", "historySessions")
+        call("strength", "updatedStrength")
+        call("stats?period=day&offset=0", "completedStats")
+        call(f"days/{day}/plan", "lockedDay")
 
 
 if __name__ == "__main__":

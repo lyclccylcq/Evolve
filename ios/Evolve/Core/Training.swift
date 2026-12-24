@@ -253,7 +253,7 @@ struct Version: Decodable {
     let revision, label, time, details: String
     let creates_week: Bool?
 }
-struct FinishRequest: Encodable { let notes: String; let stretch_minutes: Int? }
+struct FinishRequest: Encodable { let notes: String? }
 
 struct Countdown: Codable {
     var deadline: Date
