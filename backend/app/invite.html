@@ -2,94 +2,357 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
-  <title>加入 Evolve</title>
+  <title>下载 Evolve · 训练与饮食记录</title>
   <style>
     :root {
-      --paper: #fcfbf8; --ink: #1d211e; --muted: #515953; --line: #dcdfd9;
-      --tint: #f1f2ef; --orange: #ff793e; --accent: #983907;
+      --paper: #fcfbf8; --ink: #1d211e; --muted: #555e57; --line: #dce0da;
+      --tint: #f0f1ec; --soft: #ffeadc; --accent: #953806; --orange: #ff793e;
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --paper: #181a19; --ink: #f6f5ed; --muted: #b8bdb9; --line: #404542;
-        --tint: #242725; --orange: #ff8b53; --accent: #ffad81;
+        --tint: #242725; --soft: #452b1f; --accent: #ffad81; --orange: #ff8b53;
       }
     }
     * { box-sizing: border-box }
+    [hidden] { display: none !important }
     body {
-      margin: 0; background: var(--paper); color: var(--ink);
-      font: 16px/1.6 system-ui, "PingFang SC", sans-serif;
+      margin: 0 auto; max-width: 1176px; padding: 0 clamp(22px, 6vw, 72px) 42px;
+      background: var(--paper); color: var(--ink);
+      font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     }
-    main { width: min(100%, 490px); margin: auto; padding: clamp(24px, 6vh, 68px) 24px 32px }
-    header, .ticket, .download { display: flex; align-items: center; gap: 10px }
-    header { font-size: 24px; font-weight: 800; letter-spacing: -1px }
-    header small { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: 0 }
-    h1 { font-size: clamp(32px, 9vw, 44px); line-height: 1.2; margin: 44px 0 12px }
-    h2 { margin: 28px 0 10px; font-size: 17px }
-    p { color: var(--muted); margin: 0 }
-    .ticket { flex-wrap: wrap; justify-content: space-between; background: var(--tint); padding: 12px 16px; border-radius: 14px }
-    code { font: 700 clamp(22px, 6.5vw, 30px)/1.6 ui-monospace, monospace; letter-spacing: .05em; user-select: all }
-    button, a { font: inherit; font-weight: 650; cursor: pointer; border-radius: 10px }
-    button { background: var(--ink); color: var(--paper); border: none; padding: 10px 18px; min-height: 48px }
-    #notice { margin: 8px 0; color: var(--accent); font-size: 14px }
+    header, .brand, button, .ticket, .download, summary, .ios { display: flex; align-items: center }
+    header { justify-content: space-between; padding: 30px 0 }
+    .brand { gap: 11px; font-size: 26px; line-height: 1; font-weight: 750; letter-spacing: -1.1px }
+    .brand svg { width: 42px; height: 42px }
+    button, .download { cursor: pointer; font: inherit; font-weight: 650; justify-content: center }
+    button {
+      border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink);
+      min-height: 44px; padding: 8px 17px; gap: 8px; font-size: 14px;
+    }
+    button:hover { background: var(--tint) }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 5px }
+    h1, p { margin: 0 }
+    .hero {
+      display: grid; grid-template-columns: 1fr 1.12fr; align-items: center;
+      gap: 22px; padding: clamp(14px, 3vh, 40px) 0 48px;
+    }
+    .intro { min-width: 0 }
+    h1 { font-size: clamp(44px, 5.6vw, 72px); line-height: 1.16; letter-spacing: -.055em; font-weight: 760 }
+    h1 span { color: var(--orange) }
+    .lead { font-size: clamp(16px, 1.7vw, 19px); color: var(--muted); margin-top: 17px }
+    .actions { width: min(100%, 362px); margin-top: 36px }
     .download {
-      background: var(--orange); color: #201b17; justify-content: center; min-height: 54px;
-      padding: 12px 16px; margin-top: 16px; border-radius: 13px; text-decoration: none;
+      min-height: 64px; border-radius: 17px; padding: 14px 20px; text-decoration: none;
+      color: #201b17; background: var(--orange); gap: 12px; font-size: 19px;
     }
-    footer { border-top: 1px solid var(--line); margin-top: 32px; padding-top: 16px; font-size: 14px; color: var(--muted) }
-    :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px }
+    .download:hover { background: #ff905e }
+    .download:active, button:active { transform: translateY(1px) }
+    .download svg:last-child { margin-left: auto }
+    .version, .ios { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums }
+    .version { text-align: center; margin-top: 12px }
+    .version span { margin: 0 .45em }
+    .ios { gap: 7px; margin-top: 26px; justify-content: center }
+    .unavailable { padding: 16px; border-radius: 14px; background: var(--tint); text-align: center }
+    .tip { color: var(--accent); font-size: 14px; margin: 12px 0 }
+    #invitation { background: var(--soft); padding: 15px 18px; border-radius: 17px; margin-bottom: 14px }
+    #invitation > p:first-child { font-size: 14px; font-weight: 600 }
+    .ticket { gap: 6px; flex-wrap: wrap; justify-content: space-between; margin: 4px 0 6px }
+    .ticket code { font: 700 clamp(21px, 6.3vw, 27px)/1.4 ui-monospace, monospace; letter-spacing: .04em; user-select: all }
+    .ticket button { background: var(--ink); color: var(--paper); border: none; border-radius: 10px }
+    #notice { color: var(--accent); font-size: 13px }
+    #fallback { background: var(--tint); border-radius: 12px; padding: 10px 16px; font-size: 14px; overflow-wrap: anywhere }
+    #address { user-select: all }
+    .art { display: block; width: 100%; overflow: visible; pointer-events: none; user-select: none }
+    .help { border-top: 1px solid var(--line) }
+    details { border-bottom: 1px solid var(--line); padding: 0 2px }
+    summary { cursor: pointer; list-style: none; min-height: 62px; font-weight: 600; gap: 13px }
+    summary::-webkit-details-marker { display: none }
+    summary svg { width: 21px; height: 21px; color: var(--muted); flex: none }
+    summary::after {
+      content: ""; width: 8px; height: 8px; border-right: 1.75px solid; border-bottom: 1.75px solid;
+      margin: 0 6px 4px auto; transform: rotate(45deg); color: var(--muted);
+    }
+    details[open] summary::after { margin-top: 8px; transform: rotate(225deg) }
+    details p { max-width: 760px; color: var(--muted); font-size: 15px; margin: 0 0 9px 34px }
+    details p:last-child { margin-bottom: 22px }
+    details strong { color: var(--ink) }
+    .hash { display: block; user-select: all; overflow-wrap: anywhere; font: 14px/1.7 ui-monospace, monospace }
+    @media (max-width: 760px) {
+      body { max-width: 526px; padding-inline: clamp(18px, 5vw, 26px) }
+      header { padding: 21px 0 8px }
+      .brand { font-size: 22px; gap: 9px }
+      .brand svg { width: 36px; height: 36px }
+      #share { font-size: 13px; padding-inline: 13px }
+      .hero { display: flex; flex-direction: column-reverse; gap: 12px; padding: 12px 0 30px }
+      .art { width: min(100%, 320px); max-height: clamp(174px, 29svh, 270px) }
+      .intro { width: 100% }
+      h1 { font-size: clamp(38px, 10.5vw, 50px); text-align: center }
+      .lead { text-align: center; font-size: 15px; margin-top: 8px }
+      .actions { margin: 23px auto 0; width: 100% }
+      .download { min-height: 58px; font-size: 18px; border-radius: 15px }
+      .version, .ios { font-size: 13px }
+      .ios { margin-top: 17px }
+      summary { min-height: 57px; font-size: 15px }
+      .invited .art { max-height: 145px }
+      .invited .lead { display: none }
+      .invited .actions { margin-top: 18px }
+    }
+    @media (max-height: 700px) and (max-width: 760px) {
+      .art { max-height: 155px }
+      .invited .art { display: none }
+      .invited .hero { padding-top: 32px }
+    }
   </style>
 </head>
 <body>
+  <header>
+    <div class="brand">
+      <svg aria-hidden="true" viewBox="0 0 108 108">
+        <rect width="108" height="108" rx="28" fill="#1a1917"/>
+        <path transform="translate(18 18) scale(3)" fill="#f6f5f2" d="M20.57 14.86 22 13.43 20.57 12 17 15.57 8.43 7 12 3.43 10.57 2 9.14 3.43 7.71 2 5.57 4.14 4.14 2.71 2.71 4.14l1.43 1.43L2 7.71l1.43 1.43L2 10.57 3.43 12 7 8.43 15.57 17 12 20.57 13.43 22l1.43-1.43L16.29 22l2.14-2.14 1.43 1.43 1.43-1.43-1.43-1.43L22 16.29z"/>
+        <circle cx="82" cy="25" r="6" fill="#ff793e"/>
+      </svg>
+      Evolve
+    </div>
+    <button id="share" type="button" hidden>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="m9 15 6-6m-4.5-3 2-2a5.3 5.3 0 0 1 7.5 7.5l-3 3a5.3 5.3 0 0 1-6.8.5M13.5 18l-2 2a5.3 5.3 0 0 1-7.5-7.5l3-3a5.3 5.3 0 0 1 6.8-.5"/>
+      </svg>
+      <span id="shareLabel" aria-live="polite">复制下载链接</span>
+    </button>
+  </header>
+  <p id="fallback" role="status" hidden>请长按或选中复制公开下载链接　<span id="address"></span></p>
   <main>
-    <header>
-      <svg aria-hidden="true" width="34" height="34" viewBox="0 0 34 34">
-        <rect width="34" height="34" rx="10" fill="var(--orange)"/>
-        <path d="M11 9v16M7 13v8M23 9v16M27 13v8M11 17h12" stroke="#201b17" stroke-width="2.5" stroke-linecap="round"/>
-      </svg>
-      Evolve <small>Android 7.0 及以上</small>
-    </header>
-    <h1>一起训练吧</h1>
-    <p>复制邀请码，在 App 里完成注册。</p>
-    <section id="invitation" hidden>
-      <h2>你的邀请码</h2>
-      <div class="ticket">
-        <code id="code"></code>
-        <button type="button" id="copy" aria-label="复制邀请码">复制</button>
+    <section class="hero" aria-labelledby="title">
+      <div class="intro">
+        <h1 id="title">下载 Evolve<span aria-hidden="true">.</span></h1>
+        <p class="lead">记下每组训练和每一餐，跟踪自己的进步。</p>
+        <div class="actions">
+          <section id="invitation" aria-label="邀请码" hidden>
+            <p>你的邀请码</p>
+            <div class="ticket">
+              <code id="code"></code>
+              <button type="button" id="copy" aria-label="复制邀请码">复制</button>
+            </div>
+            <p id="notice" role="status"></p>
+          </section>
+          <p id="missing" class="tip" hidden>请打开完整的邀请链接，或向邀请人索取邀请码。</p>
+          <div id="release" {{available}}>
+            <a class="download" href="/api/app/download">
+              <svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26">
+                <path fill="currentColor" d="M1 20a12 12 0 0 1 24 0Z"/>
+                <path stroke="currentColor" d="M7 10 4.4 5.4M19 10l2.6-4.6" stroke-width="1.6" stroke-linecap="round"/>
+                <g fill="var(--orange)"><circle cx="7.5" cy="15" r="1.25"/><circle cx="18.5" cy="15" r="1.25"/></g>
+              </svg>
+              下载 Android 版
+              <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+              </svg>
+            </a>
+            <p class="version">v{{version}} <span>·</span> {{size}} <span>·</span> Android 7.0 及以上</p>
+            <p id="wechat" class="tip" hidden>微信内下载受限。请点右上角「···」，选择「在浏览器中打开」。</p>
+          </div>
+          <p class="unavailable" {{unavailable}}>Android 安装包暂不可用，请稍后刷新。</p>
+          <p class="ios">
+            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M17.2 1c0 2.6-2.1 5-4.9 5.2C12.1 3.6 14.6 1.2 17.2 1Zm4.5 16c-.5 1.6-2.8 6-5.2 6-1.2 0-2.1-.8-3.8-.8-1.6 0-2.8.8-4 .8-2.4 0-5.9-5.2-5.9-10 0-4.1 2.6-6.7 5.7-6.7 1.5 0 2.8.9 3.9.9 1.1 0 2.6-1 4.6-1 2 0 3.7.9 4.6 2.4-3.9 2.2-3.6 6.8.1 8.4Z"/>
+            </svg>
+            iOS 版暂未开放下载
+          </p>
+        </div>
       </div>
-    </section>
-    <p id="notice" role="status">请打开完整的邀请链接，或向邀请人索取邀请码。</p>
-    <a class="download" href="/api/app/download">
-      <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none"
-           stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
-        <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+      <!-- 首页示意来自 docs/design/training-1.30.svg 中的合成计划。 -->
+      <svg class="art" viewBox="0 0 560 500" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <defs>
+          <linearGradient id="sun" x1="0" x2="0.85" y1="0" y2="1">
+            <stop stop-color="#ffbd82"/><stop offset=".57" stop-color="#ff8245"/><stop offset="1" stop-color="#f86226"/>
+          </linearGradient>
+          <linearGradient id="metal" x1="0" x2=".8" y1="0" y2=".7">
+            <stop stop-color="#b2b7b2"/><stop offset=".11" stop-color="#303431"/><stop offset=".6" stop-color="#61635d"/><stop offset=".95" stop-color="#171a17"/><stop offset="1" stop-color="#626863"/>
+          </linearGradient>
+          <filter id="shadow" x="-50%" y="-40%" width="200%" height="200%">
+            <feDropShadow dx="2" dy="14" stdDeviation="15" flood-color="#382311" flood-opacity=".23"/>
+          </filter>
+          <pattern id="lines" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(36)">
+            <path stroke="#fff" stroke-width="2" d="M1 0V9"/>
+          </pattern>
+        </defs>
+        <circle cx="287" cy="250" r="207" fill="url(#sun)"/>
+        <circle cx="287" cy="250" r="207" fill="url(#lines)" opacity=".1"/>
+        <circle cx="287" cy="250" r="224" stroke="var(--orange)" stroke-dasharray="2 10" stroke-width="2" opacity=".55"/>
+        <g transform="rotate(9 290 250)">
+          <rect x="169" y="21" width="242" height="458" rx="40" fill="url(#metal)" filter="url(#shadow)"/>
+          <rect x="171" y="22" width="239" height="455" rx="39" fill="#161815"/>
+          <path d="M411.5 110v54m0 19v31" stroke="#454842" stroke-width="3"/>
+          <rect x="178" y="29" width="225" height="441" rx="32" fill="#fcfbf8"/>
+          <circle fill="#1a1917" cx="290" cy="42" r="4.7"/>
+          <text x="202" y="46" fill="#1d211e" font-size="10" font-weight="700">9:41</text>
+          <path d="M346 44v-1m3 1v-3m3 3v-5m3 5v-7M360 39q4-4 8 0m-6 2q2-2 4 0m-2 2h.1" stroke="#1d211e" stroke-width="1.5"/>
+          <rect x="371" y="38" width="11" height="6" rx="1.5" fill="#1d211e"/>
+          <g transform="translate(178 60) scale(.586)" fill="#1d211e">
+              <text x="20" y="41" font-size="13" fill="#5D655F">今天 · 12月16日 周三</text>
+              <text x="248" y="41" font-size="14">周计划</text>
+              <text x="336" y="41" font-size="14">月历</text>
+              <path transform="translate(314 27) scale(.72)" d="M6 5h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V8q0-3 3-3ZM3 10h18M8 3v4M16 3v4" stroke="#1D211E" stroke-width="1.9" fill="none"/>
+              <text x="20" y="148" font-weight="700" font-size="52">背部</text>
+              <text x="20" y="187" font-size="14" fill="#515953">今日动作</text>
+              <path d="M86 177l5 5-5 5" fill="none" stroke="#515953" stroke-width="1.8"/>
+              <g transform="translate(180 68) scale(.94)">
+                <g id="back">
+                  <path fill="#1D211E" opacity="0.141" d="M97 6H85Q85 20 78 24L54 32Q35 32 28 49L24 69L18 91Q17 102 10 115L3 144L21 148L35 123L40 107Q51 99 55 79L58 90Q65 103 64 119L60 139Q80 155 97 155Z"/>
+                  <path fill="#1D211E" opacity="0.141" d="M28 64Q30 34 54 35L72 38Q47 47 45 65Q34 66 25 74Z"/>
+                  <path fill="#1D211E" opacity="0.141" d="M42 68Q46 93 28 108L21 97L26 78ZM21 106L30 114L11 143L6 142Z"/>
+                  <path fill="#1D211E" opacity="0.141" d="M58 83L75 115L65 111ZM65 133L77 123L95 151Q83 151 65 138Z"/>
+                  <path fill="#FF793E" opacity="0.882" d="M96.5 18C88 23 78 30 58 34C71 37 79 40 83 49C87 57 91 65 96.5 68Z"/>
+                  <path fill="#FF793E" opacity="0.765" d="M52 57C56 48 63 43 72 41C81 43 84 61 94 70L83 77C76 69 65 63 52 57Z"/>
+                  <path fill="#FF793E" opacity="0.980" d="M49 60Q65 66 82 80L95 72L93 100Q85 106 76 123C76 113 69 103 64 94L57 72Z"/>
+                  <path fill="#FF793E" opacity="0.608" d="M94 104Q84 113 79 126L96 145Z"/>
+                  <path fill="none" stroke="#1D211E" opacity="0.216" d="M93 28Q91 38 94 46M61 54Q72 57 79 64M68 75Q79 82 85 96M62 76L75 98M89 87L91 75"/>
+                  <path fill="none" stroke="#1D211E" opacity="0.373" d="M85 6Q85 20 78 24L54 32Q35 32 28 49L24 69L18 91Q17 102 10 115L3 144M21 148L35 123L40 107Q51 99 55 79L58 90Q65 103 64 119L60 139M44 65Q48 44 69 39M57 73L51 64M47 70Q48 86 37 96M34 102Q37 110 31 119M16 117L8 137M63 138Q68 132 77 130M67 114L72 121"/>
+                </g>
+                <use href="#back" transform="translate(196 0) scale(-1 1)"/>
+              </g>
+              <path d="M20 244h344" stroke="#DCDFD9"/>
+              <g text-anchor="middle">
+                <circle cx="143" cy="300" r="17"/>
+                <g transform="translate(45 0)">
+                  <text y="274" font-size="12" fill="#5D655F">一</text>
+                  <text y="306" font-size="18" font-weight="700" fill="#1D211E">14</text>
+                  <text y="335" font-size="12" fill="#515953">胸部</text>
+                  <path d="M13 255l3 3 5-6" fill="none" stroke="#983907" stroke-width="1.8"/>
+                </g>
+                <g transform="translate(94 0)">
+                  <text y="274" font-size="12" fill="#5D655F">二</text>
+                  <text y="306" font-size="18" font-weight="700" fill="#1D211E">15</text>
+                  <text y="335" font-size="12" fill="#515953">有氧</text>
+                  <path d="M13 255l3 3 5-6" fill="none" stroke="#983907" stroke-width="1.8"/>
+                </g>
+                <g transform="translate(143 0)">
+                  <text y="274" font-size="12" fill="#1D211E">三</text>
+                  <text y="306" font-size="18" font-weight="700" fill="#FCFBF8">16</text>
+                  <text y="335" font-size="12" fill="#1D211E">背部</text>
+                </g>
+                <g transform="translate(192 0)">
+                  <text y="274" font-size="12" fill="#5D655F">四</text>
+                  <text y="306" font-size="18" font-weight="700" fill="#1D211E">17</text>
+                  <text y="335" font-size="12" fill="#515953">休息</text>
+                </g>
+                <g transform="translate(241 0)">
+                  <text y="274" font-size="12" fill="#5D655F">五</text>
+                  <text y="306" font-size="18" font-weight="700" fill="#1D211E">18</text>
+                  <text y="335" font-size="12" fill="#515953">腿部</text>
+                </g>
+                <g transform="translate(290 0)">
+                  <text y="274" font-size="12" fill="#5D655F">六</text>
+                  <text y="306" font-size="18" font-weight="700" fill="#1D211E">19</text>
+                  <text y="335" font-size="12" fill="#515953">肩部</text>
+                </g>
+                <g transform="translate(339 0)">
+                  <text y="274" font-size="12" fill="#5D655F">日</text>
+                  <text y="306" font-size="18" font-weight="700" fill="#1D211E">20</text>
+                  <text y="335" font-size="12" fill="#515953">休息</text>
+                </g>
+                <rect x="20" y="364" width="344" height="52" rx="13" fill="#FF793E"/>
+                <text x="192" y="396" font-size="16" font-weight="700" fill="#201B17">开始训练</text>
+                <path transform="translate(324 379) scale(.92)" d="M4 12h16M13 5l7 7-7 7" stroke="#201B17" stroke-width="1.9" fill="none"/>
+              </g>
+          </g>
+          <rect x="190" y="319" width="201" height="62" rx="11" fill="#eff0ec"/>
+          <g fill="#515953" font-size="9" font-weight="600">
+            <text x="205" y="338">本周训练</text><text x="298" y="338">训练容量</text>
+          </g>
+          <g fill="#1d211e" font-size="18" font-weight="700">
+            <text x="205" y="364">3 <tspan font-size="10">次</tspan></text>
+            <text x="298" y="364">6,320 <tspan font-size="10">kg</tspan></text>
+          </g>
+          <path stroke="#dce0da" d="M180 399h221"/>
+          <rect x="187" y="407" width="35" height="18" rx="9" fill="#ffe6d8"/>
+          <g stroke="#515953" stroke-width="1.6">
+            <path stroke="#983907" d="M200 410v12m-3-9v6m12-9v12m3-9v6m-12-3h9"/>
+            <path d="M243 410v6h5v-6m-2.5 0v12m7 0v-12l-2 7h2M330 421v-6m5 6v-11m5 11v-8"/>
+            <path d="M291 409q1 6 7 7-6 1-7 7-1-6-7-7 6-1 7-7Z"/>
+            <circle cx="376" cy="413" r="3.3"/><path d="M370 422q6-10 12 0"/>
+          </g>
+          <g text-anchor="middle" fill="#515953" font-size="8.5">
+            <text x="205" y="437" fill="#983907">训练</text><text x="248" y="437">饮食</text>
+            <text x="291" y="437">教练</text><text x="335" y="437">统计</text><text x="377" y="437">我的</text>
+          </g>
+          <path d="M258 462h65" stroke="#1a1917" stroke-width="3"/>
+        </g>
+        <g transform="translate(22 318) rotate(-5 105 46)">
+          <rect width="205" height="90" rx="22" fill="#232824" filter="url(#shadow)"/>
+          <circle cx="46" cy="45" r="25" stroke="#495049" stroke-width="5"/>
+          <circle cx="46" cy="45" r="25" stroke="#ff874e" stroke-width="5" stroke-dasharray="112 157" transform="rotate(-90 46 45)"/>
+          <path d="M43 39v12m6-12v12" stroke="#ff874e" stroke-width="3.4"/>
+          <text x="87" y="32" font-size="14" font-weight="600" fill="#c4c8c0">组间休息</text>
+          <text x="85" y="67" font-size="35" font-weight="700" fill="#fcfbf8">01:30</text>
+        </g>
+        <g stroke="var(--orange)" stroke-width="6">
+          <path d="M458 63l13-25m1 38 26-14m-20 32 22 2"/>
+        </g>
       </svg>
-      下载 Android 版
-    </a>
-    <h2>安装后怎么加入？</h2>
-    <p>打开 Evolve，选「邀请码加入」，粘贴邀请码并填上名字。加入后请保存好访问口令。</p>
-    <footer>已有账号？选「原账号登录」可保留原来的记录。使用邀请码会创建新账号。</footer>
+    </section>
+    <section class="help" aria-label="安装帮助">
+      <details>
+        <summary>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <circle cx="12" cy="8" r="4"/><path d="M4 21v-2c0-6 16-6 16 0v2"/>
+          </svg>
+          安装后怎么加入或登录？
+        </summary>
+        <p><strong>第一次使用</strong>　向邀请人索取邀请码。在 Evolve 中选「邀请码加入」，输入邀请码和名字，加入后请保存好访问口令。</p>
+        <p><strong>已有账号</strong>　选「原账号登录」，输入原访问口令找回记录。再次用邀请码会创建新账号。</p>
+      </details>
+      <details>
+        <summary>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+            <rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/>
+          </svg>
+          怎么下载和更新？
+        </summary>
+        <p>请在 Android 7.0 或更高版本的手机上下载 APK，打开文件并按系统提示安装。微信内无法下载时，请点右上角「···」，选择「在浏览器中打开」。</p>
+        <p>已安装的用户可在「我的 → 设置 → 检查更新」中升级，无需卸载。</p>
+      </details>
+      <details {{available}}>
+        <summary>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.7">
+            <path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5ZM8.5 12l2.5 2.5 5-5"/>
+          </svg>
+          核对安装包
+        </summary>
+        <p>Android v{{version}} 安装包的 SHA-256 校验值如下。如果下载文件的校验值不一致，请暂停安装。</p>
+        <p><code class="hash">{{digest}}</code></p>
+      </details>
+    </section>
   </main>
   <script>
     "use strict";
-    // 邀请码只来自浏览器片段。页面预览不验证、不注册，也不占用名额。
-    const code = document.getElementById("code");
-    const notice = document.getElementById("notice");
-    const missing = notice.textContent;
+    const byId = id => document.getElementById(id);
+    const code = byId("code");
+    const notice = byId("notice");
+    const share = byId("share");
+    const publicURL = new URL("/download", location.origin).href;
+    let reset;
 
+    // Private invitation fragments never appear in the public link, APK request or server response.
     function showInvite() {
       const value = location.hash.slice(1);
       const valid = /^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/.test(value);
       code.textContent = valid ? value : "";
-      document.getElementById("invitation").hidden = !valid;
-      notice.textContent = valid ? "请勿转发。打开本页不会消耗名额。" : missing;
+      byId("invitation").hidden = !valid;
+      byId("missing").hidden = valid || (location.pathname !== "/invite" && !value);
+      notice.textContent = valid ? "请勿转发。打开本页不会消耗名额。" : "";
+      document.body.classList.toggle("invited", valid);
     }
-
     window.addEventListener("hashchange", showInvite);
     showInvite();
-    document.getElementById("copy").addEventListener("click", async () => {
+    byId("wechat").hidden = !/MicroMessenger/i.test(navigator.userAgent);
+    byId("copy").addEventListener("click", async () => {
       const value = code.textContent;
       if (!value) return;
       try {
@@ -97,6 +360,19 @@
         if (code.textContent === value) notice.textContent = "已复制，请在 App 里粘贴邀请码。";
       } catch {
         if (code.textContent === value) notice.textContent = "请长按上方邀请码，手动复制。";
+      }
+    });
+    share.hidden = false;
+    share.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(publicURL);
+        byId("fallback").hidden = true;
+        byId("shareLabel").textContent = "已复制公开链接";
+        clearTimeout(reset);
+        reset = setTimeout(() => { byId("shareLabel").textContent = "复制下载链接"; }, 2400);
+      } catch {
+        byId("address").textContent = publicURL;
+        byId("fallback").hidden = false;
       }
     });
   </script>

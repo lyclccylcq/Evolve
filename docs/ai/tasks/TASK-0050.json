@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0050",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "提供统一的 Evolve 下载地址，兼容已发出的私密邀请链接",
+  "objective": "让用户分享同一条长期链接，在手机或电脑查看正式 Android 包、核对版本和获取加入指引。保留完整 iOS 工程，域名以后再决定。",
+  "architecture": [
+    "在现有 FastAPI 公开入口提供 /download 和根地址，兼容 /invite。只使用同源下载路径，复用已有 APK 与版本元数据。",
+    "浏览器单独处理邀请片段，复制公开地址时不包含片段和查询参数。保留严格内容安全策略。",
+    "针对后端入口、页面、邀请、认证和下载回归执行 minimal、隔离冒烟和浏览器布局检查。"
+  ],
+  "non_goals": [
+    "不修改 Android 或 iOS、账号、数据库、AI、DNS 或安装包，不开通新域名，不提供未发布的安装入口。"
+  ],
+  "allowed_paths": [
+    "backend/app/main.py",
+    "backend/app/invite.html",
+    "backend/tests/test_architecture.py",
+    "docs/ai/tasks/TASK-0050.json",
+    "docs/api.md",
+    "docs/development.md",
+    "docs/architecture.md",
+    "README.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "下载页显示当前正式包版本和大小，直达应用内使用的 APK，未发布或受限的包不提供可用按钮。",
+      "verification": "临时版本数据与 HTTP 测试，部署后对比正式包长度、校验值与断点续传。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "原邀请链接仍能复制邀请码，新地址不泄露邀请码或消费名额。",
+      "verification": "合成链接验证、浏览器复制与失败回退、无外部请求、CSP 摘要和路由授权检查。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "无固定域名，移动端和桌面均可访问，iOS 不显示可安装状态。",
+      "verification": "窄宽布局与深色检查，校验公开地址不保留任何查询或片段。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/verify_project.py minimal",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "公开页需避免私密邀请外泄、旧版本开放或无包时误导下载。服务重启前核对待发布文件与备份。"
+  ],
+  "rollback": "恢复上版 main.py 与 invite.html 并重启服务，校验在线健康、认证、邀请和下载。保留原有数据及 APK。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
