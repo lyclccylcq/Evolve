@@ -109,6 +109,9 @@ attention 最多 28 字。只给一个针对刚才判断、下次能直接试的
 例如「卧推后半程掉得快，开头可能太拼了。」「下次第一组留一两次余力。」要看记录，不照搬示例。
 没记录不等于没做。不能从数字推断动作标准、疼痛或疲劳。没有 session 时只说本次计划变化。
 依据本次目标/实际、RPE、用户当日反馈、近期记录、资料、当前器材和周计划判断是否需要调整。
+weight_gaps 表示实际负重明显超过固定计划。区分稳定完成的工作重量与单组峰值，不能按最高一组推算下次重量。
+若只需核对重量，返回 keep 和 null，由系统按 working_weight 生成待确认的修改。不要再叠加进阶或重写整周。
+若有不适、刻意减量、用户要求保留或记录口径矛盾，返回 insufficient 并在 reason 说明。器材冲突优先解决。
 当前器材和最新场地备注优先于老计划、旧聊天、力量记录。last_equipment_edit 只说明上次勾选变化，removed 已不可用。逐项核对冲突，能替换就给出可用的同类动作。
 场地、器材、可用时间或近期表现改变时，具体说哪项受影响。器材有新增也要考虑是否能更贴合目标。
 如果保留，在 reason 里用一句话讲清原因。场地信息矛盾先问清缺什么，不猜。训练末尾包含针对部位的具体 stretch 动作，默认共5分钟，计入总时长。
@@ -121,6 +124,47 @@ attention 最多 28 字。只给一个针对刚才判断、下次能直接试的
 keep/insufficient 的 plan 必须为 null；adjust/confirm 必须提供完整候选。信息缺失不编造，反馈仅作分析资料。
 不要在任何文字里说已修改/已采用/已保存计划；服务端验证及保存后才会报告真实结果。
 """
+
+
+def _as_plan(program):
+    plan = {k: copy.deepcopy(program[k]) for k in ('name', 'description', 'days')}
+    for day in plan['days']:
+        day.setdefault('focus', '')
+        for ex in day['exercises']:
+            ex.update(rules.normalized(ex), catalog_id=rules.resolve(ex) or '')
+    return rules.Plan.model_validate(plan)
+
+
+def _weight_plan(snapshot):
+    """按当前模板签名生成精确的改重建议，绝不自动采用或把一组峰值写到整周。"""
+    program = snapshot['program']
+    weights, reasons = {}, []
+    for gap in snapshot['weight_gaps']:
+        name, weight = gap['exercise'], gap['working_weight']
+        if weight is None:
+            reasons.append(f"{name}有记录明显超过计划，但{gap['reason']}。")
+            continue
+        weights[gap['template_sig']] = weight
+        reasons.append(f"{gap['date']} {name}目标 {gap['target_weight']:g}kg，"
+                       f"最后 {gap['sets']} 组都达到目标次数，最低 {weight:g}kg。")
+    reason = ''.join(reasons)
+    if not weights:
+        return None, [], reason
+    candidate = {k: copy.deepcopy(program[k]) for k in ('name', 'description', 'days')}
+    active = {t['template_sig'] for t in snapshot['next_targets']}
+    for day in candidate['days']:
+        for ex in day['exercises']:
+            sig = facts.template_sig(program['id'], ex)
+            if sig in weights:
+                ex['weight'] = weights[sig]
+                if facts.template_sig(program['id'], ex) in active:
+                    return None, [], reason + '修改后会套用另一项已生效的进阶重量，请先核对固定计划。'
+    try:
+        _, changes = rules.validate(snapshot, _as_plan(candidate))
+    except ValueError:
+        return None, [], reason + '当前周计划未通过校验，请核对动作、器材和可用时间后重新评估。'
+    # 原样保留其他处方，不能把校验时补齐的默认值或目录编号写进未改动的天。
+    return candidate, changes, reason + '请核对单位，以及记录的是单侧重量还是总重。确认后只修改每周相同安排的重量。'
 
 
 def _venue_plan(snapshot):
@@ -140,11 +184,8 @@ def _venue_plan(snapshot):
                 if old['name'] != new['name']:
                     swaps.append(f"{old['name']}换成{new['name']}")
             plan['days'][i] = day = fitted
-        day.setdefault('focus', '')
-        for ex in day['exercises']:
-            ex.update(rules.normalized(ex), catalog_id=rules.resolve(ex) or '')
     try:
-        candidate = rules.Plan.model_validate(plan)
+        candidate = _as_plan(plan)
         rules.validate(snapshot, candidate)
     except ValueError:
         return None
@@ -265,11 +306,16 @@ def _complete(job, token, analysis):
                             reason = '同一组训练依据已经采用过调整，进一步修改请确认。' + reason
                 else:
                     reason = '复核后没有需要改变的安排。' + reason
+            weight_review = False
             if snapshot.get('equipment_known') and rules.conflicts(snapshot['program'], snapshot['equipment']) and decision in ('kept', 'insufficient'):
                 decision = 'insufficient'
                 reason = '发现器材冲突，请先查看并处理：' + '；'.join(rules.conflicts(snapshot['program'], snapshot['equipment']))
+            elif not previous and not historical and decision == 'kept' and snapshot.get('weight_gaps'):
+                candidate, changes, reason = _weight_plan(snapshot)
+                weight_review = True
+                decision = 'confirmation_required' if changes else 'insufficient'
             result = {'summary': analysis.summary, 'attention': analysis.attention, 'decision': decision,
-                      'reason': reason, 'candidate': candidate, 'changes': changes}
+                      'reason': reason, 'candidate': candidate, 'changes': changes, 'weight_review': weight_review}
             conn.execute("UPDATE coach_job SET status='ready',result=?,claim_token='',lease_until=0,error='' WHERE id=?", (dumps(result), job['id']))
             write_report(conn, job, result)
     if stale:
@@ -387,22 +433,15 @@ def act(job_id, action):
                 raise svc.Conflict('计划已变化，不能直接撤销，请重新复评')
             previous = json.loads(version['before_plan'])
             # Restore only a plan still compatible with the current user's constraints.
-            restored = copy.deepcopy(previous)
-            for day in restored['days']:
-                day.setdefault('focus', '')
-                for ex in day['exercises']:
-                    ex.update(rules.normalized(ex), catalog_id=rules.resolve(ex) or '')
-            rules.validate(current, rules.Plan.model_validate({k: restored[k] for k in ('name', 'description', 'days')}))
+            rules.validate(current, _as_plan(previous))
             _store_plan(conn, version['program_id'], previous)
+            original = _row(conn, version['job_id'])
+            if json.loads(original['result']).get('weight_review'):
+                facts.restore_weight_targets(conn, json.loads(original['snapshot']))
             conn.execute('DELETE FROM plan_snapshot WHERE review_id=?', (version['job_id'],))
             plan_history.mark_restore(conn)
             conn.execute("UPDATE coach_plan_version SET status='undone',undone_at=? WHERE id=?", (clock.stamp(), version['id']))
             result.update(decision='undone', reason='已撤销本次调整，之后新建的训练使用恢复后的安排。')
-            for related in conn.execute("SELECT * FROM coach_job WHERE event_key=? AND status='ready'", (job['event_key'],)).fetchall():
-                related_result = json.loads(related['result'])
-                related_result.update(decision=result['decision'], reason=result['reason'])
-                conn.execute('UPDATE coach_job SET result=? WHERE id=?', (dumps(related_result), related['id']))
-                write_report(conn, related, related_result)
         else:
             if job['status'] != 'ready' or result.get('decision') != 'confirmation_required':
                 raise svc.Conflict('这项建议已处理，请刷新')
@@ -411,7 +450,12 @@ def act(job_id, action):
             if digest(current) != job['input_hash']:
                 raise svc.Conflict('资料或计划已变化，请重新复评')
             if action == 'apply':
-                checked, _ = rules.validate(current, rules.Plan.model_validate(result['candidate']))
+                if result.get('weight_review'):
+                    checked, changes, _ = _weight_plan(current)
+                    if not changes or checked != result['candidate']:
+                        raise svc.Conflict('目标重量已变化，请重新复评')
+                else:
+                    checked, _ = rules.validate(current, rules.Plan.model_validate(result['candidate']))
                 if not _apply(conn, job, current, checked):
                     raise svc.Conflict('本次数据对应的调整已处理')
                 result.update(decision='adjusted', reason='已按你确认的建议保存，之后新建的训练生效。')
@@ -419,6 +463,16 @@ def act(job_id, action):
                 result.update(decision='discarded', reason='保持现有计划，不采用这项建议。')
             else:
                 raise ValueError('不支持的复评操作')
+        if action == 'undo' or result.get('weight_review'):
+            # 报告与单独复核可指向同一项建议。不要让另一个入口继续提示用户确认。
+            for related in conn.execute("SELECT * FROM coach_job WHERE event_key=? AND status='ready' AND id!=?",
+                                        (job['event_key'], job_id)).fetchall():
+                other = json.loads(related['result'])
+                if action != 'undo' and (not other.get('weight_review') or other['candidate'] != result['candidate']):
+                    continue
+                other.update(decision=result['decision'], reason=result['reason'])
+                conn.execute('UPDATE coach_job SET result=? WHERE id=?', (dumps(other), related['id']))
+                write_report(conn, related, other)
         conn.execute('UPDATE coach_job SET result=? WHERE id=?', (dumps(result), job_id))
         write_report(conn, job, result)
     return view(job_id)

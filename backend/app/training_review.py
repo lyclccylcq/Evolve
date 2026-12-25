@@ -16,7 +16,7 @@ import math
 import re
 from datetime import date, timedelta
 
-from . import clock, db, session_reader, strength as strength_store, workout
+from . import clock, db, plan_constraints, session_reader, strength as strength_store, workout
 from .db import connect
 
 log = logging.getLogger("evolve.review")
@@ -27,6 +27,7 @@ RULE_TEXT = ("连续两次按同样的重量完成全部计划组，每组次数
 MAX_RPE = 8
 STEP_KG = 0.25
 INCREASE = 0.025
+WEIGHT_REVIEW_RATIO = 1.25  # 仅触发核对，不能据此自动加重
 
 # 休息日加练、当天已经练过再加练：固定安排，不让 AI 临场编
 LIGHT_SESSION = [
@@ -56,12 +57,75 @@ def week_start(day: str) -> str:
     return (d - timedelta(days=d.weekday())).isoformat()
 
 
-def upper_reps(text: str) -> int | None:
-    """目标次数的上限：「8」→ 8，「8-10」→ 10；「30秒」「力竭」这类无法判断的返回 None"""
+def _rep_range(text: str) -> tuple[int, int] | None:
     m = re.fullmatch(r"\s*(\d+)\s*(?:[-–~～至到]\s*(\d+))?\s*(?:次|reps?)?\s*", str(text or ""), re.IGNORECASE)
     if not m:
         return None
-    return int(m.group(2) or m.group(1))
+    low, high = int(m[1]), int(m[2] or m[1])
+    return (low, high) if 0 < low <= high else None
+
+
+def upper_reps(text: str) -> int | None:
+    """目标次数的上限：「8」→ 8，「8-10」→ 10；「30秒」「力竭」这类无法判断的返回 None"""
+    bounds = _rep_range(text)
+    return bounds[1] if bounds else None
+
+
+def weight_gaps(program, sessions, next_targets):
+    """只提供固定计划的核对依据，不采用新重量。每个动作只看最近一次，避免从旧记录择优。"""
+    if not program or not sessions:
+        return []
+    active = {t["template_sig"]: t["weight"] for t in next_targets}
+    templates = {template_sig(program["id"], ex) for day in program["days"] for ex in day["exercises"]}
+    gaps, seen = [], set()
+    for day, exercises in sessions:
+        for ex, sets in exercises:
+            name, sig = ex["name"], ex.get("prescription_sig")
+            if ex["kind"] != "strength" or name in seen:
+                continue
+            seen.add(name)
+            if (sig not in templates or ex["target_source"] not in ("template", "adopted")
+                    or "辅助" in name or "助力" in name):
+                continue
+            goal = ex["target_weight"]
+            threshold = WEIGHT_REVIEW_RATIO * max(goal, active.get(sig, 0))
+            if goal <= 0 or not sets or max(s["weight"] for s in sets) < threshold:
+                continue
+            # 以末尾完整工作组中最轻的一组为准，不用单组最高值或推算重量。允许前面有额外热身组。
+            count = max(2, ex["target_sets"])
+            work = sets[-count:]
+            reps = _rep_range(ex["target_reps"])
+            floor = min(s["weight"] for s in work)
+            reason = ""
+            if not reps:
+                reason = "需要明确的目标次数"
+            elif len(work) < count or any(s["reps"] < reps[0] for s in work):
+                reason = f"还没有 {count} 组都达到目标次数"
+            elif floor < threshold:
+                reason = "不能只按个别较重的组修改计划"
+            elif any(s["rpe"] is not None and s["rpe"] > MAX_RPE for s in work):
+                reason = "有组用力程度较高，先核对体感"
+            elif not plan_constraints.resolve(ex):
+                reason = "无法核对所需器材，请在固定计划中手动修改"
+            gaps.append(dict(exercise=name, date=day, template_sig=sig, target_weight=goal,
+                             working_weight=floor if not reason else None, sets=len(work), reason=reason))
+    return gaps
+
+
+def restore_weight_targets(conn, snapshot):
+    """撤销核重时，只恢复本次替换且训练依据至今未变的进阶目标。"""
+    replaced = {g["template_sig"] for g in snapshot["weight_gaps"] if g["working_weight"] is not None}
+    for target in snapshot["next_targets"]:
+        sig = target["template_sig"]
+        if sig not in replaced:
+            continue
+        sources = json.loads(target["sources"])
+        if not sources or any(_revision_of(conn, s["session_id"]) != s["revision"] for s in sources):
+            continue
+        conn.execute("UPDATE next_target SET status='active' WHERE template_sig=? AND exercise=? AND weight=? "
+                     "AND sources=? AND status='invalidated' AND NOT EXISTS "
+                     "(SELECT 1 FROM next_target WHERE template_sig=? AND status='active')",
+                     (sig, target["exercise"], target["weight"], target["sources"], sig))
 
 
 # ---------- 周计划 ----------
