@@ -117,6 +117,43 @@ class CombinedReviewTests(unittest.TestCase):
             facts.sync_session(session['id'])
             return session['id'], cr.enqueue_report(session['id'])
 
+    def test_ten_kg_working_load_gap_is_inclusive_for_report_and_manual_review(self):
+        cr.set_policy(True, True)
+        _, job = self.record_heavier_sets([(70, 8, 8), (72.5, 8, 8), (70, 8, 8)])
+        report, _ = self.run_job(job)
+        self.assertTrue(report['can_apply'])
+        manual, _ = self.run_job(cr.request_review()['latest']['id'])
+        self.assertTrue(manual['can_apply'])
+        self.assertEqual(manual['changes'], report['changes'])
+        self.assertEqual(svc.get_active_program(), self.program)
+        cr.act(job, 'apply')
+        self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 70)
+
+    def test_gap_uses_absolute_kg_and_the_lightest_working_set(self):
+        for goal, weights, decision in [
+                (100, [110, 110, 110], 'confirmation_required'),
+                (100, [109.75, 109.75, 109.75], 'kept'),
+                (100, [110, 109.75, 110], 'insufficient'),
+                (20, [25, 25, 25], 'kept'),
+                (20, [30, 30, 30], 'confirmation_required')]:
+            with self.subTest(goal=goal, weights=weights):
+                fresh_db()
+                week = copy.deepcopy(self.program['days'])
+                week[0]['exercises'][0]['weight'] = goal
+                svc.set_program('工作组重量', '', week)
+                _, job = self.record_heavier_sets([(w, 8, None) for w in weights])
+                result, _ = self.run_job(job)
+                self.assertEqual(result['decision'], decision)
+                self.assertEqual(result['can_apply'], decision == 'confirmation_required')
+
+    def test_gap_respects_already_adopted_target(self):
+        self.train()
+        _, job = self.record_heavier_sets([(70, 8, 7)] * 3, day='2026-10-30')
+        result, _ = self.run_job(job)
+        self.assertEqual(result['decision'], 'kept')  # 进阶后已是 61.5 kg，相差 8.5 kg
+        _, next_job = self.record_heavier_sets([(71.5, 8, None)] * 3, day='2026-11-02')
+        self.assertTrue(self.run_job(next_job)[0]['can_apply'])
+
     def test_manual_review_uses_latest_matching_work_even_after_another_training_day(self):
         svc.reset('profile')  # 未设置器材不等于明确没有器材
         cr.set_policy(False, False)
@@ -193,7 +230,7 @@ class CombinedReviewTests(unittest.TestCase):
                 make_program()
                 if mode == 'custom':
                     svc.save_day_plan('2026-10-26', self.program['days'][0])
-                weight = 70 if mode == 'ordinary' else 80
+                weight = 69.75 if mode == 'ordinary' else 80
                 self.record_heavier_sets([(weight, 8, None)] * 3, edit=mode == 'edited')
                 if mode == 'new-program':
                     make_program()

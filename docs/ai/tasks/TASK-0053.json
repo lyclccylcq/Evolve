@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0053",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "按工作组超过目标至少 10 kg 复核固定计划",
+  "objective": "用固定的 10 kg 差值替换原 25% 门槛，训练报告和手动复评采用同一标准。",
+  "architecture": [
+    "基于 main 5c18443，Codex 直接修改 training_review.weight_gaps。以本次目标和已生效目标中的较高值为参照，使用实际工作组负重。",
+    "保留工作组、次数、用力程度、器材、确认与撤销校验。按项目小版本 minimal 验证。"
+  ],
+  "non_goals": ["不更改普通进阶、模型调用、接口、客户端、数据库或历史训练数据。"],
+  "allowed_paths": ["backend/app/training_review.py", "backend/tests/test_coach_review.py", "docs/ai/tasks/TASK-0053.json", "docs/verification/coach-plan-review.md"],
+  "worker_context": [],
+  "review_mode": "focused",
+  "acceptance_criteria": [
+    {"id":"AC-1","requirement":"稳定工作组超过目标恰好 10 kg 时可确认改重，未满 10 kg 即使达到原比例也不触发该规则。","verification":"隔离测试覆盖高低重量、9.75 kg 与 10 kg 边界，核对训练报告、手动复评和确认后的周计划。"},
+    {"id":"AC-2","requirement":"单组峰值不能替代完整工作组，已生效的进阶目标仍参与比较。","verification":"模拟最低工作组未达门槛、已有进阶目标，复跑相关训练及复核测试。"}
+  ],
+  "checks": [
+    {"id":"CHECK-1","command":"python3 scripts/verify_project.py minimal","required":true},
+    {"id":"CHECK-2","command":"git diff --check","required":true}
+  ],
+  "risks": ["较轻重量也使用固定差额。已有报告需重新复评才会按新门槛判断。真实教练回复和手机操作待验收。"],
+  "rollback": "恢复备份的 training_review.py 后重启服务，核对健康、认证和源码摘要，保留业务数据。",
+  "review_budget": {"max_diff_bytes": 100000}
+}

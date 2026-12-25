@@ -27,7 +27,7 @@ RULE_TEXT = ("连续两次按同样的重量完成全部计划组，每组次数
 MAX_RPE = 8
 STEP_KG = 0.25
 INCREASE = 0.025
-WEIGHT_REVIEW_RATIO = 1.25  # 仅触发核对，不能据此自动加重
+WEIGHT_REVIEW_GAP_KG = 10.0  # 工作组比目标重至少 10 kg 时核对，不自动加重
 
 # 休息日加练、当天已经练过再加练：固定安排，不让 AI 临场编
 LIGHT_SESSION = [
@@ -88,7 +88,7 @@ def weight_gaps(program, sessions, next_targets):
                     or "辅助" in name or "助力" in name):
                 continue
             goal = ex["target_weight"]
-            threshold = WEIGHT_REVIEW_RATIO * max(goal, active.get(sig, 0))
+            threshold = max(goal, active.get(sig, 0)) + WEIGHT_REVIEW_GAP_KG
             if goal <= 0 or not sets or max(s["weight"] for s in sets) < threshold:
                 continue
             # 以末尾完整工作组中最轻的一组为准，不用单组最高值或推算重量。允许前面有额外热身组。
