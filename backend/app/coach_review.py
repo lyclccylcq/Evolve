@@ -424,6 +424,30 @@ def act(job_id, action):
     return view(job_id)
 
 
+def _scheduled_work():
+    """Read idle accounts once. The actual writers recheck eligibility under lock."""
+    with db.read_snapshot() as conn:
+        settings = dict(conn.execute(
+            "SELECT key, value FROM app_setting WHERE key IN ('timezone','coach_last_week')"))
+        try:
+            zone = clock.parse_zone(settings.get('timezone') or clock.DEFAULT_TZ)
+        except ValueError:
+            zone = clock.parse_zone(clock.DEFAULT_TZ)
+        with clock.using(zone):
+            week = dumps(list(clock.today().isocalendar()[:2]))
+        weekly = (settings.get('coach_last_week') != week and policy(conn)['enabled']
+                  and conn.execute('SELECT 1 FROM program WHERE active=1 LIMIT 1').fetchone() is not None)
+        now = time.time()
+        ready = conn.execute("""SELECT 1 FROM coach_job
+            WHERE (status='queued' AND attempts<? AND available_at<=?)
+               OR (status='running' AND lease_until<?) LIMIT 1""", (MAX_ATTEMPTS, now, now)).fetchone()
+        # run_one also repairs a report whose job previously failed.
+        repair = not ready and conn.execute("""SELECT 1 FROM session_report r
+            JOIN coach_job j ON j.id=r.coach_job_id
+            WHERE r.status='pending' AND j.status='failed' LIMIT 1""").fetchone()
+    return zone, weekly, bool(ready or repair)
+
+
 class Worker:
     def __init__(self, prepare):
         self.prepare = prepare
@@ -448,15 +472,17 @@ class Worker:
             token = db._current.set(str(path))
             try:
                 self.prepare(str(path))
-                saved = svc.get_setting('timezone') or clock.DEFAULT_TZ
-                try:
-                    zone = clock.parse_zone(saved)
-                except ValueError:
-                    zone = clock.parse_zone(clock.DEFAULT_TZ)
+                zone, weekly, ready = _scheduled_work()
                 with clock.using(zone):
-                    weekly_tick()
-                    from . import ai_dispatcher
-                    ai_dispatcher.dispatcher.submit(run_one, background=True).result()
+                    if weekly:
+                        weekly_tick()
+                    if ready:
+                        from . import ai_dispatcher
+                        try:
+                            ai_dispatcher.dispatcher.submit(run_one, background=True).result()
+                        except ai_dispatcher.Full:
+                            # Durable work remains eligible on the next sweep.
+                            continue
             except Exception as error:
                 log.warning('coach worker account check failed (%s)', type(error).__name__)
             finally:

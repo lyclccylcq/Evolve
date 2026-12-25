@@ -2,6 +2,7 @@
 import logging
 from datetime import datetime, timedelta
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
@@ -363,11 +364,16 @@ def get_stats(period: str = "week", offset: int = 0) -> dict:
     return stats.summarize(period, offset, sessions) | {"body": stats.body_type(svc.get_profile())}
 
 
+# One scan populates the short-lived per-account cache. Other requests await
+# their turn outside the pool used for login, manual records and task polling.
+_board_scans = CapacityLimiter(1)
+
+
 @router.get("/leaderboard")
-def get_leaderboard(period: str = "week", offset: int = 0) -> dict:
+async def get_leaderboard(period: str = "week", offset: int = 0) -> dict:
     """只返回昵称与训练汇总；周／月含零训练账号，日榜按记录上榜，沿用请求时区。"""
     try:
-        return leaderboard.summarize(period, offset)
+        return await to_thread.run_sync(leaderboard.summarize, period, offset, limiter=_board_scans)
     except leaderboard.Unavailable as e:
         raise HTTPException(503, str(e)) from None
 

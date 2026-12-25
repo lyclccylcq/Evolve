@@ -82,7 +82,7 @@ def clear(thread):
 
 def _schedule(key, image=None):
     try:
-        lanes.dispatcher.submit(_execute, key, image, key=key)
+        lanes.dispatcher.submit(_execute, key, image, key=key, photo=image is not None)
     except lanes.Full:
         with db.write_batch() as conn:
             conn.execute("UPDATE ai_task SET state='failed',code='queue_full',detail=?,finished=? "

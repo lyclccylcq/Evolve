@@ -1,10 +1,12 @@
 """照片入口的真实 HTTP、模型请求与持久化回归，所有照片和用户均为合成数据。"""
+import asyncio
 import base64
 import io
 import json
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,7 +19,7 @@ from support import (TMP, TOKENS, ai, clock, db, fc, fresh_db, plan, resp, say, 
 
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
-from app import chat_photo, main, users  # noqa: E402
+from app import ai_dispatcher, chat_photo, main, users  # noqa: E402
 
 
 def image_data(size=(24, 16), format="JPEG", **kwargs):
@@ -80,6 +82,57 @@ class PhotoApiTest(unittest.TestCase):
     def use_user(self, user="alice"):
         self.client.get("/api/profile", headers=self.headers(user))
         db.use(users.db_path(user))
+
+    def test_decoder_concurrency_is_bounded_and_released_on_failure(self):
+        gate, ready, lock = threading.Event(), threading.Event(), threading.Lock()
+        active = peak = 0
+
+        def decode(body):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+                if active == 1:
+                    ready.set()
+            try:
+                gate.wait(4)
+                if body == 0:
+                    raise ValueError("test")
+                return body
+            finally:
+                with lock:
+                    active -= 1
+
+        async def run():
+            tasks = [asyncio.create_task(chat_photo.prepare(i)) for i in range(12)]
+            try:
+                self.assertTrue(await asyncio.to_thread(ready.wait, 2))
+                self.assertEqual(chat_photo._uploads.borrowed_tokens, 8)
+            finally:
+                gate.set()
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            self.assertIsInstance(results[0], ValueError)
+            self.assertEqual(results[1:], list(range(1, 12)))
+            self.assertEqual(chat_photo._decoders.borrowed_tokens, 0)
+            self.assertEqual(chat_photo._uploads.borrowed_tokens, 0)
+
+        with mock.patch.object(chat_photo, "read_body", side_effect=lambda req: req), \
+                mock.patch.object(chat_photo, "validate", side_effect=decode):
+            asyncio.run(run())
+        self.assertEqual(peak, 1)
+
+    def test_all_photo_routes_observe_shared_capacity_without_sending_or_echoing_photos(self):
+        with mock.patch.object(ai_dispatcher, "MAX_PHOTOS", 0):
+            for path in ["/api/chat/coach/tasks/photo", "/api/chat/coach/photo", "/api/diet/photo/estimate"]:
+                headers = {**self.headers("alice"), "Request-Id": "test-photo-admission-001"}
+                response = self.client.post(path, headers=headers, json=self.payload)
+                self.assertEqual(response.status_code, 429, path)
+                self.assertEqual(response.json()["code"], "queue_full")
+                self.assertNotIn(self.payload["image_base64"], response.text)
+            stream = self.client.post("/api/chat/coach/photo", headers={**headers, "Accept": "text/event-stream"},
+                                      json=self.payload)
+            self.assertIn("queue_full", stream.text)
+        self.create.assert_not_called()
 
     def test_photo_becomes_model_image_and_text_history(self):
         self.use_user()

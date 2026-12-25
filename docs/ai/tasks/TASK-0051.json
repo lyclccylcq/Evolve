@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0051",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "50 人以内内测的教练并发与普通请求响应优化",
+  "objective": "在现有单机上减少多账号同时发教练指令的排队和模型等待，保持手动记录、查榜可用，限制同时处理图片的内存开销。",
+  "architecture": [
+    "基于 main b9c21d9，由 Codex 直接实现。复用单进程账号调度、独立 SQLite 和现有任务回执，保留管理员并发设置。",
+    "教练先用已有肌群信息，缺失分类留给低优先级任务。为图片处理、连接测试和榜单设置独立并发约束，按账号库变化复用可公开的榜单汇总。",
+    "按当前 minimal 范围验证，补充 50 个合成账号的离线对照与回退演练。"
+  ],
+  "non_goals": ["不升配、不增加云资源、不更换数据库、不改客户端和模型、额度或接口数据结构，不使用真实模型或业务数据压测。"],
+  "allowed_paths": [
+    "backend/app/ai.py", "backend/app/ai_dispatcher.py", "backend/app/ai_tasks.py",
+    "backend/app/coach_api.py", "backend/app/chat_photo.py", "backend/app/muscles.py",
+    "backend/app/main.py", "backend/app/nutrition_api.py", "backend/app/training_api.py",
+    "backend/app/leaderboard.py", "backend/app/coach_review.py",
+    "backend/tests/test_ai_dispatcher.py", "backend/tests/test_ai_tasks.py", "backend/tests/test_chat_photo.py",
+    "backend/tests/test_leaderboard.py", "backend/tests/test_ai_config_api.py", "backend/tests/test_chat_progress.py",
+    "backend/tests/test_coach_review.py",
+    "docs/ai/tasks/TASK-0051.json", "docs/verification/ai-queue.md", "docs/api.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {"id":"AC-1","requirement":"50 个账号各提交一条文字任务，增加跨账号吞吐，保持同账号串行、前台优先、上限与重试语义。","verification":"模拟慢模型对照，回执、超时和满载时的手动写入去重检查。"},
+    {"id":"AC-2","requirement":"未缓存的动作分类不延迟首次对话。空闲复评不占用后台名额，后台分类和复评可排队共存。","verification":"未知动作上下文与模拟模型的调用顺序、分类缓存、复评扫描与账号隔离。"},
+    {"id":"AC-3","requirement":"限制照片校验和待执行照片的资源占用，兼容三种图片接口和已有连接测试。","verification":"并发上限、异常释放、撤回、队列饱和和授权测试。"},
+    {"id":"AC-4","requirement":"集中看榜时保留普通写入能力。新写入、删除和展示资料变化生效，名次和本人标记保持隔离。","verification":"榜单多账号回归和 50 账号并发混合请求。"}
+  ],
+  "checks": [
+    {"id":"CHECK-1","command":"python3 scripts/verify_project.py minimal","required":true},
+    {"id":"CHECK-2","command":"git diff --check","required":true}
+  ],
+  "risks": ["上游延迟和限流由供应商决定。生产机内存有限。服务切换前留出在途任务完成时间，避免中断。"],
+  "rollback": "仅更换服务端 Python 源码，保留上版文件。异常时恢复并重启，验证健康、认证和下载入口，无数据库迁移。",
+  "review_budget":{"max_diff_bytes":100000}
+}

@@ -41,7 +41,7 @@ def save_reference(name: str, target: str, secondary: list[str]) -> None:
     _save(name, (primary, others[:2]), "reference")
 
 
-def classify(names: list[str]) -> dict[str, tuple[str, list[str]]]:
+def classify(names: list[str], *, defer_unknown=False) -> dict[str, tuple[str, list[str]]]:
     """返回 {动作: (主要肌群, [辅助肌群])}，未知的先用规则，再批量问 AI，结果都会缓存。"""
     names = sorted(set(names))
     with connect() as conn:
@@ -63,7 +63,7 @@ def classify(names: list[str]) -> dict[str, tuple[str, list[str]]]:
 
     if ai_needed:
         from . import ai, ai_dispatcher
-        if not ai_dispatcher.in_lane.get():
+        if defer_unknown or not ai_dispatcher.in_lane.get():
             ai_dispatcher.defer(classify, ai_needed)
             ai_needed = []
         for n, value in (ai.classify_muscles(ai_needed) if ai_needed else {}).items():
@@ -85,12 +85,12 @@ def _save(name: str, value: tuple[str, list[str]], source: str) -> None:
         )
 
 
-def sets_by_muscle(sessions: list[dict]) -> dict[str, dict]:
+def sets_by_muscle(sessions: list[dict], *, defer_unknown=False) -> dict[str, dict]:
     """每个肌群的组数（主要 1 组、辅助 0.5 组）和容量（只算主要肌群）"""
     # 热身和有氧不算肌群训练量
     counted = [ex for s in sessions for ex in s["exercises"]
                if ex["sets"] and ex.get("kind", "strength") not in TIMED_KINDS]
-    mapping = classify([ex["name"] for ex in counted]) if counted else {}
+    mapping = classify([ex["name"] for ex in counted], defer_unknown=defer_unknown) if counted else {}
     stats = {g: {"sets": 0.0, "volume": 0.0} for g in GROUPS}
     for ex in counted:
         n = len(ex["sets"])

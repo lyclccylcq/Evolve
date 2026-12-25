@@ -3,7 +3,9 @@ import hashlib
 import re
 import sqlite3
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
+from time import monotonic
 
 from . import clock, db, personal, stats, users
 
@@ -65,6 +67,27 @@ def _entry(path: Path, name: str, previous_start: str, start: str, end: str) -> 
         raise Unavailable("榜单暂时不可用，请稍后重试") from None
 
 
+@lru_cache(maxsize=512)
+def _cached_entry(path, name, previous_start, start, end, version, window):
+    # Cache only the public aggregate. Viewer flags and ranks are always rebuilt.
+    return _entry(path, name, previous_start, start, end)
+
+
+def _snapshot(path, name, previous_start, start, end):
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return _entry(path, name, previous_start, start, end)
+    except OSError:
+        raise Unavailable("榜单暂时不可用，请稍后重试") from None
+    # A WAL commit need not update the main file. Also bypass a live rollback
+    # journal, and never retain a failed read. Changes to other users stay cheap.
+    if Path(str(path) + "-wal").exists() or Path(str(path) + "-journal").exists():
+        return _entry(path, name, previous_start, start, end)
+    version = info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    return _cached_entry(path, name, previous_start, start, end, version, int(monotonic() // 5)).copy()
+
+
 def summarize(period: str = "week", offset: int = 0) -> dict:
     if period not in ("day", "week", "month"):
         raise ValueError("榜单只支持日、周、月")
@@ -79,7 +102,7 @@ def summarize(period: str = "week", offset: int = 0) -> dict:
     previous_volumes = []
     mine = None
     for path, name in _accounts():
-        entry = _entry(path, name, previous_start.isoformat(), start, end)
+        entry = _snapshot(path, name, previous_start.isoformat(), start, end)
         prior = entry.pop("_previous", None)
         if prior is not None:
             previous_volumes.append(prior)

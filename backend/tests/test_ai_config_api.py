@@ -1,8 +1,10 @@
 """Authenticated per-account setup APIs over temporary DBs and mocked probes only."""
+import asyncio
 import hashlib
 import json
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest import mock
 from fastapi.testclient import TestClient
@@ -47,6 +49,34 @@ class ConfigApiTests(unittest.TestCase):
             response = self.request("POST", "/api/ai/config/test", body=self.body)
             self.assertEqual(response.json()["diagnosis"], "ai_timeout")
             self.assertNotIn(self.body["api_key"], response.text)
+
+    def test_probes_do_not_flood_workers_or_retain_excess_setup_requests(self):
+        started, release, lock = threading.Event(), threading.Event(), threading.Lock()
+        calls = []
+
+        def hold(i):
+            with lock:
+                calls.append(i)
+                if len(calls) == 2:
+                    started.set()
+            release.wait(4)
+            return i
+
+        async def run():
+            pending = [asyncio.create_task(main._probe(i)) for i in range(8)]
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 2))
+                self.assertEqual(len(calls), 2)
+                with self.assertRaises(ai_config.AIConfigError) as rejected:
+                    await main._probe(8)
+                self.assertEqual(rejected.exception.status, 429)
+            finally:
+                release.set()
+            self.assertEqual(await asyncio.gather(*pending), list(range(8)))
+            self.assertEqual(await main._probe(9), 9)
+
+        with mock.patch.object(ai_protocol, "probe", side_effect=hold):
+            asyncio.run(run())
 
     def test_every_configuration_operation_requires_authentication(self):
         for method,path in [('GET','/api/ai/config'),('DELETE','/api/ai/config'),('PUT','/api/ai/config'),('POST','/api/ai/config/test')]:

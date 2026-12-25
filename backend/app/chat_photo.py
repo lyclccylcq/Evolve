@@ -6,6 +6,7 @@ import json
 import re
 import warnings
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import HTTPException, Request
 from PIL import Image, ImageOps
 
@@ -15,6 +16,19 @@ MAX_REQUEST_BYTES = 1024 * 1024
 MAX_IMAGE_BYTES = 640 * 1024
 MAX_IMAGE_SIDE = 1600
 MAX_MESSAGE_CHARS = 4000
+
+# Limit raw bodies as well as decoded RGB buffers. Waiting requests yield to
+# ordinary routes. Neither permit is held during a model call or a queue wait.
+_uploads = CapacityLimiter(8)
+# One RGB conversion at a time on the small host. Pillow validation also
+# enters a process-wide warnings context on supported Python versions.
+_decoders = CapacityLimiter(1)
+
+
+async def prepare(request: Request) -> tuple[str, str]:
+    async with _uploads:
+        body = await read_body(request)
+        return await to_thread.run_sync(validate, body, limiter=_decoders)
 
 
 def check_thread(thread: str) -> None:
@@ -63,7 +77,8 @@ def validate(body: dict) -> tuple[str, str]:
 
     try:
         with warnings.catch_warnings():
-            warnings.simplefilter("error")
+            warnings.filterwarnings("error", module=r"^(?:PIL\.|app\.chat_photo$)")
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(raw)) as image:
                 if image.format != "JPEG":
                     raise HTTPException(400, "请发送 JPEG 照片")
