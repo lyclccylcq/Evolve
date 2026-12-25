@@ -2,7 +2,6 @@
 import logging
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from . import ai, ai_config, ai_dispatcher, chat_photo, meal_photo, nutrition, services as svc, stats
@@ -46,10 +45,9 @@ def confirm_meal(body: ConfirmedMealBody) -> dict:
 
 @router.post("/diet/photo/estimate")
 async def estimate_meal_photo(request: Request) -> dict:
-    body = await chat_photo.read_body(request)
-    message, image = await run_in_threadpool(chat_photo.validate, body)
+    message, image = await chat_photo.prepare(request)
     try:
-        return await ai_dispatcher.call(meal_photo.estimate, message, image)
+        return await ai_dispatcher.call(meal_photo.estimate, message, image, photo=True)
     except (ai.QuotaExceeded, ai_config.AIConfigError):
         raise
     except Exception as error:

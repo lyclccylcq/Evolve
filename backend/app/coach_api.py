@@ -120,7 +120,7 @@ def enqueue_chat(thread: str, body: EnqueueBody,
 async def enqueue_photo(thread: str, request: Request,
                         request_id: str = Header(pattern=r"^[A-Za-z0-9_-]{16,64}$")):
     await run_in_threadpool(chat_photo.check_thread, thread)
-    message, image = await run_in_threadpool(chat_photo.validate, await chat_photo.read_body(request))
+    message, image = await chat_photo.prepare(request)
     return receipt(await run_in_threadpool(ai_tasks.submit, thread, message, request_id, image))
 
 
@@ -146,7 +146,7 @@ class ChatBody(BaseModel):
     message: str
 
 
-def _stream_chat(work, *args) -> StreamingResponse:
+def _stream_chat(work, *args, photo=False) -> StreamingResponse:
     """仅在本次已认证的连接中报告阶段。模型与写入仍在同一个工作线程顺序执行。"""
     async def events():
         loop = asyncio.get_running_loop()
@@ -169,7 +169,7 @@ def _stream_chat(work, *args) -> StreamingResponse:
 
         async def produce():
             try:
-                reply = await ai_dispatcher.call(work, *args, progress=report)
+                reply = await ai_dispatcher.call(work, *args, photo=photo, progress=report)
                 frame = {"type": "result", "reply": reply}
             except ai.QuotaExceeded:
                 frame = {"type": "error", "status": 429, "code": "evolve_daily_limit"}
@@ -214,12 +214,11 @@ async def post_chat(thread: str, body: ChatBody, request: Request) -> dict:
 @router.post("/chat/{thread}/photo")
 async def post_chat_photo(thread: str, request: Request) -> dict:
     await run_in_threadpool(chat_photo.check_thread, thread)
-    body = await chat_photo.read_body(request)
-    message, image = await run_in_threadpool(chat_photo.validate, body)
+    message, image = await chat_photo.prepare(request)
     if request.headers.get("accept") == "text/event-stream":
-        return _stream_chat(ai.chat_photo, thread, message, image)
+        return _stream_chat(ai.chat_photo, thread, message, image, photo=True)
     try:
-        return await ai_dispatcher.call(ai.chat_photo, thread, message, image)
+        return await ai_dispatcher.call(ai.chat_photo, thread, message, image, photo=True)
     except (ai.QuotaExceeded, ai_config.AIConfigError):
         raise
     except Exception as e:

@@ -83,6 +83,39 @@ class Tasks(unittest.TestCase):
         self.assertEqual(self.invocations, 2)
         self.assertIn("model", ai_tasks.lookup(self.key+"0")["timing"])
 
+    def test_uncached_muscles_wait_for_receipt_and_coexist_with_pending_review(self):
+        name = "SyntheticUnclassified"
+        session = svc.create_session("test", [{"name": name, "kind": "strength"}])
+        svc.log_set(session["exercises"][0]["id"], 1., 1)
+        pool = ai_dispatcher.dispatcher
+        gate = threading.Event()
+        seen = []
+
+        def classify(names):
+            seen.append((names, db.current_path(), db.active_job.get(), self.status()))
+            return {name: ("胸", [])}
+
+        with patch.object(ai, "classify_muscles", side_effect=classify):
+            try:
+                pool.submit(gate.wait, 4)
+                review = pool.submit(db.current_path, background=True)
+                self.enqueue()
+                gate.set()
+                self.assertTrue(self.seen.wait(2))
+                self.assertFalse(review.done())
+                self.assertEqual(seen, [])
+                self.stop.set()
+                self.assertEqual(review.result(3), self.path)
+                wait_until(lambda: len(seen) == 1)
+                pool.submit(lambda: None).result(3)
+            finally:
+                gate.set()
+                self.stop.set()
+        self.assertEqual(seen, [([name], self.path, None, "done")])
+        with db.connect() as conn:
+            row = conn.execute("SELECT primary_muscle FROM exercise_muscle WHERE exercise=?", (name,)).fetchone()
+            self.assertEqual(row[0], "胸")
+
     def test_failed_predecessor_replay_and_reconfirmation(self):
         def fail(*args, **kw):
             self.seen.set()

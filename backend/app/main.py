@@ -1,4 +1,3 @@
-import asyncio
 import fcntl
 import json
 import logging
@@ -14,6 +13,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+from anyio import CapacityLimiter, WouldBlock, to_thread  # noqa: E402
 from fastapi import Depends, FastAPI, Header, HTTPException, Request  # noqa: E402
 from fastapi.concurrency import run_in_threadpool  # noqa: E402
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -22,7 +22,7 @@ from fastapi.exception_handlers import request_validation_exception_handler  # n
 from pydantic import BaseModel, ConfigDict, Field, SecretStr  # noqa: E402
 
 from . import (  # noqa: E402
-    admission, ai, ai_config, ai_protocol, ai_tasks, clock, coach_api, coach_review, db, guides,
+    admission, ai, ai_config, ai_dispatcher, ai_protocol, ai_tasks, clock, coach_api, coach_review, db, guides,
     nutrition_api, security, services as svc, training_api, users,
 )
 
@@ -110,6 +110,7 @@ async def lifespan(_app):
                 finally:
                     db._current.reset(token)
         worker.start()
+        ai_dispatcher.log.info("ai_dispatch_ready limit=%d", ai_dispatcher.dispatcher.limit)
         try:
             yield
         finally:
@@ -187,15 +188,32 @@ def get_ai_config():
     return JSONResponse(ai_config.public_status(), headers={"Cache-Control": "no-store"})
 
 
+# Setup has its own budget so an onboarding burst cannot occupy the coach
+# or HTTP workers. Bound the number of callers retaining unverified settings.
+_probe_requests = CapacityLimiter(8)
+_probe_workers = CapacityLimiter(2)
+
+
+async def _probe(config):
+    try:
+        _probe_requests.acquire_nowait()
+    except WouldBlock:
+        raise ai_config.AIConfigError("同时测试连接的人较多，请稍后重试", "ai_test_rate_limited", 429) from None
+    try:
+        return await to_thread.run_sync(ai_protocol.probe, config, limiter=_probe_workers)
+    finally:
+        _probe_requests.release()
+
+
 @api.post("/ai/config/test")
 async def test_ai_config(body: AIConfigBody):
-    return JSONResponse(await asyncio.to_thread(ai_protocol.probe, body.configuration()), headers={"Cache-Control": "no-store"})
+    return JSONResponse(await _probe(body.configuration()), headers={"Cache-Control": "no-store"})
 
 
 @api.put("/ai/config")
 async def put_ai_config(body: AIConfigBody):
     config = body.configuration()
-    await asyncio.to_thread(ai_protocol.probe, config)  # Failure leaves the prior ciphertext untouched.
+    await _probe(config)  # Failure leaves the prior ciphertext untouched.
     return JSONResponse(await run_in_threadpool(ai_config.save, config), headers={"Cache-Control": "no-store"})
 
 

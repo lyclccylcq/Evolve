@@ -269,6 +269,33 @@ class LeaderboardTest(unittest.TestCase):
         self.session(self.owner, "2026-11-30", [(80, 5)])
         self.assertEqual(leaderboard.summarize("month")["previous_rank"], 1)
 
+    def test_aggregate_cache_keeps_ranks_private_and_rechecks_membership_and_writes(self):
+        other = self.account("other", "Other")
+        self.session(other, "2026-12-11", [(50, 2)])
+        self.session(other, "2026-12-10", [(50, 2)])
+        self.session(self.owner, "2026-12-11", [(80, 2)])
+        self.session(self.owner, "2026-12-10", [(40, 2)])
+        with mock.patch.object(leaderboard, "monotonic", return_value=1) as timer, \
+                mock.patch.object(leaderboard, "_entry", wraps=leaderboard._entry) as load:
+            first = leaderboard.summarize("day")
+            self.assertEqual((first["my_rank"], first["previous_rank"]), (1, 2))
+            first["entries"][0]["name"] = "client-only"
+            with db_context(other):
+                second = leaderboard.summarize("day")
+            self.assertEqual((second["my_rank"], second["previous_rank"]), (2, 1))
+            self.assertEqual([r["is_me"] for r in second["entries"]], [False, True])
+            self.assertNotIn("client-only", json.dumps(second))
+            self.assertEqual(load.call_count, 2)
+            self.session(other, "2026-12-11", [(90, 1)])
+            self.assertEqual(leaderboard.summarize("day")["my_rank"], 2)
+            self.assertEqual(load.call_count, 3)
+            self.registry.write_text("{}")
+            users._cache = (-1.0, {})
+            self.assertEqual(leaderboard.summarize("day")["participants"], 1)
+            timer.return_value = 8
+            self.assertEqual(leaderboard.summarize("day")["my_rank"], 1)
+            self.assertEqual(load.call_count, 4)
+
     def test_calendar_boundaries_and_previous_periods(self):
         alice = self.account("alice")
         for day, weight in (("2026-11-30", 100), ("2026-12-01", 200), ("2026-12-06", 300),

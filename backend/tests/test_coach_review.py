@@ -578,6 +578,29 @@ class CombinedReviewTests(unittest.TestCase):
         self.assertEqual(row['status'], 'queued'); self.assertEqual(row['attempts'], 1)
         self.assertEqual(svc.get_report(session['id'])['status'], 'pending')
 
+    def test_idle_sweep_does_not_take_a_write_lock_or_reserve_a_background_slot(self):
+        from app import ai_dispatcher
+        worker = cr.Worker(lambda path: None)
+        svc.set_setting('coach_last_week', cr.dumps(list(clock.today().isocalendar()[:2])))
+        with mock.patch.object(worker, 'paths', return_value=[Path(db.current_path())]), \
+                mock.patch.object(db, 'write_lock') as lock, \
+                mock.patch.object(ai_dispatcher.dispatcher, 'submit') as submit:
+            worker.tick()
+        lock.assert_not_called()
+        submit.assert_not_called()
+
+    def test_sweep_eligibility_includes_expired_leases_and_delayed_retries(self):
+        _, job_id = self.train()
+        with db.connect() as conn:
+            conn.execute("UPDATE coach_job SET available_at=? WHERE id=?", (time.time()+120, job_id))
+        self.assertFalse(cr._scheduled_work()[2])
+        with db.connect() as conn:
+            conn.execute("UPDATE coach_job SET status='running',lease_until=0 WHERE id=?", (job_id,))
+        self.assertTrue(cr._scheduled_work()[2])
+        with db.connect() as conn:
+            conn.execute("UPDATE coach_job SET status='failed' WHERE id=?", (job_id,))
+        self.assertTrue(cr._scheduled_work()[2])
+
     def test_worker_provider_receives_each_registered_account_configuration(self):
         original = db.current_path(); paths = []; expected = []
         for number in range(2):

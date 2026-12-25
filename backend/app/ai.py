@@ -110,11 +110,16 @@ def build_context(thread: str, *, state=None) -> str:
                 for s in strength
             )
         )
-    by_muscle = muscles.sets_by_muscle(stats.sessions_in("week", 0))
+    # Do not spend the conversation's model budget on optional classification.
+    by_muscle = muscles.sets_by_muscle(stats.sessions_in("week", 0), defer_unknown=True)
     trained = [f"{m} {v['sets']:g}" for m, v in by_muscle.items() if v["sets"] > 0]
     untrained = [m for m in muscles.GROUPS if by_muscle[m]["sets"] == 0]
     if trained:
-        week_text = "，".join(trained) + ("；还没练：" + "、".join(untrained) if untrained else "")
+        week_text = "，".join(trained)
+        if by_muscle.get(muscles.OTHER, {}).get("sets"):
+            week_text += "；其他组的肌群未明确，不要据此断定某个肌群还没练。"
+        elif untrained:
+            week_text += "；还没练：" + "、".join(untrained)
     else:
         week_text = "本周还没有训练"
     lines.append("## 本周各肌群训练组数（主要发力肌群计 1 组、辅助计 0.5 组；增肌一般每周 10-20 组）\n" + week_text)
