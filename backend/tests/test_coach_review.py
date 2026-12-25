@@ -105,6 +105,149 @@ class CombinedReviewTests(unittest.TestCase):
         self.assertEqual([t['weight'] for t in targets], [61.5])
         self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 60)
 
+    def record_heavier_sets(self, sets, *, edit=False, day='2026-10-26'):
+        with on(day):
+            session = ai.plan_today()
+            ex = session['exercises'][0]
+            if edit:
+                svc.update_exercise(ex['id'], {'weight': 65})
+            for weight, reps, rpe in sets:
+                svc.log_set(ex['id'], weight, reps, rpe)
+            svc.finish_session(session['id'])
+            facts.sync_session(session['id'])
+            return session['id'], cr.enqueue_report(session['id'])
+
+    def test_manual_review_uses_latest_matching_work_even_after_another_training_day(self):
+        svc.reset('profile')  # 未设置器材不等于明确没有器材
+        cr.set_policy(False, False)
+        self.record_heavier_sets([(20, 8, None)] + [(80, 8, None)] * 3)
+        self.record_heavier_sets([(80, 5, 8)] * 3, day='2026-10-28')
+        job = cr.request_review()['latest']['id']
+        result, _ = self.run_job(job)
+        self.assertTrue(result['can_apply'], result['reason'])
+        self.assertIn('80kg', result['reason'])
+        self.assertIn('2026-10-26', result['reason'])
+        cr.act(job, 'apply')
+        expected = copy.deepcopy(self.program)
+        for index in (0, 4):
+            expected['days'][index]['exercises'][0]['weight'] = 80
+        self.assertEqual(svc.get_active_program(), expected)
+        cr.act(job, 'undo')
+        self.assertEqual(svc.get_active_program(), self.program)
+
+    def test_manual_confirmation_and_undo_update_report_and_preserve_prior_progression(self):
+        self.train()
+        sid, job = self.record_heavier_sets([(80, 8, 7)] * 3, day='2026-10-30')
+        result, _ = self.run_job(job)
+        self.assertTrue(result['can_apply'])
+        manual = cr.request_review()['latest']['id']
+        self.run_job(manual)
+        with on('2026-10-31'):
+            def future():
+                return svc.get_day_plan('2026-11-02')['day']['exercises'][0]['weight']
+            self.assertEqual(future(), 61.5)
+            cr.act(manual, 'apply')
+            self.assertEqual(future(), 80)
+            self.assertEqual(cr.view(job)['latest']['decision'], 'adjusted')
+            self.assertIn('已按你确认', svc.get_report(sid)['content'])
+            with self.assertRaises(svc.Conflict):
+                cr.act(job, 'apply')
+            cr.act(job, 'undo')
+            self.assertEqual(future(), 61.5)
+            self.assertIn('已撤销', svc.get_report(sid)['content'])
+            replay, _ = self.run_job(cr.request_review()['latest']['id'])
+            self.assertFalse(replay['can_apply'])
+            self.assertEqual(future(), 61.5)
+
+    def test_revised_sources_do_not_resurrect_an_invalid_target_on_undo(self):
+        self.train()
+        sid, job = self.record_heavier_sets([(80, 8, 7)] * 3, day='2026-10-30')
+        self.run_job(job)
+        cr.act(job, 'apply')
+        svc.delete_set(svc.get_session(sid)['exercises'][0]['sets'][0]['id'])
+        facts.sync_session(sid)
+        cr.act(job, 'undo')
+        with on('2026-10-31'):
+            self.assertEqual(svc.get_day_plan('2026-11-02')['day']['exercises'][0]['weight'], 60)
+
+    def test_high_single_incomplete_or_strained_sets_are_explained_without_a_raise(self):
+        for sets, reason in [
+                ([(80, 8, None)], '目标次数'),
+                ([(60, 8, 7), (100, 8, 6), (60, 8, 7)], '个别'),
+                ([(80, 8, 7), (80, 8, 6), (80, 7, 7)], '目标次数'),
+                ([(80, 8, 9)] * 3, '用力程度')]:
+            with self.subTest(reason=reason):
+                fresh_db()
+                self.program = make_program()
+                sid, job = self.record_heavier_sets(sets)
+                result, _ = self.run_job(job)
+                self.assertEqual(result['decision'], 'insufficient')
+                self.assertFalse(result['can_apply'])
+                self.assertIn(reason, svc.get_report(sid)['content'])
+                self.assertEqual(svc.get_active_program(), self.program)
+
+    def test_no_recommendation_from_one_off_edited_stale_or_superseded_evidence(self):
+        for mode in ('edited', 'custom', 'new-program', 'more-recent', 'ordinary'):
+            with self.subTest(mode=mode):
+                fresh_db()
+                make_program()
+                if mode == 'custom':
+                    svc.save_day_plan('2026-10-26', self.program['days'][0])
+                weight = 70 if mode == 'ordinary' else 80
+                self.record_heavier_sets([(weight, 8, None)] * 3, edit=mode == 'edited')
+                if mode == 'new-program':
+                    make_program()
+                if mode == 'more-recent':
+                    self.train('2026-10-30')
+                result, _ = self.run_job(cr.request_review()['latest']['id'])
+                self.assertEqual(result['decision'], 'kept')
+
+    def test_unmapped_lift_and_unverified_replacement_are_not_silently_accepted(self):
+        svc.reset('profile')
+        week = copy.deepcopy(self.program['days'])
+        week[0]['exercises'][0]['name'] = '自定义胸推'
+        saved = svc.set_program('固定计划', '', week)
+        _, job = self.record_heavier_sets([(80, 8, 7)] * 3)
+        result, _ = self.run_job(job)
+        self.assertFalse(result['can_apply'])
+        self.assertIn('自定义胸推', result['reason'])
+        self.assertIn('手动修改', result['reason'])
+        self.assertEqual(svc.get_active_program(), saved)
+        plan = candidate()
+        plan['days'][0]['exercises'][0].update(name='哑铃卧推', catalog_id='dumbbell_bench')
+        with self.assertRaisesRegex(ValueError, '不可用器材'):
+            rules.validate(json.loads(self.row(job)['snapshot']), rules.Plan.model_validate(plan))
+
+        self.record_heavier_sets([(100, 5, 8)] * 3, day='2026-10-28')
+        manual = cr.request_review()['latest']['id']
+        mixed, _ = self.run_job(manual)
+        self.assertTrue(mixed['can_apply'], mixed['reason'])
+        self.assertIn('手动修改', mixed['reason'])
+        cr.act(manual, 'apply')
+        after = svc.get_active_program()
+        self.assertEqual(after['days'][0], saved['days'][0])
+        self.assertEqual(after['days'][2]['exercises'][0]['weight'], 100)
+
+    def test_load_review_respects_conflicts_corrections_and_explicit_caution(self):
+        sid, job = self.record_heavier_sets([(80, 8, None)] * 3)
+        cautious, _ = self.run_job(job, reply('insufficient', reason='你说需要减量，先保持。'))
+        self.assertFalse(cautious['can_apply'])
+        job = cr.request_review()['latest']['id']
+        pending, _ = self.run_job(job)
+        self.assertTrue(pending['can_apply'])
+        svc.delete_set(svc.get_session(sid)['exercises'][0]['sets'][0]['id'])
+        self.assertFalse(cr.view(job)['latest']['can_apply'])
+        with self.assertRaises(svc.Conflict):
+            cr.act(job, 'apply')
+        svc.set_equipment([])
+        result, _ = self.run_job(cr.request_review()['latest']['id'])
+        self.assertEqual(result['decision'], 'confirmation_required')
+        self.assertIn('换成', result['reason'])
+        fitted = json.loads(self.row(result['id'])['result'])['candidate']
+        self.assertFalse(rules.conflicts(fitted, []))
+        self.assertNotIn('杠铃卧推', json.dumps(fitted, ensure_ascii=False))
+        self.assertEqual(svc.get_active_program(), self.program)
+
     def test_default_requires_confirmation_and_exact_apply_then_undo(self):
         session, job_id = self.train(rpe=9)
         plan = candidate()
@@ -737,6 +880,52 @@ class ReviewApiTests(unittest.TestCase):
         self.assertEqual(self.call('PUT', '/coach/review/settings', json={'enabled': 1, 'auto_apply': False}).status_code, 422)
         self.assertNotIn('snapshot', mine.text)
         self.assertNotIn('input_hash', mine.text)
+
+    def test_working_load_confirmation_updates_fixed_plan_and_next_week_only(self):
+        week = svc.get_active_program()['days']
+        for i in (0, 4):
+            week[i]['exercises'][0].update(weight=5, reps='8-10')
+        week[2]['exercises'].append(dict(week[0]['exercises'][0], reps='12'))
+        before = svc.set_program('固定计划', '', week)
+        svc.save_day_plan('2026-10-30', week[4])
+        self.call('PUT', '/coach/review/settings', json={'enabled': True, 'auto_apply': True})
+        session = self.call('POST', '/today/start').json()
+        ex = session['exercises'][0]
+        for weight in (30, 32.5, 30):
+            logged = self.call('POST', f"/exercises/{ex['id']}/sets", json={'weight': weight, 'reps': 8})
+            self.assertEqual(logged.status_code, 200)
+        script = Script(reply('keep'))
+        with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(ai, '_complete', script):
+            done = self.call('POST', f"/sessions/{session['id']}/finish")
+        self.assertEqual(done.status_code, 200)
+        report_url = f"/sessions/{session['id']}/report"
+        report = self.call('GET', report_url).json()
+        self.assertEqual(report['review']['decision'], 'confirmation_required')
+        self.assertTrue(report['review']['can_apply'])
+        self.assertEqual(len(script.calls), 1)
+        self.assertEqual(json.loads(script.calls[0]['input'][1]['content'])['weight_gaps'][0]['working_weight'], 30)
+        self.assertIn('5kg', report['content'])
+        self.assertIn('30kg', report['content'])
+        self.assertIn('确认', report['content'])
+        self.assertEqual(len(report['review']['changes']), 2)
+        self.assertEqual(svc.get_active_program(), before)
+        job = f"/coach/review/{report['review']['id']}"
+        self.assertEqual(self.call('POST', job + '/apply', user='bob').status_code, 404)
+        self.assertEqual(self.call('POST', job + '/apply').json()['latest']['decision'], 'adjusted')
+        self.assertEqual(self.call('POST', job + '/apply').status_code, 409)
+        self.assertEqual(self.call('GET', report_url).json()['review']['decision'], 'adjusted')
+        self.assertNotIn('待确认', self.call('GET', report_url).json()['content'])
+        for i in (0, 4):
+            self.assertEqual(self.call('GET', f'/program/days/{i}').json()['day']['exercises'][0]['weight'], 30)
+        self.assertEqual(svc.get_active_program()['days'][2]['exercises'][1]['weight'], 5)
+        for day, expected in [('2026-10-26', 5), ('2026-10-30', 5), ('2026-11-02', 30)]:
+            self.assertEqual(self.call('GET', f'/days/{day}/plan').json()['day']['exercises'][0]['weight'], expected)
+        with on('2026-11-02'):
+            started = ai.plan_today()
+        self.assertEqual(started['exercises'][0]['target_weight'], 30)
+        self.assertEqual(self.call('POST', job + '/undo').json()['latest']['decision'], 'undone')
+        self.assertEqual(svc.get_active_program(), before)
+        self.assertEqual(svc.get_session(started['id'])['exercises'][0]['target_weight'], 30)
 
     def test_finish_returns_brief_with_real_confirmation_and_undo_receipts(self):
         with on('2026-10-26'):

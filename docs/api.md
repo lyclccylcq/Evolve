@@ -181,6 +181,8 @@ HTTP 200 时仍检查 `execution_status`、`actions[].reason_code`、`changed` �
 
 训练报告 content 显示教练对表现的判断和一个小建议。会参考目标、实际组次、同负荷历史和用力程度。只列动作的模型回复会替换为基于记录的点评。详情、采用依据和实际变更状态分别在 details 和 review 中。旧式简报在读取时收短，保留原始内容。生成失败时仍可展示记录推导的建议，status 保持 failed 以便重试。
 
+固定计划的工作重量明显偏低时，训练报告和 `POST /api/coach/review` 沿用[复核与确认流程](verification/coach-plan-review.md)。`confirmation_required` 仅代表建议，`can_apply` 为真时可确认。以确认后的 `adjusted` 回执为准。`GET /api/days/{day}/plan` 对今天和将来沿用周模板的日期展示已生效的下次目标。单日覆盖、已有训练的快照和固定星期的模板编辑各自保留原有优先级。
+
 ## 照片估算与确认边界
 
 估算返回食物名称、参考克数和每 100g 营养，客户端先供用户修正，再计算当前份量合计。确认接口要求 `date` 与 `request_id`；同账号内相同操作标识和相同内容的重试返回原记录。复用标识却更改内容，或删除后重放原操作，会返回冲突。

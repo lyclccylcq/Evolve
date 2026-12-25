@@ -45,9 +45,10 @@ def _session(row, exercises):
 
 def capture(conn, source_id=0, feedback=None):
     row = conn.execute('SELECT * FROM program WHERE active=1 ORDER BY id DESC LIMIT 1').fetchone()
-    program = None
+    program, fixed_week = None, False
     if row:
         program = facts.weekly_view({**dict(row), 'days': json.loads(row['days'])})
+        fixed_week = not program.get('legacy_cycle')
         program = {k: program[k] for k in ('id', 'name', 'description', 'days')}
     rows = conn.execute("SELECT * FROM session WHERE status='done' ORDER BY date DESC,id DESC LIMIT 12").fetchall()
     ids = [r['id'] for r in rows]
@@ -73,7 +74,7 @@ def capture(conn, source_id=0, feedback=None):
             feedback = []
     profile = profile_store.get_profile(conn)
     gear = profile_store.current_equipment(conn, profile)
-    return {'program': program, 'profile': profile,
+    state = {'program': program, 'profile': profile,
             'body_weight': [dict(r) for r in conn.execute('SELECT date,weight FROM body_weight ORDER BY date DESC LIMIT 14')],
             'equipment': gear or [], 'equipment_known': gear is not None,
             'last_equipment_edit': profile_store.equipment_change(conn),
@@ -81,6 +82,13 @@ def capture(conn, source_id=0, feedback=None):
             'recent': recent, 'session': session, 'feedback': feedback,
             'next_targets': [dict(r) for r in conn.execute("SELECT exercise,template_sig,weight,previous_weight,sources FROM next_target WHERE status='active' ORDER BY id")],
             'policy': policy(conn)}
+    # 报告只看这次训练。单独复核计划时也能从最近的记录找回先前遗漏的重量偏差。
+    if fixed_week and (not source_id or (recent and source_id == recent[0]['id'])):
+        evidence = [(s['date'], details[s['id']]) for s in ([session] if source_id else recent)]
+        gaps = facts.weight_gaps(program, evidence, state['next_targets'])
+        if gaps:
+            state['weight_gaps'] = gaps
+    return state
 
 
 def _event(snapshot):
@@ -175,6 +183,19 @@ LABELS = {'kept': '保持当前计划', 'adjusted': '已调整下次安排', 'co
           'insufficient': '信息不足，暂时保持', 'discarded': '已忽略本次建议', 'undone': '已撤销本次调整'}
 
 
+def _weight_feedback(gaps, decision):
+    gap = next((g for g in gaps if g['working_weight'] is not None), gaps[0])
+    name = gap['exercise'] if len(gap['exercise']) <= 12 else '这个动作'
+    if gap['reason']:
+        return f"{name}有记录明显超过计划。\n{gap['reason']}。"
+    first = f"{name}计划{gap['target_weight']:g}kg，最后{gap['sets']}组最低{gap['working_weight']:g}kg。"
+    tip = {'confirmation_required': '请核对重量，确认后才会改固定计划。',
+           'adjusted': '已按你确认的重量更新固定计划。',
+           'undone': '已撤销这次重量调整。',
+           'discarded': '已忽略建议，固定计划保持原样。'}.get(decision, '请查看计划复核原因。')
+    return first + '\n' + tip
+
+
 def write_report(conn, job, result):
     if job['kind'] != 'report':
         return
@@ -188,7 +209,8 @@ def write_report(conn, job, result):
         if any(s['session_id'] == job['source_id'] for s in json.loads(target['sources'])):
             adopted.append(f"{target['exercise']}下次 {target['weight']:g}kg")
     session = snapshot['session']
-    text = short_feedback(session, result, adopted, snapshot["recent"])
+    text = (_weight_feedback(snapshot['weight_gaps'], result['decision']) if result.get('weight_review')
+            else short_feedback(session, result, adopted, snapshot["recent"]))
     details = []
     for ex in session['exercises']:
         if ex['kind'] in workout.TIMED_KINDS:

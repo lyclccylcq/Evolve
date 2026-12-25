@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0052",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "训练后核对明显偏低的固定计划重量，未来日期展示已生效目标",
+  "objective": "当按固定计划训练的实际工作组明显超过目标，简报和计划复核应明确反馈差距，并能通过已有确认入口修正固定计划。提前查看未来日期应与开始训练采用的目标一致。",
+  "architecture": [
+    "基于 main 58b8522，Codex 直接负责。复用完成训练的组记录、周模板处方签名、复评快照、校验、确认及撤销回执。沿用 Android 和 iOS 接口。",
+    "区分已完成工作重量与日常 progression-v1 微调。明显超重需要用户核对记录和重量口径，服务端不得根据单组峰值或模型文案直接大幅加重。",
+    "对今天和将来沿用周计划的日期解析有效目标。单日自定、历史及已开练记录仍优先。"
+  ],
+  "non_goals": ["不迁移数据库，不读取个人记录或调用真实模型做测试，不调整用户设置、已开始的训练和单独制定的日期，不更改客户端协议。"],
+  "allowed_paths": [
+    "backend/app/coach_review.py", "backend/app/review_queue.py", "backend/app/training_review.py",
+    "backend/app/coach_feedback.py", "backend/app/plan_constraints.py", "backend/app/services.py",
+    "backend/tests/test_coach_review.py", "backend/tests/test_stable_training.py", "backend/tests/test_day_plan.py",
+    "docs/ai/tasks/TASK-0052.json", "docs/verification/coach-plan-review.md", "docs/api.md"
+  ],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {"id":"AC-1","requirement":"计划 5 kg，实际多组 30 kg 完成目标，即便没填 RPE、模型只给泛泛保持建议，也能看到具体差异并确认修正同一固定处方。","verification":"隔离 HTTP 完成、报告、复评、确认、未来预览、新训练及撤销回归，复评用替身。"},
+    {"id":"AC-2","requirement":"仅处理当前仍对应的常规力量处方。单组峰值、未达标、明显吃力、过时记录、临时改动及不可用器材不直接推高计划。","verification":"反例、过期冲突、重复检查、已采用或已撤销回执及单日覆盖测试。"},
+    {"id":"AC-3","requirement":"手动复评可核对最近已完成的记录，不需要重新练一次。保留原加重规则和真实应用状态，避免重复加重。","verification":"用已有记录手动请求复评、重新生成报告和普通进阶规则回归。"},
+    {"id":"AC-4","requirement":"今天及未来日期展示与开始训练一致的已生效目标，周模板编辑仍读基础值，保留历史与自定日期。","verification":"跨周读取、开始训练、历史和单日目标隔离测试。"}
+  ],
+  "checks": [
+    {"id":"CHECK-1","command":"python3 scripts/verify_project.py minimal","required":true},
+    {"id":"CHECK-2","command":"git diff --check","required":true}
+  ],
+  "risks": ["记录口径或单次输入可能异常，幅度明显时必须确认。真实模型和手机交互仍需实机验收。"],
+  "rollback": "恢复本次涉及的后端源码备份并重启，核对健康、认证和接口。保留所有业务数据，计划调整沿用版本化撤销入口。",
+  "review_budget": {"max_diff_bytes": 100000}
+}

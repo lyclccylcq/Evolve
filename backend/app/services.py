@@ -214,8 +214,8 @@ def _read_day_plan(conn, day: str) -> dict:
         program = training_review.weekly_view(_active_program(conn))
         if program:
             template = program["days"][date.fromisoformat(day).weekday()]
-            if day == today() and template.get("exercises"):
-                # 编辑今天时，初始重量应与点「开始」实际采用的下次目标一致。
+            if day >= today() and template.get("exercises"):
+                # 日期已标准化为 ISO 格式。预览沿用周模板的未来训练时，也显示开练会用的重量。
                 template = {**template, "exercises": training_review.prescribe(program, template, conn=conn)}
             plan = _template_day(template)
         else:

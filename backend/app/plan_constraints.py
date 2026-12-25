@@ -380,7 +380,9 @@ def validate(snapshot: dict, proposed: Plan) -> tuple[dict, list[str]]:
                 if ex["kind"] != row[2] and not (ex["kind"] == "warmup" and row[2] == "cardio"):
                     raise ValueError("动作类型与目录不一致")
                 ex["catalog_id"] = key
-            if unavailable(ex, snapshot["equipment"]):
+            # 未配置器材时可以核对原有动作的重量。新增、替换或明确缺少器材的动作仍须通过器材检查。
+            same_move = old and dict(normalized(old), weight=ex["weight"]) == normalized(ex)
+            if unavailable(ex, snapshot["equipment"]) and not (snapshot.get("equipment_known") is False and same_move):
                 raise ValueError("候选计划仍使用不可用器材")
             if ex["kind"] in ("cardio", "warmup") and ex["weight"]:
                 raise ValueError("热身和有氧不应携带力量重量")
@@ -443,6 +445,8 @@ def automatic(snapshot: dict, proposed: dict) -> bool:
                 if a["sets"] != b["sets"] or a["reps"] != b["reps"]:
                     return False
             else:
+                if snapshot.get("equipment_known") is False and unavailable(old, snapshot["equipment"]):
+                    return False  # 器材未确认时只允许用户确认
                 if a['notes'] != b['notes']:
                     return False
                 if b["reps"] != a["reps"] or not a["sets"] - 1 <= b["sets"] <= a["sets"]:

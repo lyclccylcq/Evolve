@@ -288,6 +288,16 @@ class FactsTest(Base):
 
 
 class ProgressionTest(Base):
+    def test_next_week_previews_the_adopted_load_without_rewriting_template_or_date_overrides(self):
+        self.train("2026-10-26")
+        self.train("2026-10-30")
+        with on("2026-10-31"):
+            svc.save_day_plan("2026-11-06", self.program["days"][4])
+            for day, expected in [("2026-10-19", 60), ("2026-10-26", 60), ("2026-11-02", 61.5), ("2026-11-06", 60)]:
+                self.assertEqual(svc.get_day_plan(day)["day"]["exercises"][0]["weight"], expected, day)
+            self.assertEqual(svc.program_slot(svc.get_active_program(), 0)["day"]["exercises"][0]["weight"], 60)
+        self.assertEqual(self.bench(self.start("2026-11-02"))["target_weight"], 61.5)
+
     def test_two_qualifying_sessions_adopt_a_traceable_target(self):
         mon = self.train("2026-10-26")
         fri = self.train("2026-10-30")  # 周一、周五同样的处方
