@@ -27,7 +27,7 @@ RULE_TEXT = ("连续两次按同样的重量完成全部计划组，每组次数
 MAX_RPE = 8
 STEP_KG = 0.25
 INCREASE = 0.025
-WEIGHT_REVIEW_GAP_KG = 10.0  # 工作组比目标重至少 10 kg 时核对，不自动加重
+WEIGHT_REVIEW_GAP_KG = 10.0  # 工作组与目标相差至少 10 kg 时核对，确认后才改重
 
 # 休息日加练、当天已经练过再加练：固定安排，不让 AI 临场编
 LIGHT_SESSION = [
@@ -76,7 +76,8 @@ def weight_gaps(program, sessions, next_targets):
     if not program or not sessions:
         return []
     active = {t["template_sig"]: t["weight"] for t in next_targets}
-    templates = {template_sig(program["id"], ex) for day in program["days"] for ex in day["exercises"]}
+    templates = {template_sig(program["id"], ex): workout.targets(ex)[2]
+                 for day in program["days"] for ex in day["exercises"]}
     gaps, seen = [], set()
     for day, exercises in sessions:
         for ex, sets in exercises:
@@ -88,27 +89,38 @@ def weight_gaps(program, sessions, next_targets):
                     or "辅助" in name or "助力" in name):
                 continue
             goal = ex["target_weight"]
-            threshold = max(goal, active.get(sig, 0)) + WEIGHT_REVIEW_GAP_KG
-            if goal <= 0 or not sets or max(s["weight"] for s in sets) < threshold:
+            if goal <= 0 or not sets:
                 continue
             # 以末尾完整工作组中最轻的一组为准，不用单组最高值或推算重量。允许前面有额外热身组。
             count = max(2, ex["target_sets"])
             work = sets[-count:]
-            reps = _rep_range(ex["target_reps"])
             floor = min(s["weight"] for s in work)
+            current = active.get(sig, templates[sig])
+            upper = max(goal, current) + WEIGHT_REVIEW_GAP_KG
+            lower = min(goal, current) - WEIGHT_REVIEW_GAP_KG
+            # 下调须整组偏轻，热身或最后一组减重不代表整次训练的工作重量。
+            down = floor > 0 and max(s["weight"] for s in work) <= lower
+            if not down and max(s["weight"] for s in sets) < upper:
+                continue
+            reps = _rep_range(ex["target_reps"])
             reason = ""
             if not reps:
                 reason = "需要明确的目标次数"
             elif len(work) < count or any(s["reps"] < reps[0] for s in work):
                 reason = f"还没有 {count} 组都达到目标次数"
-            elif floor < threshold:
+            elif down and floor >= templates[sig]:
+                reason = "工作重量未低于固定计划的基础重量，请先核对进阶目标"
+            elif not down and floor < upper:
                 reason = "不能只按个别较重的组修改计划"
-            elif any(s["rpe"] is not None and s["rpe"] > MAX_RPE for s in work):
+            elif not down and any(s["rpe"] is not None and s["rpe"] > MAX_RPE for s in work):
                 reason = "有组用力程度较高，先核对体感"
             elif not plan_constraints.resolve(ex):
                 reason = "无法核对所需器材，请在固定计划中手动修改"
-            gaps.append(dict(exercise=name, date=day, template_sig=sig, target_weight=goal,
-                             working_weight=floor if not reason else None, sets=len(work), reason=reason))
+            gap = dict(exercise=name, date=day, template_sig=sig, target_weight=goal,
+                       working_weight=floor if not reason else None, sets=len(work), reason=reason)
+            if down:
+                gap["direction"] = "down"
+            gaps.append(gap)
     return gaps
 
 

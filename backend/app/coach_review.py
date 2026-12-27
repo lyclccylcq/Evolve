@@ -18,7 +18,7 @@ from . import clock, db, goals, plan_history, plan_constraints as rules, service
 from .coach_feedback import _focus, short_feedback
 from .review_queue import (
     POLICY_KEY, capture, digest, dumps, enqueue, enqueue_report, policy, queue_plan, queue_report,
-    same_plan, write_report,
+    same_plan, weight_gap_description, write_report,
 )
 
 log = logging.getLogger(__name__)
@@ -109,7 +109,8 @@ attention 最多 28 字。只给一个针对刚才判断、下次能直接试的
 例如「卧推后半程掉得快，开头可能太拼了。」「下次第一组留一两次余力。」要看记录，不照搬示例。
 没记录不等于没做。不能从数字推断动作标准、疼痛或疲劳。没有 session 时只说本次计划变化。
 依据本次目标/实际、RPE、用户当日反馈、近期记录、资料、当前器材和周计划判断是否需要调整。
-weight_gaps 表示实际负重明显超过固定计划。区分稳定完成的工作重量与单组峰值，不能按最高一组推算下次重量。
+weight_gaps 表示实际负重明显偏离固定计划。direction 为 down 时工作组偏轻，其余为偏重。区分工作组、热身和单组峰值。
+下调复核可包含高 RPE，不因用力程度高就忽略差距或另作自动减量。working_weight 为空时不推算新重量。
 若只需核对重量，返回 keep 和 null，由系统按 working_weight 生成待确认的修改。不要再叠加进阶或重写整周。
 若有不适、刻意减量、用户要求保留或记录口径矛盾，返回 insufficient 并在 reason 说明。器材冲突优先解决。
 当前器材和最新场地备注优先于老计划、旧聊天、力量记录。last_equipment_edit 只说明上次勾选变化，removed 已不可用。逐项核对冲突，能替换就给出可用的同类动作。
@@ -142,7 +143,7 @@ def _weight_plan(snapshot):
     for gap in snapshot['weight_gaps']:
         name, weight = gap['exercise'], gap['working_weight']
         if weight is None:
-            reasons.append(f"{name}有记录明显超过计划，但{gap['reason']}。")
+            reasons.append(f"{name}{weight_gap_description(gap)}，但{gap['reason']}。")
             continue
         weights[gap['template_sig']] = weight
         reasons.append(f"{gap['date']} {name}目标 {gap['target_weight']:g}kg，"
@@ -284,6 +285,8 @@ def _complete(job, token, analysis):
             decision, reason, candidate, changes = 'kept', analysis.reason, None, []
             previous = conn.execute('SELECT * FROM coach_plan_version WHERE event_key=?', (job['event_key'],)).fetchone()
             historical = bool(snapshot['session'] and snapshot['recent'] and snapshot['session']['id'] != snapshot['recent'][0]['id'])
+            conflicts = rules.conflicts(snapshot['program'], snapshot['equipment']) if snapshot.get('equipment_known') else []
+            lower_gap = any(g.get('direction') == 'down' for g in snapshot.get('weight_gaps', []))
             if previous:
                 if previous['status'] == 'applied' and same_plan(current['program'], json.loads(previous['after_plan'])):
                     decision, reason = 'adjusted', '本次数据对应的调整已经保存，重复生成不会再次修改。'
@@ -293,11 +296,12 @@ def _complete(job, token, analysis):
                 reason = '这是历史训练的复盘，保持当前计划。'
             elif analysis.decision == 'insufficient' or not snapshot['program']:
                 decision = 'insufficient'
-            elif analysis.plan is not None:
+            # 偏轻的工作组由下方核重流程生成待确认建议。器材冲突仍优先，但不能借此自动改重。
+            elif analysis.plan is not None and (not lower_gap or conflicts):
                 candidate, changes = rules.validate(snapshot, analysis.plan)
                 if changes:
                     decision = 'confirmation_required'
-                    if (snapshot['policy']['enabled'] and snapshot['policy']['auto_apply']
+                    if (not lower_gap and snapshot['policy']['enabled'] and snapshot['policy']['auto_apply']
                             and goals.status(current["profile"], current["strength"]).get("state", "active") == "active"
                             and analysis.decision == 'adjust' and rules.automatic(snapshot, candidate)):
                         if _apply(conn, job, snapshot, candidate, automatic=True):
@@ -307,9 +311,9 @@ def _complete(job, token, analysis):
                 else:
                     reason = '复核后没有需要改变的安排。' + reason
             weight_review = False
-            if snapshot.get('equipment_known') and rules.conflicts(snapshot['program'], snapshot['equipment']) and decision in ('kept', 'insufficient'):
+            if conflicts and decision in ('kept', 'insufficient'):
                 decision = 'insufficient'
-                reason = '发现器材冲突，请先查看并处理：' + '；'.join(rules.conflicts(snapshot['program'], snapshot['equipment']))
+                reason = '发现器材冲突，请先查看并处理：' + '；'.join(conflicts)
             elif not previous and not historical and decision == 'kept' and snapshot.get('weight_gaps'):
                 candidate, changes, reason = _weight_plan(snapshot)
                 weight_review = True
