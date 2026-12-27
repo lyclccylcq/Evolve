@@ -183,13 +183,19 @@ LABELS = {'kept': '保持当前计划', 'adjusted': '已调整下次安排', 'co
           'insufficient': '信息不足，暂时保持', 'discarded': '已忽略本次建议', 'undone': '已撤销本次调整'}
 
 
+def weight_gap_description(gap):
+    return '记录明显低于计划' if gap.get('direction') == 'down' else '有记录明显超过计划'
+
+
 def _weight_feedback(gaps, decision):
     gap = next((g for g in gaps if g['working_weight'] is not None), gaps[0])
     name = gap['exercise'] if len(gap['exercise']) <= 12 else '这个动作'
     if gap['reason']:
-        return f"{name}有记录明显超过计划。\n{gap['reason']}。"
+        return f"{name}{weight_gap_description(gap)}。\n{gap['reason']}。"
     first = f"{name}计划{gap['target_weight']:g}kg，最后{gap['sets']}组最低{gap['working_weight']:g}kg。"
-    tip = {'confirmation_required': '请核对重量，确认后才会改固定计划。',
+    pending = ('请核对重量，确认后才会下调固定计划。' if gap.get('direction') == 'down'
+               else '请核对重量，确认后才会改固定计划。')
+    tip = {'confirmation_required': pending,
            'adjusted': '已按你确认的重量更新固定计划。',
            'undone': '已撤销这次重量调整。',
            'discarded': '已忽略建议，固定计划保持原样。'}.get(decision, '请查看计划复核原因。')

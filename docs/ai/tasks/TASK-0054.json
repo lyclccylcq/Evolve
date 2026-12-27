@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0054",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "工作组比计划轻至少 10 kg 时复核并经用户确认下调固定计划",
+  "objective": "计划 100 kg、实际用 80 kg 做完工作组时，训练简报和手动复核都能给出 80 kg 建议，确认前固定计划不变。",
+  "architecture": [
+    "基于 main 0bbfe8d，Codex 直接实现。复用 weight_gaps、复评快照、周模板处方签名、版本校验、用户确认和撤销。",
+    "下调按末尾完整负重工作组核对，保留目标次数和器材检查。同一差距不能走小幅自动调整绕过确认。按项目小版本 minimal 验证。"
+  ],
+  "non_goals": ["不迁移数据，不改客户端、普通进阶、用户设置或历史记录。不在本次发布中实施 Agent 设计讨论。"],
+  "allowed_paths": ["backend/app/coach_review.py","backend/app/review_queue.py","backend/app/training_review.py","backend/tests/test_coach_review.py","docs/ai/tasks/TASK-0054.json","docs/api.md","docs/verification/coach-plan-review.md"],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {"id":"AC-1","requirement":"实际工作组比计划低恰好 10 kg 即复核，差 9.75 kg 不触发。不能因单组偏轻、无负重或记录不足下调固定计划。","verification":"隔离测试覆盖临界值、热身、组数和次数不足、零重量、已生效目标及上调回归。"},
+    {"id":"AC-2","requirement":"训练简报与手动复核可确认真实工作重量。即使开启自动调整且模型建议小幅降重，也不能替用户确认。","verification":"模拟高 RPE、未填 RPE、保持和自动调整提议，检查确认前后、忽略、过期及撤销回执。"},
+    {"id":"AC-3","requirement":"确认后只改之后沿用相同固定处方的训练。原训练和单日安排保持原样。","verification":"合成 HTTP 训练、报告、预览下周、确认与撤销，校验历史和自定日期。"}
+  ],
+  "checks": [
+    {"id":"CHECK-1","command":"python3 scripts/verify_project.py minimal","required":true},
+    {"id":"CHECK-2","command":"git diff --check","required":true}
+  ],
+  "risks": ["用户可能有意减量或用不同单位记录，保留教练说明信息不足和用户拒绝入口。真实模型和手机交互待验收。"],
+  "rollback": "恢复本次涉及的后端源码备份并重启，核对摘要、健康、认证和接口。保留业务数据，已确认计划可按版本撤销。",
+  "review_budget": {"max_diff_bytes": 100000}
+}
