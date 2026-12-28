@@ -13,7 +13,7 @@ from time import monotonic
 
 from . import (
     agent_execution as agent, ai_config, ai_protocol, clock, coach_actions, coach_review, db, equipment, goals, muscles, plan_history,
-    plan_constraints as rules, profile_store, services as svc, stats, training_review as review,
+    plan_constraints as rules, profile_store, services as svc, stats, training_review as review, weight_followup,
 )
 from .coach_actions import (
     MUTATING_SCHEMAS, MUTATING_TOOLS, READ_ONLY_TOOLS, TOOLS, TOOLS_BY_NAME,
@@ -159,6 +159,9 @@ def build_context(thread: str, *, state=None) -> str:
         if targets:
             lines.append("## 下次目标（服务端按固定规则、根据实际记录采用；开始训练时自动用这个重量，不要自己另算）\n"
                          + targets)
+        if followups := weight_followup.coach_context():
+            lines.append("## 已确认的固定计划改重与首次跟进\n只说明当时依据和结果，待复核不代表已达标。"
+                         "最新处方和已生效进阶优先。用户解释表现时先回应原因，未经明确要求不要再改计划。\n" + followups)
     else:
         lines.append("## 训练计划\n暂无周计划。可用 set_day_plan 单独安排某一天，明确要求制定一周计划时再用 set_program。")
 

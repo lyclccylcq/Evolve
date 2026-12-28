@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import (
     ai, ai_config, ai_dispatcher, chat_store, clock, coach_review, equipment, leaderboard, personal, plan_history,
-    services as svc, stats, training, training_review as review,
+    services as svc, stats, training, training_review as review, weight_followup,
 )
 
 router = APIRouter()
@@ -276,7 +276,9 @@ def _report_view(session_id: int) -> dict:
     elif report["status"] == "pending" and report["created_at"] < _minutes_ago(5):
         report["status"] = "failed"
     if report["status"] == "failed":
-        report["content"] = coach_review.short_feedback(svc.get_session(session_id), {}, [])
+        checks = report.get("review", {}).get("weight_followups")
+        report["content"] = (weight_followup.feedback(checks) if checks
+                             else coach_review.short_feedback(svc.get_session(session_id), {}, []))
     return report
 
 

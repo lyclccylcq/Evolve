@@ -6,7 +6,7 @@ import hashlib
 import json
 import time
 
-from . import clock, db, profile_store, session_reader, training_review as facts, workout
+from . import clock, db, profile_store, session_reader, training_review as facts, weight_followup, workout
 from .coach_feedback import short_feedback
 
 POLICY_KEY = 'coach_review_policy'
@@ -88,6 +88,11 @@ def capture(conn, source_id=0, feedback=None):
         gaps = facts.weight_gaps(program, evidence, state['next_targets'])
         if gaps:
             state['weight_gaps'] = gaps
+    # 手动和后台复评若依据同一次训练，也应看到相同的跟进结论。
+    if fixed_week and recent:
+        checks = weight_followup.for_session(conn, session or recent[0])
+        if checks:
+            state['weight_followups'] = checks
     return state
 
 
@@ -145,6 +150,7 @@ def queue_report(conn, session_id, trigger='training', manual=False, force=False
     row = conn.execute('SELECT status FROM session WHERE id=?', (session_id,)).fetchone()
     if not row or row['status'] != 'done':
         return None
+    weight_followup.observe(conn, session_id)
     return enqueue(conn, 'report', session_id, trigger, manual=manual, force=force)
 
 
@@ -215,9 +221,22 @@ def write_report(conn, job, result):
         if any(s['session_id'] == job['source_id'] for s in json.loads(target['sources'])):
             adopted.append(f"{target['exercise']}下次 {target['weight']:g}kg")
     session = snapshot['session']
-    text = (_weight_feedback(snapshot['weight_gaps'], result['decision']) if result.get('weight_review')
-            else short_feedback(session, result, adopted, snapshot["recent"]))
     details = []
+    checks = snapshot.get('weight_followups', [])
+    lines = []
+    if checks:
+        guide = result['decision'] == 'kept' and not result.get('weight_review') and not adopted
+        lines.append(weight_followup.feedback(checks, guide=guide))
+        details += ['**上次改重的效果**', weight_followup.feedback(checks), '']
+    if result.get('weight_review'):
+        lines.append(_weight_feedback(snapshot['weight_gaps'], result['decision']))
+    elif not checks:
+        lines.append(short_feedback(session, result, adopted, snapshot["recent"]))
+    elif adopted:
+        lines.append('，'.join(adopted) + '。')
+    if result.get('followup_started') and result['decision'] == 'adjusted':
+        lines.append('下次按同样安排练完，我会核对新重量的完成情况。')
+    text = '\n'.join(lines)
     for ex in session['exercises']:
         if ex['kind'] in workout.TIMED_KINDS:
             actual = f"{sum(s['reps'] for s in ex['sets'])} 分钟" if ex['sets'] else '未记录'

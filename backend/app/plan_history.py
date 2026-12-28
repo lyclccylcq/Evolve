@@ -7,7 +7,7 @@ import json
 import secrets
 import time
 
-from . import clock, db, plan_constraints as rules, profile_store, training_review
+from . import clock, db, plan_constraints as rules, profile_store, training_review, weight_followup
 
 KEEP = 10
 PLAN_TOOLS = {"set_program", "update_program_day", "set_day_plan"}
@@ -35,6 +35,8 @@ def _record(conn, before, source, review_id=None):
     changed = {key: value for key, value in before.items() if after[key] != value}
     if not changed:
         return
+    if "week" in changed:
+        weight_followup.retire_changed(conn, after["week"])
     expected = _digest({key: after[key] for key in changed})
     conn.execute("INSERT INTO plan_snapshot(revision,created_at,source,previous,expected,review_id) "
                  "VALUES(?,?,?,?,?,?)", (secrets.token_hex(32), clock.stamp(), source, _json(changed), expected, review_id))
@@ -159,6 +161,7 @@ def restore(conn, row):
             if saved.rowcount != 1:
                 raise db.Conflict("原周计划已不存在，本次未回退")
         training_review.invalidate_stale_targets()
+        weight_followup.retire_changed(conn, program)
     for key, value in before.items():
         if key == "week":
             continue

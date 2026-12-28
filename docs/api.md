@@ -183,6 +183,8 @@ HTTP 200 时仍检查 `execution_status`、`actions[].reason_code`、`changed` �
 
 实际工作组比固定计划目标高或低至少 10 kg 时，训练报告和 `POST /api/coach/review` 沿用[复核与确认流程](verification/coach-plan-review.md)。`confirmation_required` 仅代表建议，`can_apply` 为真时可确认。以确认后的 `adjusted` 回执为准。`GET /api/days/{day}/plan` 对今天和将来沿用周模板的日期展示已生效的下次目标。单日覆盖、已有训练的快照和固定星期的模板编辑各自保留原有优先级。
 
+用户在计划复核里确认固定处方的重量变化后，下次相同安排有组记录并完成训练时，`GET /api/sessions/{session_id}/report` 的 `content` 和 `details` 自动对照新目标。复核对象的 `weight_followups` 数组包含动作、确认日期、原重量、新目标、组次、复核日期、达标组数、最低工作重量和最高 RPE。没有匹配时为空数组，旧服务可能缺省该字段。结果 `met` 表示达标，`hard` 表示达标但用力程度高，`below` 表示未全部达标，`incomplete` 表示证据不足。跟进结果不授权改动计划。
+
 ## 照片估算与确认边界
 
 估算返回食物名称、参考克数和每 100g 营养，客户端先供用户修正，再计算当前份量合计。确认接口要求 `date` 与 `request_id`；同账号内相同操作标识和相同内容的重试返回原记录。复用标识却更改内容，或删除后重放原操作，会返回冲突。
