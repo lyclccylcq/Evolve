@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 
-from . import clock, db, goals, plan_history, plan_constraints as rules, services as svc, training_review as facts
+from . import clock, db, goals, plan_history, plan_constraints as rules, services as svc, training_review as facts, weight_followup
 from .coach_feedback import _focus, short_feedback
 from .review_queue import (
     POLICY_KEY, capture, digest, dumps, enqueue, enqueue_report, policy, queue_plan, queue_report,
@@ -56,10 +56,14 @@ def job_view(conn, row):
         is_current = digest(current) == row['input_hash']
     except svc.NotFound:
         current, is_current = {'program': None}, False
+    reason = result.get('reason', '')
+    checks = snapshot.get('weight_followups', []) if row['status'] == 'ready' else current.get('weight_followups', [])
+    if checks and row['status'] == 'ready':
+        reason = weight_followup.feedback(checks) + '\n' + reason
     return {'id': row['id'], 'status': row['status'], 'trigger': row['trigger'],
             'session_id': row['source_id'] or None, 'attempts': row['attempts'],
             'created_at': row['created_at'], 'error': row['error'],
-            'decision': result.get('decision', ''), 'reason': result.get('reason', ''),
+            'decision': result.get('decision', ''), 'reason': reason, 'weight_followups': checks,
             'summary': result.get('summary', ''), 'attention': result.get('attention', ''),
             'changes': result.get('changes', []), 'is_current': is_current,
             'can_apply': is_current and row['status'] == 'ready' and result.get('decision') == 'confirmation_required',
@@ -109,6 +113,9 @@ attention 最多 28 字。只给一个针对刚才判断、下次能直接试的
 例如「卧推后半程掉得快，开头可能太拼了。」「下次第一组留一两次余力。」要看记录，不照搬示例。
 没记录不等于没做。不能从数字推断动作标准、疼痛或疲劳。没有 session 时只说本次计划变化。
 依据本次目标/实际、RPE、用户当日反馈、近期记录、资料、当前器材和周计划判断是否需要调整。
+weight_followups 是用户确认固定计划改重后，首次按新安排训练的工作组核对结果。优先复核它，reason 解释下一步，避免重复数字。
+met 表示各组达到新目标，hard 表示达标但有组 RPE 偏高，below 表示未全部达标，incomplete 表示记录不足，不能判定失败。
+结合备注和反馈判断是否暂时减量。不得因单次达标叠加进阶，不要根据记录缺失推断能力下降。新的改动仍需用户确认。
 weight_gaps 表示实际负重明显偏离固定计划。direction 为 down 时工作组偏轻，其余为偏重。区分工作组、热身和单组峰值。
 下调复核可包含高 RPE，不因用力程度高就忽略差距或另作自动减量。working_weight 为空时不推算新重量。
 若只需核对重量，返回 keep 和 null，由系统按 working_weight 生成待确认的修改。不要再叠加进阶或重写整周。
@@ -259,9 +266,8 @@ def _apply(conn, job, snapshot, candidate, automatic=False):
     after = candidate | {'id': before['id']}
     with plan_history.review(conn, job['id']):
         _store_plan(conn, before['id'], after)
-    conn.execute('INSERT INTO coach_plan_version(job_id,event_key,evidence_key,program_id,before_plan,after_plan,created_at) VALUES (?,?,?,?,?,?,?)',
-                 (job['id'], job['event_key'], evidence_key, before['id'], dumps(before), dumps(after), clock.stamp()))
-    return True
+    return conn.execute('INSERT INTO coach_plan_version(job_id,event_key,evidence_key,program_id,before_plan,after_plan,created_at) VALUES (?,?,?,?,?,?,?)',
+                        (job['id'], job['event_key'], evidence_key, before['id'], dumps(before), dumps(after), clock.stamp())).lastrowid
 
 
 def _complete(job, token, analysis):
@@ -287,6 +293,8 @@ def _complete(job, token, analysis):
             historical = bool(snapshot['session'] and snapshot['recent'] and snapshot['session']['id'] != snapshot['recent'][0]['id'])
             conflicts = rules.conflicts(snapshot['program'], snapshot['equipment']) if snapshot.get('equipment_known') else []
             lower_gap = any(g.get('direction') == 'down' for g in snapshot.get('weight_gaps', []))
+            following = bool(snapshot.get('weight_followups'))
+            prefer_weights = lower_gap or (following and bool(snapshot.get('weight_gaps')))
             if previous:
                 if previous['status'] == 'applied' and same_plan(current['program'], json.loads(previous['after_plan'])):
                     decision, reason = 'adjusted', '本次数据对应的调整已经保存，重复生成不会再次修改。'
@@ -296,12 +304,12 @@ def _complete(job, token, analysis):
                 reason = '这是历史训练的复盘，保持当前计划。'
             elif analysis.decision == 'insufficient' or not snapshot['program']:
                 decision = 'insufficient'
-            # 偏轻的工作组由下方核重流程生成待确认建议。器材冲突仍优先，但不能借此自动改重。
-            elif analysis.plan is not None and (not lower_gap or conflicts):
+            # 偏轻或跟进时再次出现偏差，优先按工作组核重。器材冲突仍优先处理，但须确认。
+            elif analysis.plan is not None and (not prefer_weights or conflicts):
                 candidate, changes = rules.validate(snapshot, analysis.plan)
                 if changes:
                     decision = 'confirmation_required'
-                    if (not lower_gap and snapshot['policy']['enabled'] and snapshot['policy']['auto_apply']
+                    if (not lower_gap and not following and snapshot['policy']['enabled'] and snapshot['policy']['auto_apply']
                             and goals.status(current["profile"], current["strength"]).get("state", "active") == "active"
                             and analysis.decision == 'adjust' and rules.automatic(snapshot, candidate)):
                         if _apply(conn, job, snapshot, candidate, automatic=True):
@@ -439,6 +447,7 @@ def act(job_id, action):
             # Restore only a plan still compatible with the current user's constraints.
             rules.validate(current, _as_plan(previous))
             _store_plan(conn, version['program_id'], previous)
+            weight_followup.retire_changed(conn, previous)
             original = _row(conn, version['job_id'])
             if json.loads(original['result']).get('weight_review'):
                 facts.restore_weight_targets(conn, json.loads(original['snapshot']))
@@ -460,9 +469,13 @@ def act(job_id, action):
                         raise svc.Conflict('目标重量已变化，请重新复评')
                 else:
                     checked, _ = rules.validate(current, rules.Plan.model_validate(result['candidate']))
-                if not _apply(conn, job, current, checked):
+                version_id = _apply(conn, job, current, checked)
+                if not version_id:
                     raise svc.Conflict('本次数据对应的调整已处理')
                 result.update(decision='adjusted', reason='已按你确认的建议保存，之后新建的训练生效。')
+                if weight_followup.remember(conn, version_id, current, checked, result.get('weight_review')):
+                    result['followup_started'] = True
+                    result['reason'] += '下次按同样安排练完，我会核对新重量的完成情况。'
             elif action == 'discard':
                 result.update(decision='discarded', reason='保持现有计划，不采用这项建议。')
             else:
@@ -474,7 +487,8 @@ def act(job_id, action):
                 other = json.loads(related['result'])
                 if action != 'undo' and (not other.get('weight_review') or other['candidate'] != result['candidate']):
                     continue
-                other.update(decision=result['decision'], reason=result['reason'])
+                other.update(decision=result['decision'], reason=result['reason'],
+                             followup_started=result.get('followup_started', False))
                 conn.execute('UPDATE coach_job SET result=? WHERE id=?', (dumps(other), related['id']))
                 write_report(conn, related, other)
         conn.execute('UPDATE coach_job SET result=? WHERE id=?', (dumps(result), job_id))

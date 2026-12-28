@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0055",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "教练记住已确认的固定计划改重，在下一次同处方训练后验证效果",
+  "objective": "用户确认上调或下调后，教练记得重量、组次和调整依据。下次按同一固定安排训练结束时，简报主动对照目标给出结论，用户无需再发起对话。",
+  "architecture": [
+    "基于 main c739646。Codex 直接实现。每账号 SQLite 增量建表，跟进与已确认的 coach_plan_version 同事务保存。按调整后的处方签名匹配，训练完成或更正时登记工作组证据。",
+    "复用已有复评、训练简报及对话上下文，沿用原有确认、忽略和撤销。跟进不增加模型请求，不授权写入。按项目小版本 minimal 运行语法、后端冒烟及相关合成测试。"
+  ],
+  "non_goals": ["不做全量聊天记忆、系统推送或跨目标自动规划，不重放旧确认，不改日常进阶、客户端或历史训练。"],
+  "allowed_paths": ["backend/app/ai.py","backend/app/coach_review.py","backend/app/db.py","backend/app/plan_history.py","backend/app/review_queue.py","backend/app/training_api.py","backend/app/weight_followup.py","backend/tests/test_coach_review.py","backend/tests/test_weight_followup.py","docs/ai/tasks/TASK-0055.json","docs/api.md","docs/verification/coach-plan-review.md"],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {"id":"AC-1","requirement":"仅已确认且保存成功的固定计划改重建立决策记录，相同处方只跟进一次，上调与下调均支持。","verification":"隔离测试覆盖手动和报告确认、跨星期、多个动作、回滚、忽略、已撤销和未确认。"},
+    {"id":"AC-2","requirement":"下一次同处方有记录的训练完成时，简报和教练上下文主动核对新目标及实际表现。其他动作、旧训练、已改目标和单日安排不消耗机会。","verification":"合成模型和 HTTP 测试核对模型输入、输出简报、报告详情、调用次数、缺记录和真实组次。"},
+    {"id":"AC-3","requirement":"补记及重生成不重复跟进，提示达标、吃力、未达标或证据不全，新的明显差距仍走一次确认。","verification":"回放修正、失败重试、重复事件、再次改重和普通进阶，核验未授权写入为零。"},
+    {"id":"AC-4","requirement":"替换计划、撤销或删除关联证据后旧跟进失效，账号间互不影响。","verification":"检查新旧库初始化、训练删除、重置、处方替换及模拟多账号。"}
+  ],
+  "checks": [
+    {"id":"CHECK-1","command":"python3 scripts/verify_project.py minimal","required":true},
+    {"id":"CHECK-2","command":"git diff --check","required":true}
+  ],
+  "risks": ["工作组按末尾计划组数估计，用户可查看实际记录并补记。真实模型措辞、手机展示待实机验收。"],
+  "rollback": "备份并恢复涉及的后端文件，回退新增模块，重启并核验健康和认证。附加表保留，旧代码忽略，不回写或移除业务数据。",
+  "review_budget": {"max_diff_bytes": 100000}
+}

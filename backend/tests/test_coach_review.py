@@ -991,7 +991,8 @@ class ReviewApiTests(unittest.TestCase):
         self.patches = [mock.patch.object(users, 'USERS_FILE', write_users_file()),
                         mock.patch.object(users, 'USERS_DIR', self.folder), mock.patch.object(users, '_cache', (-1.0, {}))]
         original_bind = clock.bind
-        self.patches.append(mock.patch.object(clock, 'bind', side_effect=lambda zone: original_bind(zone, clock.parse_instant('2026-10-26T10:00:00+08:00'))))
+        self.business_day = '2026-10-26'
+        self.patches.append(mock.patch.object(clock, 'bind', side_effect=lambda zone: original_bind(zone, clock.parse_instant(self.business_day + 'T10:00:00+08:00'))))
         for patch in self.patches:
             patch.start(); self.addCleanup(patch.stop)
         self.client = TestClient(main.app)
@@ -1068,6 +1069,48 @@ class ReviewApiTests(unittest.TestCase):
         self.assertEqual(self.call('POST', job + '/undo').json()['latest']['decision'], 'undone')
         self.assertEqual(svc.get_active_program(), before)
         self.assertEqual(svc.get_session(started['id'])['exercises'][0]['target_weight'], actual)
+
+    def test_next_workout_reviews_100_to_80_once_even_if_model_temporarily_unavailable(self):
+        week = svc.get_active_program()['days']
+        for i in (0, 4):
+            week[i]['exercises'][0].update(weight=100, reps='8-10')
+        svc.set_program('固定计划', '', week)
+
+        def train():
+            session = self.call('POST', '/today/start').json()
+            ex = session['exercises'][0]
+            for _ in range(3):
+                result = self.call('POST', f"/exercises/{ex['id']}/sets", json={'weight': 80, 'reps': 8})
+                self.assertEqual(result.status_code, 200)
+            with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(ai, '_complete', Script(reply())) as script:
+                self.assertEqual(self.call('POST', f"/sessions/{session['id']}/finish").status_code, 200)
+            self.assertEqual(len(script.calls), 1)
+            return f"/sessions/{session['id']}/report"
+
+        first = self.call('GET', train()).json()
+        applied = self.call('POST', f"/coach/review/{first['review']['id']}/apply")
+        self.assertIn('下次', applied.json()['latest']['reason'])
+        self.business_day = '2026-10-30'
+        path = train()
+        report = self.call('GET', path).json()
+        self.assertEqual(report['status'], 'ready')
+        self.assertIn('100kg调到80kg', report['content'])
+        self.assertIn('达标', report['content'])
+        [check] = report['review']['weight_followups']
+        self.assertEqual((check['target_reps'], check['met_sets']), ('8-10', 3))
+        self.assertEqual(self.call('GET', path, user='bob').status_code, 404)
+        job = cr.enqueue_report(report['session_id'], manual=True, force=True)
+        with mock.patch.object(ai, '_complete', side_effect=ai.QuotaExceeded('synthetic quota')):
+            cr.run_one(job, include_delayed=True)
+        failed = self.call('GET', path).json()
+        self.assertEqual(failed['status'], 'failed')
+        self.assertIn('100kg调到80kg', failed['content'])
+        self.assertIn('达标', failed['content'])
+        with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(ai, '_complete', Script(reply())):
+            self.call('POST', path, params={'force': True})
+        retried = self.call('GET', path).json()
+        self.assertEqual(retried['status'], 'ready')
+        self.assertEqual(retried['content'], report['content'])
 
     def test_finish_returns_brief_with_real_confirmation_and_undo_receipts(self):
         with on('2026-10-26'):

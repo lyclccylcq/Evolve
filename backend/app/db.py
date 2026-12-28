@@ -326,6 +326,22 @@ CREATE TABLE IF NOT EXISTS coach_plan_version (
  created_at TEXT NOT NULL,
  undone_at TEXT
 );
+-- 每次确认的相同处方只有一条跟进。训练、版本或账号证据删除时一并清除。
+CREATE TABLE IF NOT EXISTS coach_weight_followup (
+ version_id INTEGER NOT NULL REFERENCES coach_plan_version(id) ON DELETE CASCADE,
+ template_sig TEXT NOT NULL,
+ decision TEXT NOT NULL,
+ after_session_id INTEGER NOT NULL,
+ source_id INTEGER REFERENCES session(id) ON DELETE CASCADE,
+ source_revision TEXT,
+ session_id INTEGER REFERENCES session(id) ON DELETE CASCADE,
+ revision TEXT,
+ observation TEXT,
+ state TEXT NOT NULL DEFAULT 'waiting',
+ PRIMARY KEY(version_id,template_sig)
+);
+CREATE INDEX IF NOT EXISTS idx_weight_followup_session ON coach_weight_followup(session_id);
+CREATE INDEX IF NOT EXISTS idx_weight_followup_state ON coach_weight_followup(state);
 CREATE TABLE IF NOT EXISTS coach_usage (
  date TEXT PRIMARY KEY,
  calls INTEGER NOT NULL DEFAULT 0
