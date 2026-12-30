@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import Script, ai, db, fresh_db, make_program, svc
 from test_stable_training import on
-from test_coach_review import candidate, reply
+from test_coach_review import candidate, default_reply, reply, vote
 from app import coach_review as cr, equipment, training_review as facts
 
 
@@ -35,7 +35,7 @@ class WeightFollowupTests(unittest.TestCase):
             return sid, cr.enqueue_report(sid)
 
     def run_review(self, job, output=None):
-        script = Script(output or reply())
+        script = Script(output or default_reply(job))
         with db.connect() as conn:
             day = conn.execute("SELECT MAX(date) FROM session WHERE status='done'").fetchone()[0]
         with on(day, 13), mock.patch.object(ai, '_complete', script):
@@ -77,7 +77,7 @@ class WeightFollowupTests(unittest.TestCase):
         self.assertIn('达标', cr.view(next_job)['latest']['reason'])
         self.assertIn('达标', ai.build_context('coach'))
         self.assertEqual(cr.enqueue_report(sid), next_job)
-        with mock.patch.object(ai, '_complete', Script(reply())):
+        with mock.patch.object(ai, '_complete', Script(default_reply(next_job))):
             self.assertEqual(cr.generate_report(sid, force=True), report['content'])
         _, later = self.train('2026-11-02', [40] * 3, rpe=7)
         self.assertNotIn('weight_followups', self.run_review(later))
@@ -95,13 +95,13 @@ class WeightFollowupTests(unittest.TestCase):
         sid, job = self.train('2026-10-30', [20, 80, 80, 80], (4, 8, 8, 9), 9)
         plan = candidate()
         plan['days'][0]['exercises'][0]['weight'] = 76
-        [check] = self.run_review(job, reply('adjust', plan))['weight_followups']
+        [check] = self.run_review(job, reply('adjust', plan, reviews=[vote()]))['weight_followups']
         self.assertEqual((check['minimum_weight'], check['outcome'], check['met_sets']), (80, 'hard', 3))
         self.assertIn('RPE', svc.get_report(sid)['content'])
         self.assertTrue(cr.view(job)['latest']['can_apply'])
         self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 80)
         another = cr.request_review()['latest']['id']
-        self.run_review(another, reply('adjust', plan))
+        self.run_review(another, reply('adjust', plan, reviews=[vote()]))
         self.assertTrue(cr.view(another)['latest']['can_apply'])
         cr.act(job, 'discard')
         self.assertIn('达标', svc.get_report(sid)['content'])
@@ -116,7 +116,8 @@ class WeightFollowupTests(unittest.TestCase):
         svc.log_set(ex['id'], 80, 7)
         svc.log_set(ex['id'], 80, 6)
         facts.sync_session(sid)
-        [check] = self.run_review(cr.enqueue_report(sid))['weight_followups']
+        opinion = vote('insufficient', reason='末组次数下降，是否因为做起来吃力？')
+        [check] = self.run_review(cr.enqueue_report(sid), reply(reviews=[opinion]))['weight_followups']
         self.assertEqual((check['outcome'], check['met_sets']), ('below', 1))
         self.assertIn('吃力', svc.get_report(sid)['content'])
         for item in svc.get_session(sid)['exercises'][0]['sets'][1:]:
@@ -128,6 +129,28 @@ class WeightFollowupTests(unittest.TestCase):
         self.assertNotIn('吃力', svc.get_report(sid)['content'])
         with db.connect() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM coach_weight_followup").fetchone()[0], 1)
+
+    def test_model_can_keep_new_target_despite_a_new_gap(self):
+        self.confirm(80)
+        sid, job = self.train('2026-10-30', [70] * 3)
+        opinion = vote('keep', reason='这是临时减量日，新目标仍然合适。')
+        payload = self.run_review(job, reply(reviews=[opinion]))
+        self.assertEqual(payload['weight_followups'][0]['met_sets'], 0)
+        self.assertEqual(payload['weight_gaps'][0]['working_weight'], 70)
+        self.assertIn(opinion['reason'], svc.get_report(sid)['content'])
+        self.assertFalse(cr.view(job)['latest']['can_apply'])
+        self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 80)
+
+    def test_followup_plan_must_agree_with_the_explicit_weight_opinion(self):
+        self.confirm(80)
+        sid, job = self.train('2026-10-30', [80] * 3, rpe=9)
+        plan = candidate()
+        plan['days'][0]['exercises'][0]['weight'] = 76
+        with mock.patch.object(ai, '_complete', Script(reply('adjust', plan, reviews=[vote('keep')]))):
+            self.assertTrue(cr.run_one(job, include_delayed=True))
+        self.assertEqual(svc.get_report(sid)['status'], 'pending')
+        self.assertFalse(cr.view(job)['latest']['can_apply'])
+        self.assertEqual(svc.get_active_program()['days'][0]['exercises'][0]['weight'], 80)
 
     def test_next_gap_has_one_confirmation_and_starts_a_new_followup(self):
         self.confirm(80)
@@ -238,7 +261,7 @@ class WeightFollowupTests(unittest.TestCase):
         sid, followup = self.train('2026-10-30', [40] * 3)
         def undo(*args, **kwargs):
             cr.act(job, 'undo')
-            return reply()
+            return reply(reviews=[vote('keep')])
         with mock.patch.object(ai, '_complete', side_effect=undo):
             cr.run_one(followup, include_delayed=True)
         self.assertEqual(cr.view(followup)['latest']['status'], 'superseded')

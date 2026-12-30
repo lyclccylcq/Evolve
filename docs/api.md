@@ -179,7 +179,11 @@ HTTP 200 时仍检查 `execution_status`、`actions[].reason_code`、`changed` �
 
 单日详情的 equipment_conflicts 列出当天缺器材的动作。能按同类动作完整替换时，equipment_suggestion 给出仅供确认的单日草稿。场地备注、当前器材或时长变化会令原单日草稿版本失效。GET /api/today 分开返回当天的 equipment_conflicts 和整周的 plan_conflicts。新版客户端开练时回传 plan_revision，若页面加载后安排变化则返回 409，已有进行中训练仍直接返回。周建议按既有确认或自动采用设置处理，规则补出的替换方案总是先请求确认。
 
-训练报告 content 显示教练对表现的判断和一个小建议。会参考目标、实际组次、同负荷历史和用力程度。只列动作的模型回复会替换为基于记录的点评。详情、采用依据和实际变更状态分别在 details 和 review 中。旧式简报在读取时收短，保留原始内容。生成失败时仍可展示记录推导的建议，status 保持 failed 以便重试。
+训练报告 `content` 区分模型给出的「AI 复核」、组次的「记录核对」和规则进阶。展开 `details` 可查看复核时间、依据、实际记录和采用结果。服务器通过账号配置的模型接口完成复核，手机不直接请求模型。普通读取不触发模型调用。手动重新生成会消耗模型额度。
+
+新版复核成功时 `review.ai_review` 包含 `completed_at`（带时区偏移的复核时间）、`reason`（模型依据）和 `weight_reviews`（逐项重量判断，无相关动作时为空数组）。每项含 `exercise`、`verdict`（`keep`、`adjust`、`insufficient`）与 `reason`。模型依据和时间不会随结果复用、确认或撤销而改变。实际采用情况仍以 `review.decision` 及操作回执为准。
+
+旧版、排队和失败任务的 `ai_review` 为空，旧服务可能省略该字段。旧版简报保留历史内容并提示可以重新生成，涉及重量偏差或跟进的旧建议须重新复评才可确认。`pending` 和 `failed` 不返回上次结论和详情。失败时显示「AI 复核未完成」和已有的组次核对，支持重试。
 
 实际工作组比固定计划目标高或低至少 10 kg 时，训练报告和 `POST /api/coach/review` 沿用[复核与确认流程](verification/coach-plan-review.md)。`confirmation_required` 仅代表建议，`can_apply` 为真时可确认。以确认后的 `adjusted` 回执为准。`GET /api/days/{day}/plan` 对今天和将来沿用周模板的日期展示已生效的下次目标。单日覆盖、已有训练的快照和固定星期的模板编辑各自保留原有优先级。
 

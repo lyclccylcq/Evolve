@@ -7,7 +7,7 @@ import json
 import time
 
 from . import clock, db, profile_store, session_reader, training_review as facts, weight_followup, workout
-from .coach_feedback import short_feedback
+from .coach_feedback import ai_opinion, short_feedback
 
 POLICY_KEY = 'coach_review_policy'
 
@@ -193,6 +193,11 @@ def weight_gap_description(gap):
     return '记录明显低于计划' if gap.get('direction') == 'down' else '有记录明显超过计划'
 
 
+def reviewed_gaps(snapshot, assessment):
+    allowed = {w['exercise'] for w in (assessment or {}).get('weight_reviews', []) if w['verdict'] == 'adjust'}
+    return [gap for gap in snapshot.get('weight_gaps', []) if gap['exercise'] in allowed]
+
+
 def _weight_feedback(gaps, decision):
     gap = next((g for g in gaps if g['working_weight'] is not None), gaps[0])
     name = gap['exercise'] if len(gap['exercise']) <= 12 else '这个动作'
@@ -221,19 +226,24 @@ def write_report(conn, job, result):
         if any(s['session_id'] == job['source_id'] for s in json.loads(target['sources'])):
             adopted.append(f"{target['exercise']}下次 {target['weight']:g}kg")
     session = snapshot['session']
-    details = []
+    assessment = result.get('ai_review')
+    details = [ai_opinion(result, detailed=True), ''] if assessment else []
     checks = snapshot.get('weight_followups', [])
-    lines = []
+    lines = [ai_opinion(result)] if assessment else []
+    facts = []
     if checks:
-        guide = result['decision'] == 'kept' and not result.get('weight_review') and not adopted
-        lines.append(weight_followup.feedback(checks, guide=guide))
-        details += ['**上次改重的效果**', weight_followup.feedback(checks), '']
+        comparison = weight_followup.feedback(checks)
+        facts.append(comparison)
+        details += ['**上次改重的记录核对**', comparison, '']
     if result.get('weight_review'):
-        lines.append(_weight_feedback(snapshot['weight_gaps'], result['decision']))
-    elif not checks:
+        gaps = reviewed_gaps(snapshot, assessment) if assessment else snapshot['weight_gaps']
+        facts.append(_weight_feedback(gaps, result['decision']))
+    elif not checks and not assessment:
         lines.append(short_feedback(session, result, adopted, snapshot["recent"]))
-    elif adopted:
-        lines.append('，'.join(adopted) + '。')
+    if facts:
+        lines.append('\n记录核对\n' + '\n'.join(facts))
+    if adopted and assessment:
+        lines.append('按进阶规则，' + '，'.join(adopted) + '。')
     if result.get('followup_started') and result['decision'] == 'adjusted':
         lines.append('下次按同样安排练完，我会核对新重量的完成情况。')
     text = '\n'.join(lines)
@@ -246,7 +256,10 @@ def write_report(conn, job, result):
         details.append(f"- {ex['name']}：记录了 {len(ex['sets'])} 组；目标 {ex['target_sets']}×{ex['target_reps']} @ {ex['target_weight']:g}kg；实际 {actual}")
     if session.get('stretch_minutes') and not workout.has_logged_stretch(session):
         details.append(f"- 练后拉伸 {session['stretch_minutes']} 分钟")
-    details += ['\n**计划复核依据**', LABELS[result['decision']], result['reason'], *result['changes']]
+    details += ['\n**计划复核依据**', LABELS[result['decision']]]
+    if not assessment or result['reason'] != assessment['reason']:
+        details.append(result['reason'])
+    details.extend(result['changes'])
     if adopted:
         details += ['\n**按既有规则采用的下次目标**', *adopted]
     conn.execute("INSERT INTO session_report(session_id,status,content,revision,details,coach_job_id,generated_date) VALUES (?,'ready',?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET status='ready',content=excluded.content,revision=excluded.revision,details=excluded.details,coach_job_id=excluded.coach_job_id,generated_date=excluded.generated_date",

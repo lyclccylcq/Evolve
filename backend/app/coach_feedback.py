@@ -1,5 +1,33 @@
-"""根据表现挑出一个点评和一个建议。生成新报告与显示旧报告共用同一套规则。"""
+"""新简报只展示模型实际给出的判断。保留旧版简报的兼容读取。"""
 import re
+
+
+_VERDICTS = {'keep': '保留当前重量', 'adjust': '建议调整', 'insufficient': '信息不足'}
+
+
+def ai_opinion(result, *, detailed=False):
+    review = result['ai_review']
+    title = 'AI 复核'
+    if detailed:
+        title += ' · ' + review['completed_at'][:16].replace('T', ' ')
+    lines = [title]
+    for item in review['weight_reviews']:
+        lines.append(f"{item['exercise']} · {_VERDICTS[item['verdict']]}。{item['reason']}")
+    if detailed:
+        if review['reason'] not in (item['reason'] for item in review['weight_reviews']):
+            lines.append(review['reason'])
+    else:
+        if not review['weight_reviews']:
+            lines.append(_brief_sentence(result['summary']))
+        tip = _brief_sentence(result['attention'])
+        if tip not in lines and not re.search(r'公斤|千克|kg|加重|增重|加量|冲极限|力竭', tip, re.I):
+            lines.append(tip)
+    return '\n'.join(lines)
+
+
+def _brief_sentence(text):
+    text = re.sub(r'^(?:本次情况|需要注意|一句话总结|训练总结|下一步|建议|总结|评价)[：:\s]+', '', text)
+    return re.split(r'(?<=[。！？!?])', text, 1)[0].strip()
 
 
 def _previous_sets(session, ex, recent):

@@ -256,29 +256,26 @@ def delete_set(set_id: int) -> dict:
 # ---------- 训练报告 ----------
 
 def _report_view(session_id: int) -> dict:
-    report = svc.get_report(session_id)
+    report = coach_review.report_with_review(session_id)
     if not report:
         return {"session_id": session_id, "status": "none", "content": ""}
-    # 服务重启等原因导致一直停在 pending，超过 5 分钟就当作失败，允许重新生成
-    if report.get("coach_job_id"):
-        try:
-            report["review"] = coach_review.view(report["coach_job_id"])["latest"]
-            old = report["content"] or ""
-            first = old.partition("\n")[0]
-            if report["status"] == "ready" and (old.startswith("**本次情况**") or
-                    any(word in first for word in ("每组都练到了目标", "组都做完了", "今天记了", "也做满了"))):
-                # Older briefs can be condensed on read without a paid call or changing the stored record.
-                original = report["content"]
-                report["content"] = coach_review.short_feedback(svc.get_session(session_id), report["review"], [])
-                report["details"] = original + "\n\n" + (report.get("details") or "")
-        except svc.NotFound:
-            report["status"] = "outdated"
-    elif report["status"] == "pending" and report["created_at"] < _minutes_ago(5):
+    review = report.get("review", {})
+    if not report.get("coach_job_id") and report["status"] == "pending" and report["created_at"] < _minutes_ago(5):
         report["status"] = "failed"
+    if report["status"] in ("pending", "failed"):
+        report.update(content="", details="", generated_date=None)
     if report["status"] == "failed":
-        checks = report.get("review", {}).get("weight_followups")
-        report["content"] = (weight_followup.feedback(checks) if checks
-                             else coach_review.short_feedback(svc.get_session(session_id), {}, []))
+        report["content"] = "AI 复核未完成，训练已保存。\n" + (review.get("error") or "请稍后重试。")
+        if review.get("weight_followups"):
+            report["content"] += "\n\n记录核对\n" + weight_followup.feedback(review["weight_followups"])
+    elif report["status"] == "ready" and not review.get("ai_review"):
+        old = report["content"] or ""
+        first = old.partition("\n")[0]
+        if old.startswith("**本次情况**") or any(
+                word in first for word in ("每组都练到了目标", "组都做完了", "今天记了", "也做满了")):
+            report["content"] = coach_review.short_feedback(svc.get_session(session_id), review, [])
+            report["details"] = old + "\n\n" + (report.get("details") or "")
+        report["content"] = "旧版简报，重新生成可查看 AI 判断。\n" + report["content"]
     return report
 
 

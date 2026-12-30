@@ -8,14 +8,32 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from support import Script, TMP, ai, clock, db, fc, fresh_db, make_program, resp, svc  # noqa: E402
+from support import FakeResponseClient, Script, TMP, ai, clock, db, fc, fresh_db, make_program, resp, svc  # noqa: E402
 from app import ai_config, ai_protocol, coach_review as cr, equipment, plan_constraints as rules, training_review as facts  # noqa: E402
 from test_stable_training import on, template_hash  # noqa: E402
 
 
-def reply(decision='keep', plan=None, summary='这次训练的记录已核对。', attention='注意最后几组的完成情况。', reason='根据当前记录保持安排。'):
-    return resp(fc('review_training', dict(summary=summary, attention=attention,
-                                         decision=decision, reason=reason, plan=plan), 'review-1'))
+def reply(decision='keep', plan=None, summary='前后组节奏相近，这次负荷可控。', attention='下次记一下末组体感。',
+          reason='根据当前记录保持安排。', reviews=None):
+    data = dict(summary=summary, attention=attention, decision=decision, reason=reason, plan=plan)
+    if reviews is not None:
+        data['weight_reviews'] = reviews
+    return resp(fc('review_training', data, 'review-1'))
+
+
+def vote(verdict='adjust', exercise='杠铃卧推', reason='工作组稳定，建议按实际负重核对。'):
+    return dict(exercise=exercise, verdict=verdict, reason=reason)
+
+
+def default_reply(job):
+    """默认模型替身对有偏差的动作一律建议调整，包括应被服务端拦下的孤立峰值。"""
+    with db.connect() as conn:
+        snapshot = json.loads(conn.execute('SELECT snapshot FROM coach_job WHERE id=?', (job,)).fetchone()[0])
+    votes = {f['exercise']: vote('keep', f['exercise'], '末组表现稳定，保留新重量。')
+             for f in snapshot.get('weight_followups', [])}
+    for gap in snapshot.get('weight_gaps', []):
+        votes[gap['exercise']] = vote(exercise=gap['exercise'])
+    return reply(reviews=list(votes.values()) if votes else None)
 
 
 def candidate():
@@ -48,7 +66,7 @@ class CombinedReviewTests(unittest.TestCase):
         return session, job_id
 
     def run_job(self, job_id, output=None):
-        script = Script(output or reply())
+        script = Script(output or default_reply(job_id))
         with mock.patch.object(ai, '_complete', script):
             self.assertTrue(cr.run_one(job_id, include_delayed=True))
         return cr.view(job_id)['latest'], script
@@ -66,7 +84,9 @@ class CombinedReviewTests(unittest.TestCase):
         self.assertEqual(report['status'], 'ready')
         self.assertEqual(len(script.calls), 1)
         self.assertEqual(script.calls[0]['tool_choice']['name'], 'review_training')
-        self.assertEqual(report['content'], '杠铃卧推练到最后还有余力，强度挺合适。\n下次最后一组可以试着多做一次。')
+        self.assertIn('AI 复核', report['content'])
+        self.assertIn('前后组节奏相近，这次负荷可控。\n下次记一下末组体感。', report['content'])
+        self.assertNotIn('coaching_focus', json.loads(script.calls[0]['input'][1]['content']))
         self.assertNotIn('**', report['content'])
         self.assertLessEqual(len(report['content']), 64)
         self.assertIn('保持当前计划', report['details'])
@@ -146,6 +166,69 @@ class CombinedReviewTests(unittest.TestCase):
                 self.assertEqual(result['decision'], decision)
                 self.assertEqual(result['can_apply'], decision == 'confirmation_required')
 
+    def test_gap_requires_complete_per_exercise_review_before_any_proposal(self):
+        for votes in (None, [], [vote(), vote()], [vote(exercise='深蹲')], [vote(reason='已修改计划。')]):
+            with self.subTest(votes=votes):
+                self.setUp()
+                sid, job = self.record_work_sets([(80, 8, 7)] * 3)
+                latest, _ = self.run_job(job, reply(reviews=votes))
+                self.assertEqual(latest['status'], 'queued')
+                self.assertFalse(latest['can_apply'])
+                self.assertIsNone(latest['ai_review'])
+                self.assertEqual(svc.get_report(sid)['status'], 'pending')
+
+    def test_model_can_decline_a_gap_in_either_direction(self):
+        for weight in (40, 80):
+            with self.subTest(weight=weight):
+                self.setUp()
+                sid, job = self.record_work_sets([(weight, 8, 7)] * 3)
+                reason = '备注说这次器材与平时不同，重量不能直接比较。'
+                plan = candidate()
+                plan['days'][0]['exercises'][0]['weight'] = 57
+                result, _ = self.run_job(job, reply('adjust', plan, reviews=[vote('keep', reason=reason)]))
+                self.assertEqual(result['decision'], 'kept')
+                self.assertFalse(result['can_apply'])
+                self.assertIn(reason, svc.get_report(sid)['content'])
+                self.assertIn(reason, result['reason'])
+                with self.assertRaises(svc.Conflict):
+                    cr.act(job, 'apply')
+                self.assertEqual(svc.get_active_program(), self.program)
+
+    def test_only_approved_gap_can_be_confirmed_and_the_original_opinion_survives(self):
+        self.record_work_sets([(70, 8, 7)] * 3)
+        self.record_work_sets([(60, 5, 7)] * 3, day='2026-10-28')
+        job = cr.request_review()['latest']['id']
+        votes = [vote(), vote('insufficient', '深蹲', '可能是减量日，需要确认当天安排。')]
+        result, _ = self.run_job(job, reply(reviews=votes))
+        self.assertTrue(result['can_apply'])
+        self.assertEqual(len(result['changes']), 2)
+        self.assertIn(votes[1]['reason'], result['reason'])
+        applied = cr.act(job, 'apply')['latest']
+        self.assertEqual(applied['ai_review'], result['ai_review'])
+        week = svc.get_active_program()['days']
+        self.assertEqual(week[0]['exercises'][0]['weight'], 70)
+        self.assertEqual(week[2], self.program['days'][2])
+        self.assertEqual(cr.act(job, 'undo')['latest']['ai_review'], result['ai_review'])
+        self.assertEqual(svc.get_active_program(), self.program)
+
+    def test_legacy_weight_proposal_needs_fresh_review_but_a_ready_cache_keeps_its_time(self):
+        sid, job = self.record_work_sets([(70, 8, 7)] * 3)
+        with on('2026-10-26', 11):
+            ready, _ = self.run_job(job)
+        with on('2026-10-26', 14), mock.patch.object(ai, '_complete') as provider:
+            self.assertEqual(cr.enqueue_report(sid), job)
+            self.assertEqual(cr.view(job)['latest']['ai_review'], ready['ai_review'])
+            self.assertIn('2026-10-26 11:00', svc.get_report(sid)['details'])
+            provider.assert_not_called()
+        with db.connect() as conn:
+            conn.execute("UPDATE coach_job SET result=json_remove(result, '$.ai_review') WHERE id=?", (job,))
+        self.assertFalse(cr.view(job)['latest']['can_apply'])
+        with self.assertRaises(svc.Conflict):
+            cr.act(job, 'apply')
+        self.assertEqual(svc.get_active_program(), self.program)
+        self.assertEqual(cr.enqueue_report(sid, manual=True, force=True), job)
+        self.assertTrue(self.run_job(job)[0]['can_apply'])
+
     def test_gap_respects_already_adopted_target(self):
         self.train()
         _, job = self.record_work_sets([(70, 8, 7)] * 3, day='2026-10-30')
@@ -163,7 +246,7 @@ class CombinedReviewTests(unittest.TestCase):
         sid, job = self.record_work_sets([(20, 8, None)] + [(80, 8, 9)] * 3)
         plan = candidate()
         plan['days'][0]['exercises'][0]['weight'] = 90
-        report, _ = self.run_job(job, reply('adjust', plan))
+        report, _ = self.run_job(job, reply('adjust', plan, reviews=[vote()]))
         self.assertEqual(report['decision'], 'confirmation_required')
         self.assertTrue(report['can_apply'])
         self.assertIn('80kg', svc.get_report(sid)['content'])
@@ -209,7 +292,7 @@ class CombinedReviewTests(unittest.TestCase):
 
     def test_lower_gap_respects_caution_reps_and_corrected_evidence(self):
         sid, job = self.record_work_sets([(40, 8, 9)] * 3)
-        cautious, _ = self.run_job(job, reply('insufficient', reason='今天刻意减量，先保持。'))
+        cautious, _ = self.run_job(job, reply('insufficient', reason='今天刻意减量，先保持。', reviews=[vote('insufficient')]))
         self.assertFalse(cautious['can_apply'])
         manual = cr.request_review()['latest']['id']
         self.assertTrue(self.run_job(manual)[0]['can_apply'])
@@ -365,7 +448,7 @@ class CombinedReviewTests(unittest.TestCase):
 
     def test_load_review_respects_conflicts_corrections_and_explicit_caution(self):
         sid, job = self.record_work_sets([(80, 8, None)] * 3)
-        cautious, _ = self.run_job(job, reply('insufficient', reason='你说需要减量，先保持。'))
+        cautious, _ = self.run_job(job, reply('insufficient', reason='你说需要减量，先保持。', reviews=[vote('insufficient')]))
         self.assertFalse(cautious['can_apply'])
         job = cr.request_review()['latest']['id']
         pending, _ = self.run_job(job)
@@ -500,7 +583,10 @@ class CombinedReviewTests(unittest.TestCase):
         session, job_id = self.train()
         self.run_job(job_id, reply(summary='**本次情况**\n卧推最后一组也做满了。多余的第二句。',
                                    attention='下次放慢一点。还有一点。', reason='长篇依据' * 50))
-        self.assertIn("还有余力", svc.get_report(session['id'])['content'])
+        content = svc.get_report(session['id'])['content']
+        self.assertIn('下次放慢一点。', content)
+        self.assertNotIn('多余的第二句', content)
+        self.assertNotIn('还有余力', content)
         snap = json.loads(self.row(job_id)['snapshot'])['session']
         text = cr.short_feedback(snap, {'summary': '总体来说' * 40, 'attention': '下次加重到90kg。'}, [])
         self.assertEqual(len(text.splitlines()), 2)
@@ -830,7 +916,8 @@ class CombinedReviewTests(unittest.TestCase):
         content = svc.get_report(session['id'])['content']
         self.assertNotIn('已修改周计划', content)
         self.assertNotIn('已更新目标重量', content)
-        self.assertIn('保持当前计划', svc.get_report(session['id'])['details'])
+        self.assertEqual(svc.get_report(session['id'])['status'], 'pending')
+        self.assertIsNone(cr.view(job_id)['latest']['ai_review'])
         self.assertNotIn('已更新目标重量', svc.get_report(session['id'])['details'])
 
     def test_missing_personal_api_fails_once_without_provider_or_auto_quota(self):
@@ -1017,6 +1104,51 @@ class ReviewApiTests(unittest.TestCase):
         self.assertNotIn('snapshot', mine.text)
         self.assertNotIn('input_hash', mine.text)
 
+    def test_review_uses_the_account_provider_and_never_recycles_a_failed_verdict(self):
+        session = self.call('POST', '/today/start').json()
+        ex = session['exercises'][0]
+        for _ in range(3):
+            self.call('POST', f"/exercises/{ex['id']}/sets", json={'weight': 60, 'reps': 8, 'rpe': 7})
+        path = f"/sessions/{session['id']}"
+        remark = '午休时间紧，这次不宜按末组余力加量。'
+        create = mock.Mock(return_value=reply(summary=remark, attention='下次休息充分再比较。'))
+        with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(
+                ai_protocol, 'create_client', return_value=FakeResponseClient(create)):
+            self.call('POST', path + '/finish', json={'notes': '午休时间紧'})
+            ready = self.call('GET', path + '/report').json()
+            self.assertEqual(ready['status'], 'ready')
+            self.assertIn(remark, ready['content'])
+            self.assertIn('AI 复核', ready['content'])
+            when = ready['review']['ai_review']['completed_at']
+            self.assertIn(when[:16].replace('T', ' '), ready['details'])
+            cached = self.call('POST', path + '/report').json()
+            self.assertEqual(cached['review']['ai_review'], ready['review']['ai_review'])
+            create.assert_called_once()
+            sent = create.call_args.kwargs
+            self.assertEqual(sent['model'], 'api-review-model')
+            self.assertEqual(sent['tool_choice']['name'], 'review_training')
+            logged = json.loads(sent['input'][1]['content'])['session']
+            self.assertEqual(logged['notes'], '午休时间紧')
+            self.assertEqual(len(logged['exercises'][0]['sets']), 3)
+            create.side_effect = ConnectionError('synthetic-private-error')
+            pending = self.call('POST', path + '/report', params={'force': True}).json()
+            self.assertEqual(pending['status'], 'pending')
+            self.assertNotIn(remark, str(pending))
+            for _ in range(2):
+                cr.run_one(ready['review']['id'], include_delayed=True)
+            failed = self.call('GET', path + '/report').json()
+            self.assertEqual(failed['status'], 'failed')
+            self.assertIsNone(failed['review']['ai_review'])
+            self.assertIn('AI 复核未完成', failed['content'])
+            self.assertNotIn('synthetic-private-error', str(failed))
+            self.assertNotIn('还有余力', str(failed))
+            self.assertNotIn(remark, str(failed))
+            self.assertFalse(failed['details'])
+            self.assertEqual(self.call('GET', path).json()['status'], 'done')
+            create.side_effect = None
+            self.call('POST', path + '/report', params={'force': True})
+            self.assertIn(remark, self.call('GET', path + '/report').json()['content'])
+
     def test_working_load_confirmation_updates_fixed_plan_and_next_week_only(self):
         self.check_working_load(5, 30)
 
@@ -1036,7 +1168,7 @@ class ReviewApiTests(unittest.TestCase):
         for weight in (actual, actual + 2.5, actual):
             logged = self.call('POST', f"/exercises/{ex['id']}/sets", json={'weight': weight, 'reps': 8})
             self.assertEqual(logged.status_code, 200)
-        script = Script(reply('keep'))
+        script = Script(reply('keep', reviews=[vote()]))
         with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(ai, '_complete', script):
             done = self.call('POST', f"/sessions/{session['id']}/finish")
         self.assertEqual(done.status_code, 200)
@@ -1076,26 +1208,30 @@ class ReviewApiTests(unittest.TestCase):
             week[i]['exercises'][0].update(weight=100, reps='8-10')
         svc.set_program('固定计划', '', week)
 
-        def train():
+        def train(verdict):
             session = self.call('POST', '/today/start').json()
             ex = session['exercises'][0]
             for _ in range(3):
                 result = self.call('POST', f"/exercises/{ex['id']}/sets", json={'weight': 80, 'reps': 8})
                 self.assertEqual(result.status_code, 200)
-            with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(ai, '_complete', Script(reply())) as script:
+            with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(ai, '_complete', Script(reply(reviews=[verdict]))) as script:
                 self.assertEqual(self.call('POST', f"/sessions/{session['id']}/finish").status_code, 200)
             self.assertEqual(len(script.calls), 1)
             return f"/sessions/{session['id']}/report"
 
-        first = self.call('GET', train()).json()
+        first = self.call('GET', train(vote())).json()
         applied = self.call('POST', f"/coach/review/{first['review']['id']}/apply")
         self.assertIn('下次', applied.json()['latest']['reason'])
         self.business_day = '2026-10-30'
-        path = train()
+        verdict = vote('keep', reason='末组仍能多做一次，当前重量可以保留。')
+        path = train(verdict)
         report = self.call('GET', path).json()
         self.assertEqual(report['status'], 'ready')
         self.assertIn('100kg调到80kg', report['content'])
         self.assertIn('达标', report['content'])
+        self.assertIn(verdict['reason'], report['content'])
+        self.assertIn(verdict['reason'], report['review']['reason'])
+        self.assertIn('记录核对', report['content'])
         [check] = report['review']['weight_followups']
         self.assertEqual((check['target_reps'], check['met_sets']), ('8-10', 3))
         self.assertEqual(self.call('GET', path, user='bob').status_code, 404)
@@ -1106,7 +1242,11 @@ class ReviewApiTests(unittest.TestCase):
         self.assertEqual(failed['status'], 'failed')
         self.assertIn('100kg调到80kg', failed['content'])
         self.assertIn('达标', failed['content'])
-        with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(ai, '_complete', Script(reply())):
+        self.assertIn('AI 复核未完成', failed['content'])
+        self.assertNotIn(verdict['reason'], failed['content'])
+        self.assertFalse(failed['details'])
+        self.assertIsNone(failed['review']['ai_review'])
+        with mock.patch.object(ai, 'ensure_calories'), mock.patch.object(ai, '_complete', Script(reply(reviews=[verdict]))):
             self.call('POST', path, params={'force': True})
         retried = self.call('GET', path).json()
         self.assertEqual(retried['status'], 'ready')
@@ -1164,7 +1304,10 @@ class ReviewApiTests(unittest.TestCase):
         self.assertEqual((done['minutes'], done['stretch_minutes']), (4, 4))
         with db.connect() as conn:
             conn.execute("UPDATE session_report SET content='**本次情况** 很长的旧简报'")
+            conn.execute("UPDATE coach_job SET result=json_remove(result, '$.ai_review')")
         report = self.call('GET', f"/sessions/{session['id']}/report").json()
+        self.assertIn('旧版简报', report['content'])
+        self.assertIsNone(report['review']['ai_review'])
         self.assertIn('没记组次', report['content'])
         self.assertIn('很长的旧简报', report['details'])
         self.assertIn('很长的旧简报', svc.get_report(session['id'])['content'])
