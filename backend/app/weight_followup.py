@@ -132,23 +132,13 @@ def describe(item):
         return change + f"这次有重量记录的工作组不足{count}组，暂时无法判断。"
     if outcome == 'below':
         return change + f"这次{count}组中有{item['met_sets']}组达到{item['target_weight']:g}kg×{minimum}次。"
-    detail = f"最高RPE为{item['peak_rpe']:g}，用力程度偏高。" if outcome == 'hard' else f"每组至少{minimum}次。"
+    detail = f"最高RPE为{item['peak_rpe']:g}。" if outcome == 'hard' else f"每组至少{minimum}次。"
     return change + f"这次{count}组均达标，" + detail
 
 
-def feedback(items, *, guide=False):
-    lines = [describe(item) for item in items]
-    if guide:
-        outcomes = {item['outcome'] for item in items}
-        if 'below' in outcomes:
-            lines.append('这次是有意减量、时间不够，还是新重量做起来吃力？')
-        elif 'incomplete' in outcomes:
-            lines.append('如果有漏记，补齐后我会重新核对。')
-        elif 'hard' in outcomes:
-            lines.append('下次记一下最后一组还剩多少余力。')
-        else:
-            lines.append('先保持这个重量，下次留意最后一组还有多少余力。')
-    return '\n'.join(lines)
+def feedback(items):
+    """只报告可核对的组次和用力记录。是否适合由模型另行判断。"""
+    return '\n'.join(describe(item) for item in items)
 
 
 def coach_context():

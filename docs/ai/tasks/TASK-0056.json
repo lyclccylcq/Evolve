@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0056",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "练后显示真实 AI 判断，固定计划改重和跟进必须逐项复核",
+  "objective": "训练者能区分 AI 复核、记录统计和计划回执。出现固定计划重量偏差或回访时，由模型逐个动作判断是否合理并解释，失败时保留训练及重试入口。",
+  "architecture": [
+    "基于 main 26dbbd9。Codex 直接实现。沿用服务器端账号配置、队列、一次结构化模型调用及输入版本校验。保留现有简报和计划建议入口，复用结果 JSON，无需数据库迁移。",
+    "记录模型判断及完成时间，和规则校验、用户操作回执分开展示。工作组偏差建议还须满足原有门槛和确认流程。小版本运行 minimal、后端隔离冒烟和受影响回归。"
+  ],
+  "non_goals": ["不读取个人训练数据、密钥或真实模型记录，不调用真实模型，不让手机直连模型，不更改日常进阶、自动复评开关或客户端。"],
+  "allowed_paths": ["backend/app/coach_feedback.py","backend/app/coach_review.py","backend/app/plan_constraints.py","backend/app/review_queue.py","backend/app/training_api.py","backend/app/weight_followup.py","backend/tests/test_coach_review.py","backend/tests/test_weight_followup.py","docs/ai/tasks/TASK-0056.json","docs/api.md","docs/verification/coach-plan-review.md"],
+  "worker_context": [],
+  "review_mode": "full",
+  "acceptance_criteria": [
+    {"id":"AC-1","requirement":"普通简报展示模型判断和建议，成功记录保留原复核时间，不用规则点评替代模型。","verification":"隔离 HTTP 测试经过账号配置和模拟模型接口，验证一次调用、模型特有文字、复用和强制重试。"},
+    {"id":"AC-2","requirement":"重量偏差和首次跟进逐项返回 AI 判断和理由，漏项、重复、未建议调整及不满足组次条件的动作不能因偏差被改重。","verification":"合成测试覆盖上下调、同次多动作、主动跟进、资料不足、错误返回、校验和撤销。"},
+    {"id":"AC-3","requirement":"排队、失败和旧报告不会被标记为本次 AI 复核成功。确认、忽略和撤销保留原始判断。","verification":"验证额度、模拟断网、失败重试、旧版、输入变化、重复生成和账号隔离。"}
+  ],
+  "checks": [
+    {"id":"CHECK-1","command":"python3 scripts/verify_project.py minimal","required":true},
+    {"id":"CHECK-2","command":"git diff --check","required":true}
+  ],
+  "risks": ["第三方模型可能没有按要求逐项作答，复用现有失败重试机制。真实 AI 质量和手机界面待实机确认。"],
+  "rollback": "核验并恢复备份的后端代码，重启后再次验证健康和认证。保留账号和业务数据，不删除记录。",
+  "review_budget": {"max_diff_bytes": 100000}
+}

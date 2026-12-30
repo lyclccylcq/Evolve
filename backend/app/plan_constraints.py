@@ -103,6 +103,16 @@ class Analysis(StrictModel):
     plan: Plan | None
 
 
+class WeightReview(StrictModel):
+    exercise: str = Field(min_length=1, max_length=120)
+    verdict: Literal["keep", "adjust", "insufficient"]
+    reason: str = Field(min_length=4, max_length=180)
+
+
+class WeightAnalysis(Analysis):
+    weight_reviews: list[WeightReview]
+
+
 def resolve(ex: dict) -> str | None:
     key = ex.get("catalog_id")
     if key in CATALOG and ex.get("name") in [CATALOG[key][0], *CATALOG[key][1]]:
